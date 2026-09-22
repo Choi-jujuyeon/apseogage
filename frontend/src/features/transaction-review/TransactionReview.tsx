@@ -5,7 +5,6 @@ import { useSession } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { transactionReviewApi } from './api'
 import { ClassifyDialog } from './ClassifyDialog'
-import { PlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
 import { categoryLabels } from './model'
 import type { ClassificationRule, ListFilters, Scope, Transaction } from './model'
 import './transaction-review.css'
@@ -22,8 +21,29 @@ const transactionTime = (value: string | null) =>
         hour12: false,
       }).format(new Date(value))
     : '날짜 정보 없음'
+/* 접힌 목록 안에서는 같은 달 거래가 줄줄이 붙는다. 프로토타입처럼 월.일만 쓴다. */
+const shortDate = (value: string | null) =>
+  value
+    ? new Intl.DateTimeFormat('ko-KR', {
+        timeZone: 'Asia/Seoul',
+        month: '2-digit',
+        day: '2-digit',
+      })
+        .format(new Date(value))
+        .replace(/[.\s]+$/, '')
+        .replace(/\.\s*/g, '.')
+    : '—'
+/* 거래처가 비어도 제공자 적요는 대부분 있다 (TX-01). 이름을 지어내지 않고
+   counterparty -> description -> memo 순으로 있는 것을 쓴다. */
+const counterpartyOf = (row: Transaction) =>
+  row.counterparty ?? row.description ?? row.memo ?? '거래처 정보 없음'
+const won = (value: number) => value.toLocaleString('ko-KR')
+const signedWon = (direction: 'IN' | 'OUT', amount: number) =>
+  `${direction === 'IN' ? '+' : '-'}${won(amount)}원`
 
-const defaults: ListFilters = { classification: 'UNCLASSIFIED', excluded: false, page: 0, size: 20 }
+/* 프로토타입은 화면 전체가 하나의 기본 조회다. 미분류는 위에서 먼저 처리하고
+   분류된 거래는 아래 두 칸에 모인다 — 처음부터 미분류만 걸러 놓으면 아래가 늘 빈다. */
+const defaults: ListFilters = { excluded: false, page: 0, size: 20 }
 const message = (error: unknown) =>
   error instanceof ApiError
     ? error.body.message
@@ -57,14 +77,46 @@ const sourceTypeLabel = (value: string) =>
     SCENARIO: '시나리오',
   })[value] ?? value
 
+/* 같은 거래처·같은 분류끼리 묶는다. 합계와 건수는 **지금 조회한 목록**의 것이다 —
+   서버는 거래처 단위 집계를 주지 않는다. 라벨에서도 그렇게 말한다 (S15P21A308-482). */
+type Group = {
+  key: string
+  label: string
+  category: Transaction['category']
+  sourceType: string
+  total: number
+  rows: Transaction[]
+}
+function groupRows(rows: Transaction[]): Group[] {
+  const groups = new Map<string, Group>()
+  for (const row of rows) {
+    const label = counterpartyOf(row)
+    const key = `${label}|${row.category}`
+    const found = groups.get(key)
+    if (found) {
+      found.total += row.amount
+      found.rows.push(row)
+    } else
+      groups.set(key, {
+        key,
+        label,
+        category: row.category,
+        sourceType: row.sourceType,
+        total: row.amount,
+        rows: [row],
+      })
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total)
+}
+
 export function PrototypeTransactionReview({
   onBack,
+  onDashboard,
   onRecurring,
-  onSettlement,
 }: {
   onBack?: () => void
+  onDashboard?: () => void
   onRecurring?: () => void
-  onSettlement?: () => void
 }) {
   const userId = useSession((s) => s.user?.userId)
   const authenticated = useSession((s) => !!s.accessToken)
@@ -87,8 +139,8 @@ export function PrototypeTransactionReview({
       scopeLoading={businesses.isFetching}
       scopeError={businesses.error}
       onBack={onBack}
+      onDashboard={onDashboard}
       onRecurring={onRecurring}
-      onSettlement={onSettlement}
     />
   )
 }
@@ -98,8 +150,8 @@ type ReviewProps = {
   scopeLoading?: boolean
   scopeError?: unknown
   onBack?: () => void
+  onDashboard?: () => void
   onRecurring?: () => void
-  onSettlement?: () => void
 }
 export function TransactionReview(props: ReviewProps) {
   const scope = props.scope
@@ -115,15 +167,15 @@ function ScopedTransactionReview({
   scopeLoading = false,
   scopeError,
   onBack,
+  onDashboard,
   onRecurring,
-  onSettlement,
 }: ReviewProps) {
   const [filters, setFilters] = useState(defaults)
   const [selected, setSelected] = useState<{ row: Transaction; scopeKey: string } | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [readbackError, setReadbackError] = useState<string | null>(null)
-  const [showPlanned, setShowPlanned] = useState(false)
+  const [openGroup, setOpenGroup] = useState<string | null>(null)
   const scopeKey = scope ? `${scope.contextKey}:${scope.businessId}:${scope.storeId}` : null
   const viewActive = useRef(true)
   useEffect(() => {
@@ -140,28 +192,28 @@ function ScopedTransactionReview({
     staleTime: 0,
   })
   const reload = () => setRefresh((n) => n + 1)
-  if (scope && showPlanned)
-    return (
-      <PlannedCashFlows
-        scope={scope}
-        onBack={() => {
-          reload()
-          setShowPlanned(false)
-        }}
-      />
-    )
+  const open = (row: Transaction) => setSelected({ row, scopeKey: scopeKey as string })
+  const rows = list.data?.content ?? []
+  /* 미분류는 위 블록에서만 다룬다 — 아래 두 칸에 또 나오면 같은 거래가 두 번 보인다. */
+  const unclassified = rows.filter((row) => row.category === 'UNKNOWN')
+  const classified = rows.filter((row) => row.category !== 'UNKNOWN')
+  const totalPages = list.data ? Math.max(1, list.data.page.totalPages) : 1
   return (
     <section className="tr" aria-label="거래 확인">
-      <header className="tr-header">
-        <div>
+      <header className="tr-head">
+        <div className="tr-head-copy">
           <h2>분류한 거래 확인하기</h2>
-          <p>실제 거래를 확인하고 분류하거나 분석에서 제외할 수 있어요.</p>
+          <p>AI가 같은 성격끼리 분류했어요. 틀린 게 있으면 지금 고쳐주세요.</p>
         </div>
         <div className="tr-actions">
-          <button onClick={onBack}>‹ 뒤로가기</button>
-          <button onClick={onRecurring}>반복 후보 확인하기 ›</button>
-          {scope && <button onClick={() => setShowPlanned(true)}>예정 수입·지출 관리</button>}
-          {onSettlement && <button onClick={onSettlement}>정산·입금 대사 확인 ›</button>}
+          <button type="button" className="tr-btn" onClick={onBack}>
+            ‹ 뒤로가기
+          </button>
+          {onDashboard && (
+            <button type="button" className="tr-btn tr-btn-primary" onClick={onDashboard}>
+              대시보드로 가기 ›
+            </button>
+          )}
         </div>
       </header>
       {scopeLoading && (
@@ -224,7 +276,9 @@ function ScopedTransactionReview({
                 }
               />
             </label>
-            <button onClick={reload}>다시 조회</button>
+            <button type="button" className="tr-btn" onClick={reload}>
+              다시 조회
+            </button>
           </div>
           {list.isFetching && (
             <p role="status" className="tr-notice">
@@ -233,7 +287,10 @@ function ScopedTransactionReview({
           )}
           {list.error && (
             <p role="alert" className="tr-notice">
-              {message(list.error)} <button onClick={reload}>다시 시도</button>
+              {message(list.error)}{' '}
+              <button type="button" className="tr-btn tr-btn-sm" onClick={reload}>
+                다시 시도
+              </button>
             </p>
           )}
           {savedNotice && (
@@ -241,59 +298,172 @@ function ScopedTransactionReview({
               {savedNotice}
             </p>
           )}
-          {readbackError && <p role="alert" className="tr-notice">{readbackError}</p>}
+          {readbackError && (
+            <p role="alert" className="tr-notice">
+              {readbackError}
+            </p>
+          )}
           {list.data && (
             <>
-              <div className="tr-summary">
-                <span>유입 {list.data.summary.totalIn.toLocaleString('ko-KR')}원</span>
-                <span>유출 {list.data.summary.totalOut.toLocaleString('ko-KR')}원</span>
-                <span>미분류 {list.data.summary.unclassifiedCount}건</span>
+              <div className="tr-kpis">
+                <div>
+                  <span>들어온 돈</span>
+                  <strong className="tr-in">{won(list.data.summary.totalIn)}원</strong>
+                </div>
+                <div>
+                  <span>나간 돈</span>
+                  <strong className="tr-out">{won(list.data.summary.totalOut)}원</strong>
+                </div>
+                <div>
+                  <span>미분류</span>
+                  <strong>{list.data.summary.unclassifiedCount}건</strong>
+                </div>
               </div>
-              <div className="tr-list">
-                {list.data.content.length === 0 ? (
-                  <p className="tr-notice">현재 조건에 해당하는 거래가 없습니다.</p>
-                ) : (
-                  list.data.content.map((row) => (
-                    <article className="tr-row" key={row.eventId}>
-                      <div>
-                        <strong>{row.counterparty ?? row.description ?? row.memo ?? '거래처 정보 없음'}</strong>
-                        <p>
+              {unclassified.length > 0 && (
+                <section className="tr-priority" aria-label="먼저 확인할 거래">
+                  <p className="tr-priority-head">
+                    <strong>먼저 확인해주세요</strong>
+                    <span className="tr-count">{list.data.summary.unclassifiedCount}</span>
+                  </p>
+                  {unclassified.map((row) => (
+                    <div className="tr-priority-row" key={row.eventId}>
+                      <span className="tr-priority-copy">
+                        <strong>{counterpartyOf(row)}</strong>
+                        <small>
                           {transactionTime(row.occurredAt ?? row.expectedAt)} ·{' '}
                           {sourceTypeLabel(row.sourceType)} · {eventTypeLabel(row.eventType)}
-                        </p>
-                      </div>
-                      <div className={row.direction === 'IN' ? 'tr-in' : 'tr-out'}>
-                        {row.direction === 'IN' ? '+' : '-'}
-                        {row.amount.toLocaleString('ko-KR')}원
-                      </div>
-                      <div>
-                        <span>{categoryLabels[row.category]}</span>
-                        {row.excluded && <em>분석 제외</em>}
-                      </div>
-                      <button onClick={() => setSelected({ row, scopeKey: scopeKey as string })}>
-                        수정
+                        </small>
+                      </span>
+                      {row.excluded && <em className="tr-flag">분석 제외</em>}
+                      <span className={`tr-money ${row.direction === 'IN' ? 'tr-in' : 'tr-out'}`}>
+                        {signedWon(row.direction, row.amount)}
+                      </span>
+                      <button type="button" className="tr-btn tr-btn-sm" onClick={() => open(row)}>
+                        분류하기
                       </button>
-                    </article>
-                  ))
-                )}
-              </div>
-              <div className="tr-pages">
-                <button
-                  disabled={filters.page === 0}
-                  onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
-                >
-                  ‹ 이전
-                </button>
-                <span>
-                  {list.data.page.number + 1} / {Math.max(1, list.data.page.totalPages)}
-                </span>
-                <button
-                  disabled={!list.data.page.hasNext}
-                  onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
-                >
-                  다음 ›
-                </button>
-              </div>
+                    </div>
+                  ))}
+                  {list.data.summary.unclassifiedCount > unclassified.length &&
+                    filters.classification !== 'UNCLASSIFIED' && (
+                      <button
+                        type="button"
+                        className="tr-link tr-link-brand"
+                        onClick={() =>
+                          setFilters((f) => ({ ...f, classification: 'UNCLASSIFIED', page: 0 }))
+                        }
+                      >
+                        미분류 {list.data.summary.unclassifiedCount}건 모두 보기 ›
+                      </button>
+                    )}
+                </section>
+              )}
+              {rows.length === 0 ? (
+                <p className="tr-notice">현재 조건에 해당하는 거래가 없습니다.</p>
+              ) : (
+                classified.length > 0 && (
+                  <div className="tr-columns">
+                    {(
+                      [
+                        ['들어오는 돈', 'IN'],
+                        ['나가는 돈', 'OUT'],
+                      ] as const
+                    ).map(([title, direction]) => {
+                      const groups = groupRows(
+                        classified.filter((row) => row.direction === direction),
+                      )
+                      return (
+                        <div
+                          className={`tr-column ${direction === 'IN' ? 'tr-column-in' : 'tr-column-out'}`}
+                          key={direction}
+                        >
+                          <h3>
+                            {title}
+                            <span>{groups.length}</span>
+                          </h3>
+                          {groups.map((group) => {
+                            const expanded = openGroup === group.key
+                            return (
+                              <div className="tr-group" key={group.key}>
+                                <button
+                                  type="button"
+                                  className="tr-group-head"
+                                  aria-expanded={expanded}
+                                  onClick={() => setOpenGroup(expanded ? null : group.key)}
+                                >
+                                  <span className="tr-group-copy">
+                                    <strong>{group.label}</strong>
+                                    <small>
+                                      {categoryLabels[group.category]} · 이 목록 {group.rows.length}
+                                      건 · {sourceTypeLabel(group.sourceType)}
+                                    </small>
+                                  </span>
+                                  <span
+                                    className={`tr-money ${direction === 'IN' ? 'tr-in' : 'tr-out'}`}
+                                  >
+                                    {signedWon(direction, group.total)}
+                                  </span>
+                                  <span className="tr-chevron" aria-hidden="true">
+                                    ⌄
+                                  </span>
+                                </button>
+                                {expanded && (
+                                  <div className="tr-group-body">
+                                    {group.rows.map((row) => (
+                                      <div className="tr-txn" key={row.eventId}>
+                                        <span className="tr-txn-date">
+                                          {shortDate(row.occurredAt ?? row.expectedAt)}
+                                        </span>
+                                        <span className="tr-txn-name">
+                                          {row.memo ?? eventTypeLabel(row.eventType)}
+                                        </span>
+                                        {row.excluded && <em className="tr-flag">분석 제외</em>}
+                                        <span className="tr-txn-amount">
+                                          {signedWon(row.direction, row.amount)}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="tr-link"
+                                          onClick={() => open(row)}
+                                        >
+                                          수정
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                          <span className="tr-column-end" />
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              )}
+              {totalPages > 1 && (
+                <div className="tr-pages">
+                  <button
+                    type="button"
+                    className="tr-btn tr-btn-sm"
+                    disabled={filters.page === 0}
+                    onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
+                  >
+                    ‹ 이전
+                  </button>
+                  <span>
+                    {list.data.page.number + 1} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="tr-btn tr-btn-sm"
+                    disabled={!list.data.page.hasNext}
+                    onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
+                  >
+                    다음 ›
+                  </button>
+                </div>
+              )}
             </>
           )}
           {selected && selected.scopeKey === scopeKey && (
@@ -326,6 +496,7 @@ function ScopedTransactionReview({
           <Rules
             scope={scope}
             refresh={refresh}
+            onRecurring={onRecurring}
             onChanged={() => {
               setSavedNotice(null)
               reload()
@@ -340,10 +511,12 @@ function ScopedTransactionReview({
 function Rules({
   scope,
   refresh,
+  onRecurring,
   onChanged,
 }: {
   scope: Scope
   refresh: number
+  onRecurring?: () => void
   onChanged: () => void
 }) {
   const [notice, setNotice] = useState<string | null>(null)
@@ -392,36 +565,71 @@ function Rules({
       if (active.current) setPendingRule(null)
     }
   }
+  const totalPages = rules.data ? Math.max(1, rules.data.page.totalPages) : 1
   return (
     <section className="tr-rules">
-      <h3>분류 규칙</h3>
-      {rules.error && <p role="alert">{message(rules.error)}</p>}
-      {notice && <p role="status">{notice}</p>}
+      <div className="tr-rules-head">
+        <h3>반복 거래</h3>
+        {onRecurring && (
+          <button type="button" className="tr-btn tr-btn-primary" onClick={onRecurring}>
+            반복 후보 확인하기 ›
+          </button>
+        )}
+      </div>
+      <p className="tr-help">
+        같은 거래처 전체를 바꿀 때 규칙이 만들어져요. 되돌리면 그 뒤에 직접 고친 거래는 그대로
+        둡니다.
+      </p>
+      {rules.error && (
+        <p role="alert" className="tr-alert">
+          {message(rules.error)}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="tr-notice">
+          {notice}
+        </p>
+      )}
       {rules.data?.content.map((rule) => (
-        <div key={rule.ruleId}>
-          <span>
-            {rule.counterpartyPattern ?? '거래처 정보 없음'} ·{' '}
-            {rule.category ? categoryLabels[rule.category] : '분류 없음'} · {rule.appliedCount}건
+        <div className="tr-rule" key={rule.ruleId}>
+          <span className="tr-rule-copy">
+            <strong>{rule.counterpartyPattern ?? '거래처 정보 없음'}</strong>
+            <small>
+              {rule.category ? categoryLabels[rule.category] : '분류 없음'} · {rule.appliedCount}건
+              적용{rule.excluded ? ' · 분석 제외' : ''}
+            </small>
           </span>
+          {!rule.revertible && <small className="tr-rule-locked">되돌릴 수 없음</small>}
           <button
+            type="button"
+            className="tr-btn tr-btn-sm"
             disabled={!rule.revertible || !!pendingRule}
             title={!rule.revertible ? '이 규칙은 되돌릴 수 없습니다.' : undefined}
             onClick={() => revert(rule)}
           >
             되돌리기
           </button>
-          {!rule.revertible && <small> 되돌릴 수 없음</small>}
         </div>
       ))}
-      {rules.data && (
+      {rules.data && rules.data.content.length === 0 && (
+        <p className="tr-empty">아직 만들어진 항목이 없습니다.</p>
+      )}
+      {rules.data && totalPages > 1 && (
         <div className="tr-pages">
-          <button disabled={page === 0} onClick={() => setPage((n) => n - 1)}>
+          <button
+            type="button"
+            className="tr-btn tr-btn-sm"
+            disabled={page === 0}
+            onClick={() => setPage((n) => n - 1)}
+          >
             ‹ 이전
           </button>
           <span>
-            {rules.data.page.number + 1} / {Math.max(1, rules.data.page.totalPages)}
+            {rules.data.page.number + 1} / {totalPages}
           </span>
           <button
+            type="button"
+            className="tr-btn tr-btn-sm"
             disabled={
               !rules.data.page.hasNext && rules.data.page.number + 1 >= rules.data.page.totalPages
             }
