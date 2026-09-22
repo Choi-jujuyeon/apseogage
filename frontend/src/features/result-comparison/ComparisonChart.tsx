@@ -21,14 +21,16 @@ export function ComparisonChart({
     ...(m.actual === null ? [] : [m.actual]),
     ...(showBaseline ? [m.baseline.netCashFlow] : []),
   ])
-  const min = Math.min(0, ...values),
-    max = Math.max(0, ...values)
-  const pad = (max - min) * 0.16 || 1_000_000
+  const min = Math.min(...values),
+    max = Math.max(...values)
+  const pad = (max - min) * 0.12 || 1_000_000
   const hi = max + pad,
     lo = min - pad
-  const x = (i: number) => 59 + (i + 0.5) * (1109.2 / 12)
-  const y = (value: number) => 20 + ((hi - value) / (hi - lo)) * 204
-  const ticks = Array.from({ length: 5 }, (_, i) => lo + ((hi - lo) * i) / 4)
+  const x = (i: number) => (i + 0.5) * (1180 / months.length)
+  const y = (value: number) => ((hi - value) / (hi - lo)) * 240
+  const ticks = min === max ? [min] : [min, (min + max) / 2, max]
+  const lowest = Math.min(...months.map((month) => month.plan.netCashFlow))
+  const lowIndex = months.findIndex((month) => month.plan.netCashFlow === lowest)
   const series = (kind: 'plan' | 'actual' | 'baseline') => {
     let connected = false
     return months
@@ -65,17 +67,19 @@ export function ComparisonChart({
           </desc>
           {ticks.map((value, i) => (
             <g key={i}>
-              <line x1="59" x2="1168.2" y1={y(value)} y2={y(value)} stroke="#eeece7" />
-              <text x="50" y={y(value) + 4} textAnchor="end" fontSize="10" fill="#6e6a63">
+              <line x1="0" x2="1180" y1={y(value)} y2={y(value)} stroke="#eeece7" />
+              <text x="1178" y={y(value) - 5} textAnchor="end" fontSize="9" fill="#aaa69f">
                 {Math.round(value / 10_000).toLocaleString('ko-KR')}
               </text>
             </g>
           ))}
-          <line x1="59" x2="1168.2" y1={y(0)} y2={y(0)} stroke="#87817a" strokeDasharray="3 4" />
+          {lo <= 0 && hi >= 0 && (
+            <line x1="0" x2="1180" y1={y(0)} y2={y(0)} stroke="#87817a" strokeDasharray="3 4" />
+          )}
           <path
-            d={`${series('plan')} L${x(11)},${y(0)} L${x(0)},${y(0)} Z`}
+            d={`${series('plan')} L${x(months.length - 1)},240 L${x(0)},240 Z`}
             fill="#e8442c"
-            opacity=".06"
+            opacity=".09"
           />
           <path
             data-series="actual"
@@ -111,18 +115,17 @@ export function ComparisonChart({
               <circle
                 cx={x(i)}
                 cy={y(m.plan.netCashFlow)}
-                r={m.month === selectedMonth ? 5 : 3}
-                fill="white"
+                r={i === lowIndex ? 6 : 4}
+                fill="#e8442c"
                 stroke="#e8442c"
                 strokeWidth="2"
                 vectorEffect="non-scaling-stroke"
               />
-              {m.actual !== null && <circle cx={x(i)} cy={y(m.actual)} r="2.5" fill="#9a9791" />}
             </g>
           ))}
         </svg>
         <div className="rc-month-buttons" role="group" aria-label="비교할 월 선택">
-          {months.map((m) => (
+          {months.map((m, i) => (
             <button
               type="button"
               key={m.month}
@@ -140,6 +143,11 @@ export function ComparisonChart({
                     : ''}
               </span>
               <span className="rc-month-value">{formatManWon(m.plan.netCashFlow)}</span>
+              {i === lowIndex && (
+                <span className="rc-chart-low" style={{ top: y(lowest) - 38 }}>
+                  순현금흐름 최저 {formatManWon(lowest)}
+                </span>
+              )}
               <span className="rc-month-label">{Number(m.month.slice(5))}월</span>
             </button>
           ))}

@@ -67,3 +67,17 @@
   font: inherit;
   color: var(--text-muted);
 }
+
+.recovery {
+  min-height: 60vh;
+  width: min(640px, 100%);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+}
+.recovery .panel { padding: 32px; flex-direction: column; align-items: stretch; }
+.recovery strong { font-size: 24px; line-height: 1.5; }
+.back { align-self: center; padding: 12px 24px; border: 1px solid var(--line); background: var(--white); color: var(--text-title); font: inherit; cursor: pointer; }
+.back:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }

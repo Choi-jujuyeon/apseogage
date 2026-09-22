@@ -99,12 +99,12 @@ const TOWERS = [{ h: '46%', d: '0s', fill: 'var(--line-strong)' }, { h: '84%', d
 /** 카드로 흘러드는 숫자들. */
 const NUMS = [{ t: '+1,240', x: '-52px', d: '0s' }, { t: '-860', x: '46px', d: '.5s' }, { t: '+3,100', x: '-14px', d: '1s' }]
 
-export function Waiting({ label, phase, onLeave }: { label: string; phase?: WaitPhase; onLeave?: () => void }) {
+export function Waiting({ label, phase, onLeave, tips = TIPS }: { label: string; phase?: WaitPhase; onLeave?: () => void; tips?: readonly string[] }) {
   const [tip, setTip] = useState(0)
   useEffect(() => {
-    const timer = window.setInterval(() => setTip(v => (v + 1) % TIPS.length), TIP_MS)
+    const timer = window.setInterval(() => setTip(v => (v + 1) % tips.length), TIP_MS)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [tips.length])
   return createPortal(
     <div className={styles.waitScrim} role="status" aria-live="polite">
       <div className={styles.waitCard}>
@@ -151,7 +151,7 @@ export function Waiting({ label, phase, onLeave }: { label: string; phase?: Wait
           </span>
         ) : null}
         {/* 문구가 바뀔 때마다 새로 읽히도록 key 를 준다. 모션은 CSS 가 맡는다. */}
-        <span key={tip} className={styles.tip}>{TIPS[tip]}</span>
+        <span key={tip} className={styles.tip}>{tips[tip]}</span>
         {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
         {onLeave ? <>
           <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>

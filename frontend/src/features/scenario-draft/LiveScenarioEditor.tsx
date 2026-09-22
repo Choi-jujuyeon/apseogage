@@ -527,6 +527,8 @@ function LivePlacement({
   return (
     <SimulationExecution
       binding={binding}
+      fullScreen
+      onBack={onBack}
       onOpenResult={(id) => {
         window.location.href = '/scenarios/result?resultId=' + encodeURIComponent(id)
       }}
