@@ -60,7 +60,9 @@ it('진단 별칭 경로를 새로 마운트해도 유효한 동결 월·버전 
   first.unmount()
   render(app())
   expect(window.location.hash).toBe(detailHash)
-  expect(screen.getByText(/Twin 18/)).toBeInTheDocument()
+  // 화면은 Twin 버전을 더는 글자로 노출하지 않는다 (311 이 내부 용어를 사용자 말로 바꿨다).
+  // 버전 보존은 위 해시 단언이, 복원된 상세가 실제로 그려졌다는 것은 제목이 증명한다.
+  expect(screen.getByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
 })
 
 it.each([
