@@ -148,9 +148,9 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
   return (
     <>
       <div className={styles.insight}>
-        <p className={styles.note}>
+        <p className={styles.period}>
           {d?.analysisStart?.slice(0, 10) ?? '기간 확인 전'} ~{' '}
-          {d?.analysisEnd?.slice(0, 10) ?? '확인 전'} 분석 요약
+          {d?.analysisEnd?.slice(0, 10) ?? '확인 전'}
         </p>
         <h2>최근 1년 현금흐름 요약</h2>
         <p className={styles.note}>
@@ -158,11 +158,7 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
           확인해 주세요.
         </p>
       </div>
-      <TwinSection
-        title="분석 기간에 오간 돈"
-        note={`분석 기간 ${d?.analysisStart?.slice(0, 10) ?? '확인 전'} ~ ${d?.analysisEnd?.slice(0, 10) ?? '확인 전'} · 관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요.`}
-        right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}
-      >
+      <TwinSection right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}>
         <CashRow
           rows={[
             ['들어온 돈', total('cashIn'), '분석 기간 관측 합계'],
@@ -174,7 +170,6 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
       </TwinSection>
       <TwinSection
         title="달마다 들어온 돈"
-        note="분석 기간에 확인된 월별 유입이에요. 평균은 금액을 확인한 달만 포함해요."
         right={<span className={styles.note}>단위: 만원</span>}
       >
         <MonthlyCashChart

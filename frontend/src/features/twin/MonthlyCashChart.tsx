@@ -16,9 +16,6 @@ export function MonthlyCashChart({
 }) {
   const observed = months.filter((m): m is Month & { cashIn: number } => m.cashIn != null)
   const max = Math.max(1, ...observed.map((m) => m.cashIn))
-  const average = observed.length
-    ? observed.reduce((sum, m) => sum + m.cashIn, 0) / observed.length
-    : null
   const peak = observed.length
     ? observed.reduce((a, b) => (b.cashIn > a.cashIn ? b : a))
     : undefined
@@ -27,15 +24,6 @@ export function MonthlyCashChart({
   return (
     <div className={styles.chartScroll}>
       <div className={styles.bars}>
-        {average != null && (
-          <>
-            <span
-              className={styles.averageLine}
-              style={{ bottom: 27 + Math.round((average / max) * 104) }}
-            />
-            <span className={styles.averageLabel}>평균 {units(average)}</span>
-          </>
-        )}
         {months.map((m, i) => {
           const now = m.month === baseMonth
           const mark =
