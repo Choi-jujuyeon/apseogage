@@ -191,7 +191,7 @@ describe('public partial Twin', () => {
       ? json({ ...baselineFixture, forecastBasis: { ...baselineFixture.forecastBasis, dataProvenance: origin } })
       : previous(url, init)
     mount(<TwinReport />)
-    await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(2))
+    await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1))
     expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
   })
   it('paints the minimum reserve reference line above the opaque daily area', async () => {
@@ -273,12 +273,12 @@ describe('public partial Twin', () => {
         expect(twinReads).toBe(mixedRead)
         expect(screen.getByText('계산 결과 확인 중')).toBeInTheDocument()
         expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '시뮬레이션 돌려보기' })).toBeDisabled()
+        expect(screen.queryByRole('button', { name: '시뮬레이션 돌려보기' })).not.toBeInTheDocument()
         await act(async () => {
           await vi.advanceTimersByTimeAsync(2001)
         })
         expect(screen.getByText('계산 준비 완료')).toBeInTheDocument()
-        expect(screen.getByRole('button', { name: '시뮬레이션 돌려보기' })).toBeEnabled()
+        expect(screen.queryByRole('button', { name: '시뮬레이션 돌려보기' })).not.toBeInTheDocument()
         expect(twinReads).toBe(mixedRead + 1)
         const count = requests.length
         await act(async () => {
@@ -669,7 +669,7 @@ describe('public partial Twin', () => {
             })
           : previous(url, init)
     mount(<TwinReport />)
-    expect(await screen.findAllByText('1,234,567원')).toHaveLength(12)
+    expect(await screen.findByText('150,000원')).toBeInTheDocument()
   })
   it('loads the selected business from the second page before showing its Twin report', async () => {
     useSelectedBusiness.setState({ businessId: 'biz_21' })
@@ -701,15 +701,15 @@ describe('public partial Twin', () => {
       return json({ code: 'NOT_FOUND', message: '다른 매장' }, 404)
     }
     mount(<TwinReport />)
-    expect(await screen.findAllByText('1,234,567원')).toHaveLength(12)
+    expect(await screen.findByText('150,000원')).toBeInTheDocument()
     expect(screen.queryByText('로그인하고 분석할 가게를 선택해 주세요.')).not.toBeInTheDocument()
   })
-  it('renders partial revenue separately, unknown cash and a disabled simulation action through shared HTTP', async () => {
+  it('renders observed report values without the removed forecast and simulation footer', async () => {
     mount(<TwinReport onReview={() => {}} />)
     expect(await screen.findByText('가게 분석 결과')).toBeInTheDocument()
-    expect(await screen.findAllByText('1,234,567원')).toHaveLength(12)
-    expect(screen.getAllByText('자료 부족').length).toBeGreaterThan(2)
-    expect(screen.getByRole('button', { name: '시뮬레이션 돌려보기' })).toBeDisabled()
+    expect(await screen.findByText('150,000원')).toBeInTheDocument()
+    expect(screen.getAllByText('자료 부족').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: '시뮬레이션 돌려보기' })).not.toBeInTheDocument()
     expect(screen.queryByText(/^0원$/)).not.toBeInTheDocument()
     const request = requests.find((r) => r.url.endsWith('/twins/current'))!
     expect(new Headers(request.init?.headers).get('Authorization')).toBe('Bearer memory-token')
@@ -776,7 +776,7 @@ describe('public partial Twin', () => {
     mount(<TwinReport />)
     expect(await screen.findByRole('alert')).toHaveTextContent('불러오지 못')
     expect(screen.queryByText('1,234,567원')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '시뮬레이션 돌려보기' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '시뮬레이션 돌려보기' })).not.toBeInTheDocument()
   })
   it('does not create on mount; repeats uncertain intake with the same UUID after reload', async () => {
     const previous = route
@@ -813,7 +813,7 @@ describe('public partial Twin', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(18))
     cleanup()
     mount(<TwinReport />)
-    await screen.findAllByText('1,234,567원')
+    await screen.findByText('150,000원')
     expect(requests.some((r) => r.url.endsWith('/twins/18'))).toBe(true)
     expect(requests.some((r) => r.url.includes('baseline?twinVersion=18'))).toBe(true)
     expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
@@ -1024,14 +1024,13 @@ describe('public partial Twin', () => {
     expect(screen.queryByRole('button', { name: '분석 시작' })).not.toBeInTheDocument()
     expect(requests).toHaveLength(0)
   })
-  it('allows partial-report onward navigation to real diagnosis independently of simulation readiness', async () => {
-    window.history.replaceState(null, '', '/#twin')
-    mount(<PrototypeV7App />)
-    const next = await screen.findByRole('button', { name: '내 가게 진단 보기' })
-    expect(next).toBeEnabled()
-    fireEvent.click(next)
-    expect(await screen.findByText('2026-09 1일부터 분석 시점까지 관측된 돈')).toBeInTheDocument()
-    expect(window.location.hash).toBe('#first')
+  it('removes the report caption, forecast details and bottom navigation while preserving assumption editing', async () => {
+    mount(<TwinReport onSimulate={() => {}} onDash={() => {}} />)
+    await screen.findByRole('button', { name: '가정 확인·수정' })
+    expect(screen.queryByText(/저장된 계좌 관측 자료의 요약/)).not.toBeInTheDocument()
+    expect(screen.queryByText('12개월 예상 매출과 자료 범위')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '내 가게 진단 보기' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '시뮬레이션 돌려보기' })).not.toBeInTheDocument()
   })
   it.each([401, 404, 503])(
     'the actual direct editor route remains closed on HTTP %i',
@@ -1134,7 +1133,7 @@ describe('public partial Twin', () => {
       await waitFor(() => expect(moved).toHaveBeenCalledWith(18), { timeout: 3000 })
       first.unmount()
       mount(<TwinReport />)
-      await screen.findAllByText('1,234,567원')
+      await screen.findByText('150,000원')
       expect(requests.some((r) => r.url.endsWith('/twins/18'))).toBe(true)
       expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(false)
     } finally {
