@@ -67,6 +67,11 @@ public final class BaselineAssembler {
                 if (component.driver() == Driver.REVENUE) variable = Math.addExact(variable, won(BigDecimal.valueOf(sale.revenue()).multiply(component.rate())));
                 else fixed = Math.addExact(fixed, component.amount());
             }
+            // 쓸 수 있는 비용 항목이 하나도 없으면 "완전히 확인했다" 고 말할 수 없다.
+            // costsComplete 는 coverage 만 보고 정해지는데 cost 는 항목 유무로 정해져서 둘이 어긋났다.
+            // 그대로 두면 dataStatus 는 AVAILABLE 인데 금액은 null 인 모순이 나가고,
+            // 아래 운영손익이 그 null 을 long 으로 언박싱하며 NPE 로 터진다.
+            if (!anyUsableCost) costsComplete = false;
             // 항목이 0건이면 null 이다. 0원 을 쓰면 "비용이 없다" 는 거짓이 된다.
             Long cost = anyUsableCost ? Math.addExact(variable, fixed) : null;
             Long netCashFlow = cost == null || sale.revenue() == 0L && cost == 0L ? null : Math.subtractExact(sale.revenue(), cost);
