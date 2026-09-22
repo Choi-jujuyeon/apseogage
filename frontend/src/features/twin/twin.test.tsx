@@ -10,7 +10,7 @@ import { useTwin } from './useTwin'
 import { TwinAnalysis } from './TwinAnalysis'
 import { TwinDiagnosticFlow } from './TwinDiagnostics'
 import { createDraft, draftPayload } from './assumptions'
-import { versionCursor } from './selection'
+import { clearVersionCursor, versionCursor } from './selection'
 import { PrototypeV7App } from '@/app/prototype/PrototypeV7App'
 
 function TwinCalculationHarness() {
@@ -1264,5 +1264,102 @@ describe('public partial Twin', () => {
           expect(screen.queryByRole('button', { name: '자세히 확인하기' })).not.toBeInTheDocument()
       },
     )
+  })
+})
+
+/**
+ * 낡은 Twin 버전에 갇히지 않는다 (FR-TWIN-003 · FR-TWIN-004).
+ *
+ * 2026-09-22 운영: 분석 결과 버전(6)이 고정된 채 최신이 8 이 되어, 가정을 확인해도 화면이
+ * 계속 "확인하라" 로 되돌아갔다. 저장은 `If-Match: 6` 으로 `409 VERSION_CONFLICT` 를 받았고
+ * 사장님이 개발자도구로 `sessionStorage` 를 손으로 지워야 했다 —
+ * Spec `docs/specs/2026-09-22-stale-twin-version-recovery.md`.
+ */
+describe('낡은 Twin 버전 복구', () => {
+  const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
+  const pinTo = (version: number) => {
+    clearVersionCursor(scope)
+    versionCursor(scope, version)
+  }
+  const conflict = (code: string) => {
+    const previous = route
+    route = (url, init) =>
+      init?.method === 'PUT' ? json({ code, message: '충돌' }, 409) : previous(url, init)
+  }
+  const openDialog = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
+    return screen.getByRole('dialog', { name: '기본 예상 가정 확인' })
+  }
+
+  it('특정 버전에 고정돼 있으면 그 사실과 빠져나올 길을 보여준다', async () => {
+    pinTo(18)
+    mount(<TwinReport />)
+
+    expect(await screen.findByText(/분석 결과\(Twin 18\) 기준으로 보고 있어요/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '최신 기준으로 보기' })).toBeInTheDocument()
+  })
+
+  it('고정이 없으면 그 안내를 띄우지 않는다', async () => {
+    clearVersionCursor(scope)
+    mount(<TwinReport />)
+
+    await screen.findByRole('button', { name: '가정 확인·수정' })
+    expect(screen.queryByText(/기준으로 보고 있어요/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '최신 기준으로 보기' })).not.toBeInTheDocument()
+  })
+
+  /** 고정된 동안 twins/current 를 부르지 않는 계약은 유지한다 — 누른 뒤에야 최신을 읽는다. */
+  it('최신 기준으로 보기를 누르면 고정이 풀리고 현재 버전을 읽는다', async () => {
+    pinTo(18)
+    mount(<TwinReport />)
+    fireEvent.click(await screen.findByRole('button', { name: '최신 기준으로 보기' }))
+
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(true))
+    expect(versionCursor(scope)).toBeUndefined()
+  })
+
+  it('저장이 VERSION_CONFLICT 면 고정을 놓고 최신 기준으로 다시 불러온다', async () => {
+    pinTo(18)
+    conflict('VERSION_CONFLICT')
+    mount(<TwinReport />)
+    const dialog = await openDialog()
+
+    fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('최신 기준으로 다시 불러왔어요')
+    expect(versionCursor(scope)).toBeUndefined()
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(true))
+  })
+
+  /** 낡은 기준에서 만든 값을 새 기준에 자동으로 밀어 넣으면 사용자가 못 본 변화를 승인하게 된다. */
+  it('VERSION_CONFLICT 뒤에 저장을 자동으로 다시 보내지 않는다', async () => {
+    pinTo(18)
+    conflict('VERSION_CONFLICT')
+    mount(<TwinReport />)
+    const dialog = await openDialog()
+
+    fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    await within(dialog).findByRole('alert')
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(true))
+
+    expect(requests.filter((r) => r.init?.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('VERSION_CONFLICT 뒤에도 입력값이 남아 있다', async () => {
+    pinTo(18)
+    conflict('VERSION_CONFLICT')
+    mount(<TwinReport />)
+    const dialog = await openDialog()
+    fireEvent.click(within(dialog).getByRole('button', { name: '운영 비용 추가' }))
+    const amount = within(dialog).getByLabelText('월 고정 금액')
+    fireEvent.change(amount, { target: { value: '2000' } })
+
+    fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    await within(dialog).findByRole('alert')
+
+    expect(amount).toHaveValue('2000')
   })
 })
