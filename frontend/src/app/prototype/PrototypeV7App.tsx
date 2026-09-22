@@ -39,7 +39,6 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     ['connect-done', '가게 연결 · 완료'],
     ['sync', '데이터 분석'],
     ['twin', '분석 요약'],
-    ['twin-review', '거래 확인'],
     ['transaction-review', '거래 분류 확인'],
     ['settlement-review', '정산·입금 대사'],
     ['planned', '예정 수입·지출 관리'],
@@ -166,7 +165,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       live={live} stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
       onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen live={live} previewConfirmed={!!connectionDraft}
-      onDone={() => setView('twin')} onReview={() => setView('twin-review')}
+      onDone={() => setView('twin')} onReview={() => setView('transaction-review')}
       onPreview={!live ? () => setView('twin') : undefined} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
     if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} onAddBusiness={() => setView('business')} />;
 
@@ -175,13 +174,9 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         account: false,
         render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('transaction-review')} onClassify={setClassify} />
       },
-      'twin-review': {
-        account: false,
-        render: () => <prototypeWindow.TwinReport stage="review" onDash={() => setView('first')} onBack={() => setView('twin')} onClassify={setClassify} />
-      },
       'transaction-review': {
         account: false,
-        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onDashboard={() => setView('first')} onRecurring={() => setView('twin-review')} />
+        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onDashboard={() => setView('first')} />
       },
       planned: {
         nav: 'diagnose',
@@ -309,12 +304,13 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       /* FE-001-2 — 소셜 콜백은 경로로 온다. OAuth 리다이렉트 주소에는 #fragment 를 쓸 수 없다 */
       if (isSocialCallbackPath(prototypeWindow.location.pathname)) return 'oauth';
       const h = (prototypeWindow.location.hash || '').replace('#', '');
+      if (h.split('?')[0] === 'twin-review') return h.replace('twin-review', 'transaction-review');
       if (h === 'ai' || h === 'ask') return 'sim-intro';
       return KEYS.includes(h.split('?')[0]) ? h : 'intro';
     };
     const [route, setView] = React.useState(fromHash);
     const view = route.split('?')[0];
-    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'twin-review', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {
@@ -337,6 +333,9 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         const next = fromHash();
         if (prototypeWindow.location.hash === '#ai' || prototypeWindow.location.hash === '#ask') {
           prototypeWindow.history.replaceState(null, '', '#sim-intro');
+        }
+        if (prototypeWindow.location.hash.slice(1).split('?')[0] === 'twin-review') {
+          prototypeWindow.history.replaceState(null, '', '#' + next);
         }
         setView(next);
       };

@@ -147,7 +147,7 @@ describe('반복 후보 확인', () => {
     )
   })
 
-  it('일회성만 이번 거래에 저장하고 후보 목록과 선택을 새로고침한다', async () => {
+  it('분류만 이번 거래에 저장하고 후보 목록과 선택을 새로고침한다', async () => {
     const service = api()
     vi.mocked(service.list).mockResolvedValue(page([evidenceCandidate]))
     const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
@@ -163,7 +163,7 @@ describe('반복 후보 확인', () => {
             createdRule: null,
             memo: '실제 거래',
             twinRebuildRequired: true,
-            oneTime: true,
+            oneTime: false,
           }),
         )
       return Promise.resolve(Response.json(exactTransactionPage()))
@@ -173,13 +173,13 @@ describe('반복 후보 확인', () => {
     await userEvent.click(await screen.findByLabelText('카페 선택'))
     await userEvent.click(screen.getByText(/탐지 근거 보기/))
     await userEvent.click(screen.getByRole('button', { name: /근거 거래 수정/ }))
-    await userEvent.click(await screen.findByRole('checkbox', { name: /일회성 지출/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '인건비' }))
     await userEvent.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
 
     await waitFor(() => expect(service.list).toHaveBeenCalledTimes(2))
     expect(screen.getByText('0건 선택')).toBeInTheDocument()
     const patch = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')?.[1]
-    expect(JSON.parse(patch?.body as string)).toEqual({ applyScope: 'THIS_ONLY', oneTime: true })
+    expect(JSON.parse(patch?.body as string)).toEqual({ applyScope: 'THIS_ONLY', category: 'PAYROLL' })
   })
 
   it('불확실한 저장은 재전송하지 않고 편집기를 닫아 실제 거래와 후보를 다시 읽는다', async () => {
@@ -196,7 +196,7 @@ describe('반복 후보 확인', () => {
       return Promise.resolve(
         Response.json(
           exactTransactionPage(
-            exactReads === 1 ? evidenceTransaction : { ...evidenceTransaction, oneTime: true },
+            exactReads === 1 ? evidenceTransaction : { ...evidenceTransaction, oneTime: false },
           ),
         ),
       )
@@ -205,7 +205,7 @@ describe('반복 후보 확인', () => {
     render(<RecurringReview binding={{ scope, api: service }} />)
     await userEvent.click(await screen.findByText(/탐지 근거 보기/))
     await userEvent.click(screen.getByRole('button', { name: /근거 거래 수정/ }))
-    await userEvent.click(await screen.findByRole('checkbox', { name: /일회성 지출/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '인건비' }))
     await userEvent.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -255,7 +255,7 @@ describe('반복 후보 확인', () => {
               createdRule: null,
               memo: '실제 거래',
               twinRebuildRequired: false,
-              oneTime: true,
+              oneTime: false,
             }),
           )
         return read.promise
@@ -272,7 +272,7 @@ describe('반복 후보 확인', () => {
 
     await waitFor(() => expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(1))
     expect(screen.getByRole('dialog')).toHaveTextContent('실제 거래')
-    await userEvent.click(screen.getByRole('checkbox', { name: /일회성 지출/ }))
+    await userEvent.click(screen.getByRole('button', { name: '인건비' }))
     await userEvent.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
 
     await waitFor(() => expect(service.list).toHaveBeenCalledTimes(2))

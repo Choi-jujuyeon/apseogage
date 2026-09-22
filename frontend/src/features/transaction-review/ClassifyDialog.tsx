@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ApiError } from '@/shared/api/client'
 import { transactionReviewApi } from './api'
-import type { ClassificationProposal } from './api'
 import { categoryLabels, transactionCategories } from './model'
 import type {
   ClassificationScope,
@@ -61,14 +60,6 @@ const PxIcon = ({ name, size = 14 }: { name: string; size?: number }) => (
   />
 )
 
-/* 프로토타입은 방향에 맞는 분류만 먼저 보여준다 — '나가는 돈 분류' 아래에 매출이 있으면
-   고르라는 말이 안 된다. 나머지 분류는 '다른 분류'로 펼쳐서 그대로 고를 수 있다.
-   무엇 하나 빼지 않는다 — 빼면 그 분류로 고칠 길이 사라진다 (S15P21A308-482). */
-const primaryCategories: Record<'IN' | 'OUT', TransactionCategory[]> = {
-  OUT: ['MATERIAL_COST', 'PAYROLL', 'FIXED_OPEX', 'DEBT_PRINCIPAL', 'VARIABLE_OPEX'],
-  IN: ['SALES', 'OWNER_INJECTION', 'FINANCE_INCOME', 'TAX_ETC', 'INTERNAL_TRANSFER'],
-}
-
 export function ClassifyDialog({
   scope,
   row,
@@ -82,20 +73,8 @@ export function ClassifyDialog({
   onUncertain: (eventId: string) => void | Promise<void>
   onSaved: (notice: string) => void
 }) {
-  const [proposal, setProposal] = useState<ClassificationProposal | null>(null)
-  const [suggesting, setSuggesting] = useState(false)
-  const [suggestionError, setSuggestionError] = useState<string | null>(null)
-  const suggestionPending = useRef(false)
-  const suggestionEpoch = useRef(0)
   const [category, setCategory] = useState(row.category)
-  const [excluded, setExcluded] = useState(row.excluded)
-  const [reason, setReason] = useState<'PERSONAL' | 'INTERNAL_TRANSFER' | 'OTHER'>('PERSONAL')
-  const [memo, setMemo] = useState(row.memo ?? '')
-  const [oneTime, setOneTime] = useState(row.oneTime)
   const [categoryChanged, setCategoryChanged] = useState(false)
-  const [excludedChanged, setExcludedChanged] = useState(false)
-  const [memoChanged, setMemoChanged] = useState(false)
-  const [showAll, setShowAll] = useState(false)
   const [preview, setPreview] = useState<ClassificationScope | null>(null)
   const [scopeError, setScopeError] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState(false)
@@ -106,47 +85,17 @@ export function ClassifyDialog({
   const savePending = useRef(false)
   const previewEpoch = useRef(0)
   const saveEpoch = useRef(0)
-  const oneTimeChanged = oneTime !== row.oneTime
   const isOut = row.direction === 'OUT'
-  /* 지금 붙어 있는 분류는 방향과 안 맞더라도, 미분류라도 늘 보여준다 — 무엇이 골라져
-     있는지는 펼치지 않아도 보여야 한다. */
-  const primary = primaryCategories[row.direction].includes(category)
-    ? primaryCategories[row.direction]
-    : [...primaryCategories[row.direction], category]
-  const shown = showAll ? transactionCategories : primary
-
   useEffect(() => {
     active.current = true
     return () => {
       active.current = false
-      suggestionEpoch.current += 1
       previewEpoch.current += 1
       saveEpoch.current += 1
       previewPending.current = false
       savePending.current = false
     }
   }, [])
-
-  const suggest = async () => {
-    if (suggestionPending.current || savePending.current) return
-    suggestionPending.current = true
-    const request = ++suggestionEpoch.current
-    setSuggesting(true)
-    setProposal(null)
-    setSuggestionError(null)
-    try {
-      const result = await transactionReviewApi.suggest(scope, row.eventId)
-      if (active.current && request === suggestionEpoch.current) setProposal(result)
-    } catch (error) {
-      if (active.current && request === suggestionEpoch.current)
-        setSuggestionError(errorMessage(error))
-    } finally {
-      if (request === suggestionEpoch.current) {
-        suggestionPending.current = false
-        if (active.current) setSuggesting(false)
-      }
-    }
-  }
 
   const previewMerchant = async () => {
     if (previewPending.current || savePending.current) return
@@ -170,41 +119,18 @@ export function ClassifyDialog({
 
   const save = async (applyScope: 'THIS_ONLY' | 'SAME_MERCHANT') => {
     if (savePending.current || (applyScope === 'SAME_MERCHANT' && previewPending.current)) return
-    if (!categoryChanged && !excludedChanged && !memoChanged && !oneTimeChanged) {
-      setNotice('변경할 내용을 선택해 주세요.')
+    if (category === 'UNKNOWN' && !categoryChanged) {
+      setNotice('적용할 분류를 선택해 주세요.')
       return
     }
-    if (excludedChanged && excluded && !reason) {
-      setNotice('분석 제외 사유를 선택해 주세요.')
-      return
-    }
-    if (applyScope === 'SAME_MERCHANT' && oneTimeChanged) {
-      setNotice('일회성 여부는 이번 거래에만 저장할 수 있습니다.')
-      return
-    }
-    if (
-      applyScope === 'SAME_MERCHANT' &&
-      ((!categoryChanged && !excludedChanged) ||
-        !preview ||
-        preview.appliedScope !== 'SAME_MERCHANT')
-    ) {
-      setNotice('모두 변경하려면 분류 또는 분석 제외를 선택하고 대상을 확인해 주세요.')
-      return
-    }
-    suggestionEpoch.current += 1
-    suggestionPending.current = false
-    setSuggesting(false)
-    setProposal(null)
+    if (applyScope === 'SAME_MERCHANT' && preview?.appliedScope !== 'SAME_MERCHANT') return
     savePending.current = true
     const request = ++saveEpoch.current
     setSaving(true)
     setNotice(null)
     const input: UpdateInput = {
       applyScope,
-      ...(categoryChanged || (applyScope === 'THIS_ONLY' && memoChanged) ? { category } : {}),
-      ...(excludedChanged ? { excluded, ...(excluded ? { excludeReason: reason } : {}) } : {}),
-      ...(memoChanged ? { memo } : {}),
-      ...(oneTimeChanged ? { oneTime } : {}),
+      category,
       ...(applyScope === 'SAME_MERCHANT' && preview ? { scopeToken: preview.scopeToken } : {}),
     }
     try {
@@ -238,13 +164,10 @@ export function ClassifyDialog({
     }
   }
 
-  const merchantBlocked =
-    saving || previewing || oneTimeChanged || preview?.appliedScope !== 'SAME_MERCHANT'
-  const merchantReason = oneTimeChanged
-    ? '일회성 여부는 이번 거래에만 저장할 수 있습니다.'
-    : preview?.appliedScope !== 'SAME_MERCHANT'
-      ? '같은 거래처 대상 확인을 먼저 눌러 주세요.'
-      : undefined
+  const merchantBlocked = saving || previewing || !row.counterparty?.trim()
+  const merchantReason = !row.counterparty?.trim()
+    ? '거래처 정보가 없어 이번 거래만 변경할 수 있습니다.'
+    : undefined
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && !saving && onClose()}>
@@ -293,69 +216,9 @@ export function ClassifyDialog({
                 </strong>
               </div>
             </div>
-            {/* 제안은 보여 주기만 한다. 고르고 변경 버튼을 눌러야 저장이다 (TX-11). */}
-            {row.status === 'OBSERVED' &&
-              !row.excluded &&
-              ['BANK_TRANSACTION', 'POS_SALE'].includes(row.eventType) && (
-                <section className="tr-suggest" aria-label="분류 제안">
-                  <div className="tr-suggest-head">
-                    <h3>분류 제안</h3>
-                    <button
-                      type="button"
-                      className="tr-btn tr-btn-sm"
-                      disabled={saving || suggesting}
-                      onClick={() => void suggest()}
-                    >
-                      {suggesting ? '분류 제안 확인 중' : '분류 제안 확인'}
-                    </button>
-                  </div>
-                  {suggestionError && (
-                    <p role="alert" className="tr-alert">
-                      {suggestionError}
-                    </p>
-                  )}
-                  {proposal && (
-                    <div role="status" className="tr-proposal">
-                      <p className="tr-proposal-head">
-                        <strong>{categoryLabels[proposal.category]}</strong>
-                        {proposal.category !== 'UNKNOWN' && (
-                          <span
-                            className={
-                              proposal.confidence < 0.85 ? 'tr-proposal-weak' : undefined
-                            }
-                          >
-                            {proposal.source === 'AI_INTERPRETED'
-                              ? 'AI 제안'
-                              : proposal.source === 'USER_INPUT'
-                                ? '사용자 확정'
-                                : '규칙 제안'}
-                            {' · '}신뢰도 {Math.floor(proposal.confidence * 100)}%
-                            {proposal.confidence < 0.85 && ' · 낮은 신뢰도, 확인 필요'}
-                          </span>
-                        )}
-                      </p>
-                      <p className="tr-proposal-reason">{proposal.reason}</p>
-                      <p className="tr-help">제안 선택 후 변경 버튼을 눌러야 저장됩니다.</p>
-                      {proposal.category !== 'UNKNOWN' && (
-                        <button
-                          type="button"
-                          className="tr-btn tr-btn-sm"
-                          disabled={saving}
-                          onClick={() => {
-                            setCategory(proposal.category)
-                            setCategoryChanged(true)
-                          }}
-                        >
-                          제안 분류 선택
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </section>
-              )}
             <span className="tr-label">{isOut ? '나가는 돈 분류' : '들어오는 돈 분류'}</span>
             <div className="tr-category-options" role="group" aria-label="분류">
-              {shown.map((value) => (
+              {transactionCategories.map((value) => (
                 <button
                   type="button"
                   key={value}
@@ -370,130 +233,24 @@ export function ClassifyDialog({
                   {categoryLabels[value]}
                 </button>
               ))}
-              {!showAll && (
-                <button
-                  type="button"
-                  className="tr-category-more"
-                  disabled={saving}
-                  aria-expanded={false}
-                  onClick={() => setShowAll(true)}
-                >
-                  <span aria-hidden="true">＋</span>
-                  다른 분류
-                </button>
-              )}
             </div>
-            <label className="tr-check">
-              <input
-                type="checkbox"
-                disabled={saving}
-                checked={excluded}
-                onChange={(event) => {
-                  setExcluded(event.target.checked)
-                  setExcludedChanged(true)
-                }}
-              />{' '}
-              분석에서 제외
-            </label>
-            {excluded && (
-              <label>
-                제외 사유{' '}
-                <select
-                  disabled={saving}
-                  value={reason}
-                  onChange={(event) => {
-                    setReason(event.target.value as typeof reason)
-                    setExcludedChanged(true)
-                  }}
-                >
-                  <option value="PERSONAL">개인 거래</option>
-                  <option value="INTERNAL_TRANSFER">내부 이체</option>
-                  <option value="OTHER">기타</option>
-                </select>
-              </label>
-            )}
-            {row.status === 'OBSERVED' && row.direction === 'OUT' && (
-              <label className="tr-check">
-                <input
-                  type="checkbox"
-                  disabled={saving}
-                  checked={oneTime}
-                  onChange={(event) => setOneTime(event.target.checked)}
-                />{' '}
-                일회성 지출로 확정
-              </label>
-            )}
-            {row.status === 'OBSERVED' && row.direction === 'OUT' && (
-              <p className="tr-help">
-                과거 현금 거래는 그대로 두고 반복 여부에만 반영합니다. 분석 제외나 반복 후보
-                제외와는 다릅니다.
+            {merchantReason && <p className="tr-help">{merchantReason}</p>}
+            {scopeError && (
+              <p role="alert" className="tr-alert">
+                {scopeError}
               </p>
             )}
-            {oneTimeChanged && (
-              <p className="tr-help">
-                일회성 여부는 같은 거래처 전체 변경과 함께 저장할 수 없습니다.
+            {preview && (
+              <p className="tr-help" role="status">
+                {preview.appliedScope === 'SAME_MERCHANT'
+                  ? '같은 거래처의 ' +
+                    (preview.matchCondition.direction === 'IN' ? '입금' : '출금') +
+                    ' ' +
+                    preview.affectedTransactionCount +
+                    '건에 적용합니다. 아래 버튼으로 확정해 주세요.'
+                  : '같은 거래처로 확인된 다른 거래가 없습니다. 이번 거래만 변경해 주세요.'}
               </p>
             )}
-            <label>
-              메모 · 직접 입력{' '}
-              <input
-                disabled={saving}
-                maxLength={200}
-                value={memo}
-                placeholder="예: 배달 수수료, 세무 기장료"
-                onChange={(event) => {
-                  setMemo(event.target.value)
-                  setMemoChanged(true)
-                }}
-              />
-            </label>
-            <div className="tr-scope">
-              <div className="tr-scope-head">
-                <h3>모두 변경할 대상</h3>
-                <button
-                  type="button"
-                  className="tr-btn tr-btn-sm"
-                  disabled={saving || previewing}
-                  onClick={() => void previewMerchant()}
-                >
-                  {previewing ? '대상 확인 중' : '같은 거래처 대상 확인'}
-                </button>
-              </div>
-              {!preview && !scopeError && (
-                <p className="tr-help">
-                  같은 거래처 거래에 한 번에 적용하려면 먼저 대상을 확인해 주세요. 확인한 시점의
-                  대상에만 저장됩니다.
-                </p>
-              )}
-              {scopeError && (
-                <p role="alert" className="tr-alert">
-                  {scopeError}
-                </p>
-              )}
-              {preview && (
-                <>
-                  <p className="tr-scope-summary">
-                    <strong>
-                      {preview.appliedScope === 'SAME_MERCHANT'
-                        ? `${preview.affectedTransactionCount}건에 적용`
-                        : '이번 거래에만 적용'}
-                    </strong>{' '}
-                    · {preview.matchCondition.counterparty ?? '거래처 정보 없음'} ·{' '}
-                    {preview.matchCondition.direction === 'IN' ? '유입' : '유출'} ·{' '}
-                    {transactionTime(preview.matchCondition.periodFrom)} ~{' '}
-                    {transactionTime(preview.matchCondition.periodTo)}
-                  </p>
-                  <ul>
-                    {preview.sample.map((item) => (
-                      <li key={item.transactionId}>
-                        {transactionTime(item.occurredAt)} · {item.amount.toLocaleString('ko-KR')}원
-                        · {item.category ? categoryLabels[item.category] : '미분류'}
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
             {notice && (
               <p
                 role={notice.includes('저장') ? 'status' : 'alert'}
@@ -512,9 +269,17 @@ export function ClassifyDialog({
               className="tr-primary"
               disabled={merchantBlocked}
               title={merchantReason}
-              onClick={() => void save('SAME_MERCHANT')}
+              onClick={() =>
+                void (preview?.appliedScope === 'SAME_MERCHANT'
+                  ? save('SAME_MERCHANT')
+                  : previewMerchant())
+              }
             >
-              모두 변경
+              {previewing
+                ? '대상 확인 중'
+                : preview?.appliedScope === 'SAME_MERCHANT'
+                  ? preview.affectedTransactionCount + '건 모두 변경'
+                  : '모두 변경'}
             </button>
           </footer>
         </Dialog.Content>

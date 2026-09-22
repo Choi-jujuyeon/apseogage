@@ -61,6 +61,19 @@ afterEach(() => {
 })
 
 describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates tested separately)', () => {
+  it('redirects the removed recurring review route to transaction classification', () => {
+    window.history.replaceState(null, '', '/#twin-review')
+    mount()
+    expect(window.location.hash).toBe('#transaction-review')
+    expect(screen.getByRole('region', { name: '거래 확인' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '선택 후보 확인' })).not.toBeInTheDocument()
+    act(() => {
+      window.location.hash = 'twin-review'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(window.location.hash).toBe('#transaction-review')
+  })
+
   it.each(['ai', 'ask'])('예전 자연어 #%s 주소는 기존 카드 선택 흐름으로 복구한다', async (route) => {
     window.location.hash = route
     const user = userEvent.setup()

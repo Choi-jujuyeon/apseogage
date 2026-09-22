@@ -133,8 +133,8 @@ it('sends only the category axis for a same-merchant classification after the se
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: '분류하기' }))
   await user.click(screen.getByRole('button', { name: /인건비/ }))
-  await user.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
-  await user.click(await screen.findByRole('button', { name: '모두 변경' }))
+  await user.click(screen.getByRole('button', { name: '모두 변경' }))
+  await user.click(await screen.findByRole('button', { name: '2건 모두 변경' }))
   await waitFor(() =>
     expect(
       fetcher.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH'),
@@ -167,7 +167,7 @@ it('guards same-tick preview clicks with one in-flight request', async () => {
   )
   mount()
   await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
-  const button = screen.getByRole('button', { name: '같은 거래처 대상 확인' })
+  const button = screen.getByRole('button', { name: '모두 변경' })
   fireEvent.click(button)
   fireEvent.click(button)
   expect(previews).toBe(1)
@@ -186,7 +186,7 @@ it('guards same-tick preview clicks with one in-flight request', async () => {
       scopeToken: 'scope_1',
     }),
   )
-  expect(await screen.findByText('2건에 적용')).toBeInTheDocument()
+  expect(await screen.findByText(/출금 2건에 적용합니다/)).toBeInTheDocument()
 })
 
 it('clears an old scope token and blocks merchant save while a replacement preview is pending', async () => {
@@ -228,14 +228,16 @@ it('clears an old scope token and blocks merchant save while a replacement previ
   mount()
   await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
   await userEvent.click(screen.getByRole('button', { name: /인건비/ }))
-  await userEvent.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
-  expect(await screen.findByText('2건에 적용')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '모두 변경' }))
+  expect(await screen.findByText(/출금 2건에 적용합니다/)).toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
-  const save = screen.getByRole('button', { name: '모두 변경' })
+  await userEvent.click(screen.getByRole('button', { name: '2건 모두 변경' }))
+  await screen.findByText(/적용 대상이 변경되었습니다/)
+  await userEvent.click(screen.getByRole('button', { name: '모두 변경' }))
+  const save = screen.getByRole('button', { name: '대상 확인 중' })
   expect(save).toBeDisabled()
   fireEvent.click(save)
-  expect(patches).toBe(0)
+  expect(patches).toBe(1)
 
   replacement.resolve(
     Response.json({
@@ -252,11 +254,11 @@ it('clears an old scope token and blocks merchant save while a replacement previ
       scopeToken: 'new-token',
     }),
   )
-  expect(await screen.findByText('3건에 적용')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '모두 변경' })).toBeEnabled()
+  expect(await screen.findByText(/출금 3건에 적용합니다/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '3건 모두 변경' })).toBeEnabled()
 })
 
-it('guards duplicate one-time saves, locks close, and never enables merchant propagation', async () => {
+it('guards duplicate category saves and locks close while saving', async () => {
   const saving = deferred<Response>()
   let patches = 0
   vi.stubGlobal(
@@ -271,8 +273,7 @@ it('guards duplicate one-time saves, locks close, and never enables merchant pro
   )
   mount()
   await userEvent.click(await screen.findByRole('button', { name: '분류하기' }))
-  await userEvent.click(screen.getByRole('checkbox', { name: /일회성 지출/ }))
-  expect(screen.getByRole('button', { name: '모두 변경' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: /인건비/ }))
   const save = screen.getByRole('button', { name: '이번 거래만 변경' })
   fireEvent.click(save)
   fireEvent.click(save)
@@ -370,11 +371,11 @@ it('keeps inputs and requires a renewed preview after scope-change conflict with
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: '분류하기' }))
   await user.click(screen.getByRole('button', { name: /인건비/ }))
-  await user.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
-  await user.click(await screen.findByRole('button', { name: '모두 변경' }))
+  await user.click(screen.getByRole('button', { name: '모두 변경' }))
+  await user.click(await screen.findByRole('button', { name: '2건 모두 변경' }))
   expect(await screen.findByText(/적용 대상이 변경되었습니다/)).toBeInTheDocument()
   expect(patches).toBe(1)
-  await user.click(screen.getByRole('button', { name: '같은 거래처 대상 확인' }))
+  await user.click(screen.getByRole('button', { name: '모두 변경' }))
   await waitFor(() => expect(scopes).toBe(2))
   expect(patches).toBe(1)
 })
@@ -393,7 +394,7 @@ it('reads the list again after an uncertain write without claiming the merchant 
   mount()
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: '분류하기' }))
-  await user.clear(screen.getByRole('textbox'))
+  await user.click(screen.getByRole('button', { name: /인건비/ }))
   await user.click(screen.getByRole('button', { name: '이번 거래만 변경' }))
   expect(await screen.findByText(/응답을 확인하지 못했습니다/)).toBeInTheDocument()
   await waitFor(() => expect(listCalls).toBeGreaterThan(1))
@@ -402,58 +403,7 @@ it('reads the list again after an uncertain write without claiming the merchant 
     ([, init]) => (init as RequestInit | undefined)?.method === 'PATCH',
   )?.[1] as RequestInit
   expect(JSON.parse(patch.body as string)).toEqual({
-    category: 'UNKNOWN',
-    memo: '',
+    category: 'PAYROLL',
     applyScope: 'THIS_ONLY',
   })
-})
-
-it('shows but cannot invoke a disabled non-revertible rule', async () => {
-  const fetcher = vi.fn((input: RequestInfo | URL) =>
-    Response.json(String(input).includes('classification-rules') ? rules(false) : list()),
-  )
-  vi.stubGlobal('fetch', fetcher)
-  mount()
-  const revert = await screen.findByRole('button', { name: '되돌리기' })
-  expect(revert).toBeDisabled()
-  expect(screen.getByText('되돌릴 수 없음')).toBeInTheDocument()
-  await userEvent.setup().click(revert)
-  expect(
-    fetcher.mock.calls.some(([url]) => String(url).includes('classification-rules/rule_1')),
-  ).toBe(false)
-})
-
-it('ignores a late rule-revert completion after the review scope unmounts', async () => {
-  let resolveDelete: ((value: Response) => void) | undefined
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (init?.method === 'DELETE')
-        return new Promise<Response>((resolve) => {
-          resolveDelete = resolve
-        })
-      if (url.includes('classification-rules')) return Response.json(rules(true))
-      return Response.json(list())
-    }),
-  )
-  const view = mount()
-  const user = userEvent.setup()
-  await user.click(await screen.findByRole('button', { name: '되돌리기' }))
-  view.rerender(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <TransactionReview scope={{ ...scope, storeId: 'str_2' }} />
-    </QueryClientProvider>,
-  )
-  resolveDelete?.(
-    Response.json({
-      ruleId: 'rule_1',
-      revertedCount: 1,
-      skippedCount: 0,
-      twinRebuildRequired: false,
-    }),
-  )
-  await waitFor(() => expect(screen.queryByText(/건을 되돌렸고/)).not.toBeInTheDocument())
 })

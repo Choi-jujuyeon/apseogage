@@ -14,7 +14,7 @@ function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
   return <p className={styles.note}>{label}</p>
 }
 
-export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
+export function TwinNotice({ state, compact = false }: { state: ReturnType<typeof useTwin>; compact?: boolean }) {
   if (state.error instanceof ApiError && state.error.status === 404 && state.error.body.code === 'TWIN_NOT_FOUND')
     return (
       <div role="status" className={styles.note}>
@@ -26,7 +26,7 @@ export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
     return (
       <div role="alert" className={styles.note}>
-        분석 자료를 불러오지 못했어요. 로그인과 가게 선택을 확인해 주세요.{' '}
+        {compact ? '분석 자료를 불러오지 못했어요.' : '분석 자료를 불러오지 못했어요. 로그인과 가게 선택을 확인해 주세요.'}{' '}
         <button className={styles.retry} onClick={state.refresh}>
           다시 불러오기
         </button>
@@ -38,7 +38,7 @@ export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
         분석 자료를 확인하고 있어요.
       </p>
     )
-  if (!state.scope) return <p className={styles.note}>로그인하고 분석할 가게를 선택해 주세요.</p>
+  if (!state.scope && !compact) return <p className={styles.note}>로그인하고 분석할 가게를 선택해 주세요.</p>
   return null
 }
 export function TwinSection({
@@ -214,8 +214,6 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
 }
 export function TwinReport({
   onReview,
-  onSimulate,
-  onDash,
 }: {
   onReview?: () => void
   onSimulate?: () => void
@@ -228,11 +226,9 @@ export function TwinReport({
     <div className={styles.report}>
       <header className={styles.section}>
         <h1 className={styles.heading}>가게 분석 결과</h1>
-        <p className={styles.note}>
-          저장된 계좌 관측 자료의 요약이에요. 전체 가게 거래가 모두 포함되었다는 뜻은 아니에요.
-        </p>
-        <TwinNotice state={state} />
+        <TwinNotice state={state} compact />
       </header>
+      {state.data && <>
       <div className={styles.averages}>
         {[
           ['월평균 들어오는 돈', d?.monthlyAverageCashIn, 'var(--money-in)'],
@@ -294,7 +290,7 @@ export function TwinReport({
               확인할 거래 {d?.unclassifiedCount == null ? '확인 전' : `${d.unclassifiedCount}건`}
             </strong>
             <p className={styles.note}>
-              분류와 반복 후보를 확인해 주세요. 확인해도 현금 예상 준비가 완료되는 것은 아니에요.
+              거래 분류를 확인해 주세요.
             </p>
             <button className={styles.button} onClick={onReview} disabled={!onReview}>
               거래 확인하러 가기
@@ -302,23 +298,8 @@ export function TwinReport({
           </div>
         </div>
       </div>
-      <RevenueForecast state={state} />
       <TwinCalculationState state={state} />
-      <div className={styles.section}>
-        <p className={styles.note}>
-          {state.simulationReady
-            ? '확인한 가정과 계산 결과로 새 시뮬레이션을 시작할 수 있어요.'
-            : '자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되면 새 시뮬레이션을 시작할 수 있어요.'}
-        </p>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          {onDash && (
-            <button className={styles.button} onClick={onDash}>
-              내 가게 진단 보기
-            </button>
-          )}
-          <SimulationButton ready={state.simulationReady} onClick={onSimulate} />
-        </div>
-      </div>
+      </>}
     </div>
   )
 }
