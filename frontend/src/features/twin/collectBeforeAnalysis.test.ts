@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { collectBeforeAnalysis } from './collectBeforeAnalysis'
 import { dataSourceApi } from '@/features/data-sources/api'
 import { heldCardApi } from '@/features/held-cards/api'
@@ -14,6 +14,7 @@ const source = (id: string) => ({
   adapterMode: 'REAL',
   recentSyncJobs: [],
 })
+afterEach(() => vi.useRealTimers())
 beforeEach(() => {
   vi.resetAllMocks()
   sessionStorage.clear()
@@ -75,3 +76,49 @@ it('skips uploaded files and disconnected sources',async()=>{vi.mocked(dataSourc
 it('retains an uncertain intake key and uses a new key only after terminal failure',async()=>{vi.mocked(dataSourceApi.sync).mockRejectedValueOnce(new Error('uncertain'));const run=()=>collectBeforeAnalysis('biz','retry',new AbortController().signal,()=>{});await expect(run()).rejects.toThrow('uncertain');const first=vi.mocked(dataSourceApi.sync).mock.calls[0]![3];vi.mocked(heldCardApi.syncJob).mockResolvedValueOnce({requestedJobId:'bank',sources:[{dataSourceId:'bank',status:'FAILED',partial:false}]} as never);await expect(run()).rejects.toThrow(/실패/);expect(vi.mocked(dataSourceApi.sync).mock.calls[1]![3]).toBe(first);await run();expect(vi.mocked(dataSourceApi.sync).mock.calls[2]![3]).not.toBe(first)});
 
 it('preserves seed initial collection even when previous history exists',async()=>{vi.mocked(dataSourceApi.list).mockResolvedValue({sources:[{...source('bank'),adapterMode:'MOCK',seedVersion:'2.0.0',collectedTo:'2026-09-01'}]} as never);await collectBeforeAnalysis('biz','seed',new AbortController().signal,()=>{});expect(dataSourceApi.sync).toHaveBeenCalledWith('biz','bank','INITIAL',expect.any(String))})
+
+it.each([0, 2])('retries partial collection (%i rows) with a new key at final analysis', async processedCount => {
+  vi.mocked(dataSourceApi.list).mockResolvedValue({ sources: [source('card')] } as never)
+  vi.mocked(heldCardApi.syncJob).mockResolvedValueOnce({
+    requestedJobId: 'card', sources: [{ dataSourceId: 'card', status: 'SUCCEEDED', partial: true, processedCount }],
+  } as never)
+  const run = () => collectBeforeAnalysis('biz', 'partial', new AbortController().signal, () => {})
+  await expect(run()).rejects.toThrow(/일부/)
+  const firstKey = vi.mocked(dataSourceApi.sync).mock.calls[0]![3]
+  expect(dataSourceApi.sync).toHaveBeenCalledTimes(1)
+  await run()
+  expect(dataSourceApi.sync).toHaveBeenCalledTimes(2)
+  expect(vi.mocked(dataSourceApi.sync).mock.calls[1]![3]).not.toBe(firstKey)
+})
+
+it('verifies GET status even when intake replays SUCCEEDED', async () => {
+  vi.mocked(dataSourceApi.sync).mockResolvedValue({ jobId: 'bank', status: 'SUCCEEDED' })
+  vi.mocked(heldCardApi.syncJob).mockResolvedValue({
+    requestedJobId: 'bank', sources: [{ dataSourceId: 'bank', status: 'FAILED', partial: false }],
+  } as never)
+  await expect(collectBeforeAnalysis('biz', 'replay', new AbortController().signal, () => {})).rejects.toThrow(/실패/)
+  expect(heldCardApi.syncJob).toHaveBeenCalledWith('biz', 'bank', expect.any(AbortSignal))
+  expect(dataSourceApi.sync).toHaveBeenCalledTimes(1)
+})
+
+it('polls a running job and resumes its receipt after an uncertain status response', async () => {
+  vi.useFakeTimers()
+  vi.mocked(dataSourceApi.list).mockResolvedValue({ sources: [source('bank')] } as never)
+  vi.mocked(heldCardApi.syncJob)
+    .mockResolvedValueOnce({ requestedJobId: 'bank', sources: [{ dataSourceId: 'bank', status: 'RUNNING', partial: false }] } as never)
+    .mockRejectedValueOnce(new Error('status unavailable'))
+  const run = () => collectBeforeAnalysis('biz', 'running', new AbortController().signal, () => {})
+  const pending = expect(run()).rejects.toThrow('status unavailable')
+  await vi.advanceTimersByTimeAsync(1000)
+  await pending
+  await run()
+  expect(dataSourceApi.sync).toHaveBeenCalledTimes(1)
+  expect(heldCardApi.syncJob).toHaveBeenCalledTimes(3)
+})
+
+it('uses a separate collection idempotency key for each source', async () => {
+  await collectBeforeAnalysis('biz', 'multi', new AbortController().signal, () => {})
+  const calls = vi.mocked(dataSourceApi.sync).mock.calls
+  expect(calls.map(call => call[1])).toEqual(['bank', 'card'])
+  expect(calls[0]![3]).not.toBe(calls[1]![3])
+})

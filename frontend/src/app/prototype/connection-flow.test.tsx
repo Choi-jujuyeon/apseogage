@@ -30,104 +30,7 @@ beforeEach(() => {
 })
 
 describe('연결 시연 화면의 안내와 복귀', () => {
-  it.each([0, 2])('keeps partial SYNC (%i rows) on the card step, then creates a new job only on explicit retry', async rows => {
-    useSelectedBusiness.getState().select('biz_1')
-    const keys: string[] = []
-    let reads = 0
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
-      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
-      if (url.endsWith('/sync-jobs')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' }) }
-      if (url.endsWith('/sync-jobs/job_1')) { reads++; return Response.json(reads === 1 ? status(true, rows) : status(false, rows)) }
-      return Response.json({})
-    }))
-    window.location.hash = 'connect-card'
-    render(<PrototypeV7App />)
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
-    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('일부')
-    expect(screen.getByRole('alert')).toHaveTextContent(`${rows}건`)
-    expect(screen.queryByText('배달 정산 파일을 올려주세요')).not.toBeInTheDocument()
-    expect(keys).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: /다시 수집하기/ }))
-    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
-    expect(keys).toHaveLength(2)
-    expect(keys[1]).not.toBe(keys[0])
-  })
-  it('does not treat a terminal intake replay as complete without GET status', async () => {
-    useSelectedBusiness.getState().select('biz_1')
-    let statusReads = 0
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
-      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
-      if (url.endsWith('/sync-jobs')) return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })
-      if (url.endsWith('/sync-jobs/job_1')) { statusReads++; return Response.json(status(true, 0)) }
-      return Response.json({})
-    }))
-    window.location.hash = 'connect-card'
-    render(<PrototypeV7App />)
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
-    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('일부')
-    expect(statusReads).toBe(1)
-    expect(screen.queryByText('배달 정산 파일을 올려주세요')).not.toBeInTheDocument()
-  })
-  it('reports a failed collection and starts a new job only after the retry click', async () => {
-    useSelectedBusiness.getState().select('biz_1')
-    const keys: string[] = []
-    let reads = 0
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
-      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
-      if (url.endsWith('/sync-jobs')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'FAILED', acceptedAt: '2026-09-18T00:00:00Z' }) }
-      if (url.endsWith('/sync-jobs/job_1')) { reads++; return Response.json(reads === 1 ? status(false, 0, 'FAILED') : status(false, 0)) }
-      return Response.json({})
-    }))
-    window.location.hash = 'connect-card'
-    render(<PrototypeV7App />)
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
-    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('실패')
-    expect(keys).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: /다시 수집하기/ }))
-    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
-    expect(keys).toHaveLength(2)
-    expect(keys[1]).not.toBe(keys[0])
-  })
-  it('keeps an uncertain running job receipt on the next status-check intent', async () => {
-    useSelectedBusiness.getState().select('biz_1')
-    const keys: string[] = []
-    let reads = 0
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
-      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_1', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
-      if (url.endsWith('/sync-jobs')) { keys.push(new Headers(init?.headers).get('Idempotency-Key')!); return Response.json({ jobId: 'job_1', requestId: 'req_1', type: 'INITIAL_SYNC', status: 'RUNNING', acceptedAt: '2026-09-18T00:00:00Z' }) }
-      if (url.endsWith('/sync-jobs/job_1')) { reads++; return Response.json(status(false, 0, reads > 21 ? 'SUCCEEDED' : 'RUNNING')) }
-      return Response.json({})
-    }))
-    window.location.hash = 'connect-card'
-    render(<PrototypeV7App />)
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
-    vi.useFakeTimers()
-    try {
-      fireEvent.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-      await act(async () => { await vi.advanceTimersByTimeAsync(0) })
-      expect(reads).toBe(1)
-      // 간격이 250ms 에서 2초까지 늘어난다. 20번을 다 쓰기에 넉넉한 만큼 흘린다.
-      for (let i = 0; i < 20; i++) await act(async () => { await vi.advanceTimersByTimeAsync(2_000) })
-    } finally { vi.useRealTimers() }
-    expect(reads).toBe(21)
-    expect(await screen.findByRole('alert')).toHaveTextContent('아직 진행 중')
-    expect(keys).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
-    expect(keys).toHaveLength(2)
-    expect(keys[1]).toBe(keys[0])
-  })
+  // Collection failure/replay/polling regressions now live in collectBeforeAnalysis.test.ts.
   it('live card step shows only API candidates and never sample cards', async () => {
     useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
     useSelectedBusiness.getState().select('biz_1')
@@ -141,7 +44,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(await screen.findByRole('checkbox', { name: /교육카드.*1234/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /신한카드.*3391/ })).not.toBeInTheDocument()
   })
-  it('live card continues only after connect and INITIAL sync succeeds', async () => {
+  it('live card connects without collecting before final analysis', async () => {
     useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
     useSelectedBusiness.getState().select('biz_1')
     const requests: string[] = []
@@ -159,7 +62,8 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    await waitFor(() => expect(requests.some(url => url.endsWith('/sync-jobs'))).toBe(true))
+    await waitFor(() => expect(requests.some(url => url.endsWith('/held-card-connections'))).toBe(true))
+    expect(requests.some(url => url.includes('/sync-jobs'))).toBe(false)
     expect(screen.getByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
   })
   it('live card load failure remains an error with retry and never displays sample cards', async () => {
@@ -250,8 +154,8 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(syncBodies).toHaveLength(0)
     await user.click(screen.getByRole('checkbox', { name: /새카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    await waitFor(() => expect(syncBodies).toHaveLength(1))
-    expect(syncBodies[0]).toBe(JSON.stringify({ syncType: 'INITIAL', dataSourceIds: ['ds_new'] }))
+    expect(await screen.findByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+    expect(syncBodies).toHaveLength(0)
     expect(connectKeys[1]).not.toBe(connectKeys[0])
   })
   it('invalidates the card intent for a batched authenticated-user A to B to A switch', async () => {
@@ -288,15 +192,14 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     await act(async () => { finishOld(Response.json({ dataSourceId: 'ds_old', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
     expect(syncBodies).toHaveLength(0)
   })
-  it('ignores delayed sync success after business and authenticated-user scope changes', async () => {
+  it('ignores delayed connection success after business and authenticated-user scope changes', async () => {
     useSession.getState().signIn({ accessToken: 'token_A', refreshToken: 'refresh', user: { userId: 'usr_A', email: null, nickname: 'owner' } }, false)
     useSelectedBusiness.getState().select('biz_A')
     let finishSync!: (value: Response) => void
     const pendingSync = new Promise<Response>(resolve => { finishSync = resolve })
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/held-cards')) return Response.json({ cards: [{ selectionToken: 'token_A', expiresAt: '2099-01-01T00:00:00Z', issuerName: '교육카드', cardName: '가게카드', numberMasked: '****1234', withdrawalWeekday: 2, connectedSourceId: null, connectionStatus: null }], provenance: 'EDUCATIONAL_PROVIDER' })
-      if (url.endsWith('/held-card-connections')) return Response.json({ dataSourceId: 'ds_A', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
-      if (url.endsWith('/sync-jobs')) return pendingSync
+      if (url.endsWith('/held-card-connections')) return pendingSync
       return Response.json({})
     }))
     window.location.hash = 'connect-card'
@@ -304,11 +207,11 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /카드 거래를 수집하는 중/ })).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: /카드 연결을 확인하는 중/ })).toBeDisabled())
     await act(async () => { useSelectedBusiness.getState().select('biz_B') })
     await act(async () => { useSession.getState().signIn({ accessToken: 'token_B', refreshToken: 'refresh', user: { userId: 'usr_B', email: null, nickname: 'other' } }, false) })
     await act(async () => { useSelectedBusiness.getState().select('biz_A') })
-    await act(async () => { finishSync(Response.json({ jobId: 'job_A', requestId: 'req_A', type: 'INITIAL_SYNC', status: 'SUCCEEDED', acceptedAt: '2026-09-18T00:00:00Z' })) })
+    await act(async () => { finishSync(Response.json({ dataSourceId: 'ds_A', type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })) })
     expect(screen.queryByText('배달 정산 파일을 올려주세요')).not.toBeInTheDocument()
   })
   it('계좌 선택 자리는 공개 API 목록을 표시하고 예시 계좌로 대체하지 않는다', async () => {
@@ -527,7 +430,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(seen.some(p => p.endsWith('/bank-accounts'))).toBe(true)
   })
 
-  it('카드를 여러 장 이을 때 수집 멱등키가 장마다 다르다', async () => {
+  it('선택한 카드만 연결하고 분석 전 수집을 시작하지 않는다', async () => {
     useSelectedBusiness.getState().select('biz_1')
     const second = { ...candidate, selectionToken: 'opaque-2', numberMasked: '****5678' }
     const syncKeys: string[] = []
@@ -550,13 +453,13 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const user = userEvent.setup()
     render(<PrototypeV7App />)
 
-    // 카드 단계에서 한 장씩 이어도 장마다 새 키를 쓴다.
+    // 선택하지 않은 카드는 연결하지 않고, 거래 수집은 마지막 분석까지 보류한다.
     await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
     await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
     await screen.findByText('배달 정산 파일을 올려주세요')
 
     expect(connectKeys).toHaveLength(1)
-    expect(syncKeys).toHaveLength(1)
+    expect(syncKeys).toHaveLength(0)
     expect(new Set(connectKeys).size).toBe(connectKeys.length)
     expect(new Set(syncKeys).size).toBe(syncKeys.length)
   })
@@ -575,7 +478,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const skipped = screen.getAllByText('건너뜀')
     expect(skipped.length).toBeGreaterThanOrEqual(2)
     expect(screen.queryByText('연결이 모두 끝났어요')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /저장된 자료 분석하기/ }))
+    await user.click(screen.getByRole('button', { name: /^분석하기/ }))
     expect(
       screen.getByRole('heading', { name: '저장된 가게 자료를 분석할 준비를 해요' }),
     ).toBeInTheDocument()
