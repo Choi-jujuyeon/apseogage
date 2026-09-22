@@ -236,7 +236,7 @@ public class RestTwinClient {
             || node.path("twinVersion").longValue()<=0 || node.path("twinVersion").longValue()>RestBaselineCalculationClient.MAX || !node.path("asOf").isTextual()
             || !node.path("baseDate").isTextual() || !node.path("limitations").isArray()
             || !"INCOMPLETE".equals(node.path("availability").asText())
-            || !node.path("simulationReady").isBoolean() || node.path("simulationReady").booleanValue())throw unavailable();
+            || !node.path("simulationReady").isBoolean())throw unavailable();
         if(node.has("readiness"))validateReadiness(node);
     }
     private static void validateReadiness(JsonNode node) {
@@ -314,7 +314,18 @@ public class RestTwinClient {
     }
     private static boolean validJobId(String id){return id!=null && id.matches("job_[A-Za-z0-9]+");}
     private static boolean validStatus(String s){return s!=null && Set.of("QUEUED","RUNNING","SUCCEEDED","FAILED").contains(s);}
-    private static boolean validTwin(Long version,String availability,Boolean ready){return version!=null && version>0 && "INCOMPLETE".equals(availability) && Boolean.FALSE.equals(ready);}
+    /**
+     * {@code simulationReady} 가 {@code false} 여야 한다는 조건을 떼냈다.
+     *
+     * <p>그것은 "아직 시뮬레이션을 할 수 없다" 는 당시 상황을 게이트웨이 계약에
+     * 굳혀 놓은 것이다. Financial 이 예상 보용·순현금흐름을 실제로 계산하기
+     * 시작하자 {@code true} 가 정상 값이 됐고, 이 조건이 남아 있어
+     * {@code GET /twins/{version}} 이 503 으로 막혔다 (2026-09-22 운영 장어).
+     *
+     * <p>{@code boolean} 타입 검사는 유지한다 — 값이 무엇이든 부언이어야 한다.
+     * {@code availability} 가 {@code INCOMPLETE} 여야 한다는 검사도 그대로 둔다.
+     */
+    private static boolean validTwin(Long version,String availability,Boolean ready){return version!=null && version>0 && "INCOMPLETE".equals(availability) && ready!=null;}
     private static String safeCode(String value){return value!=null && Set.of("TWIN_BUILD_FAILED","TWIN_BUILD_INTERRUPTED","TWIN_BUILD_INPUT_INVALID").contains(value)?value:"TWIN_BUILD_FAILED";}
     private static String safeMessage(String value){return "분석을 완료하지 못했습니다. 다시 시도해 주세요.";}
     private static BusinessException unavailable(){return new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);}
