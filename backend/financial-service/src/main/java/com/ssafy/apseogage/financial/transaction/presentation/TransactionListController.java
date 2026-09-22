@@ -6,6 +6,7 @@ import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
 import com.ssafy.apseogage.financial.transaction.application.TransactionListService;
+import com.ssafy.apseogage.financial.transaction.domain.TransactionCategory;
 import com.ssafy.apseogage.financial.transaction.infrastructure.TransactionListReader;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -13,6 +14,7 @@ import java.time.ZonedDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,9 +28,8 @@ public class TransactionListController {
 	private static final Set<String> DIRECTIONS = Set.of("IN", "OUT");
 	private static final Set<String> STATUSES = Set.of("OBSERVED", "EXPECTED", "PLANNED", "SCENARIO");
 	private static final Set<String> CLASSIFICATIONS = Set.of("UNCLASSIFIED", "NEEDS_REVIEW", "CONFIRMED");
-	private static final Set<String> CATEGORIES = Set.of("SALES", "MATERIAL_COST", "PAYROLL", "FIXED_OPEX",
-			"VARIABLE_OPEX", "FACILITY", "FINANCE_COST", "TAX_ETC", "INTERNAL_TRANSFER", "OWNER_INJECTION",
-			"OWNER_WITHDRAWAL", "UNKNOWN");
+	private static final Set<String> CATEGORIES = Arrays.stream(TransactionCategory.values())
+			.map(Enum::name).collect(Collectors.toUnmodifiableSet());
 	private final TransactionListService service;
 	public TransactionListController(TransactionListService service) { this.service = service; }
 

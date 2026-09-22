@@ -161,6 +161,24 @@ class TwinGatewayTest {
             .andExpect(status().isOk()).andExpect(header().string("ETag","\"18\""));
         assertThat(path).isEqualTo("/internal/twin-views/versions/18");
     }
+    /** 월평균 순현금흐름과 분류별 월평균은 화면이 '자료 부족' 을 벗는 값이다. 통째로 통과시키되 금액은 검증한다. */
+    @Test void monthlyAverageNetAndCategorySplitPassThroughButRejectNonIntegerAmounts() throws Exception {
+        statusCode=200;
+        String split="[{\"category\":\"MATERIAL_COST\",\"monthlyAverage\":3200000,\"transactionCount\":214},"
+            +"{\"category\":\"UNKNOWN\",\"monthlyAverage\":120000,\"transactionCount\":64}]";
+        response=twinFixture().replace("\"monthlyAverageNetCashFlow\":null","\"monthlyAverageNetCashFlow\":366250")
+            .replace("\"monthlyAverageCashOutByCategory\":null","\"monthlyAverageCashOutByCategory\":"+split);
+        mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.diagnostic.monthlyAverageNetCashFlow").value(366250))
+            .andExpect(jsonPath("$.diagnostic.monthlyAverageCashOutByCategory[0].category").value("MATERIAL_COST"))
+            .andExpect(jsonPath("$.diagnostic.monthlyAverageCashOutByCategory[0].monthlyAverage").value(3200000))
+            // 미분류를 목록에서 빼면 남은 분류의 비중이 부풀려진다. 그대로 통과해야 한다.
+            .andExpect(jsonPath("$.diagnostic.monthlyAverageCashOutByCategory[1].category").value("UNKNOWN"));
+        response=response.replace("\"monthlyAverage\":3200000","\"monthlyAverage\":3200000.5");
+        mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isServiceUnavailable());
+    }
     @Test void baselineKeepsTwelveUnknownMonthsAndNestedNullAmounts() throws Exception {
         statusCode=200;response=baselineFixture();
         String publicJson=mvc.perform(get(base+"/baseline?twinVersion=18&include=monthly")
@@ -338,6 +356,15 @@ class TwinGatewayTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
         }
     }
+    @Test void olderFinancialResponseWithoutNewAggregatesRemainsReadableDuringRollout() throws Exception {
+        statusCode=200;
+        response=twinFixture().replace("\"monthlyAverageNetCashFlow\":null,","")
+                .replace("\"monthlyAverageCashOutByCategory\":null,","");
+        mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.twinVersion").value(18))
+                .andExpect(jsonPath("$.diagnostic.monthlyAverageNetCashFlow").value(org.hamcrest.Matchers.nullValue()));
+    }
+
     static String twinFixture() {
         return """
             {"twinVersion":18,"asOf":"2026-09-16T00:00:00Z","baseDate":"2026-09-16","availability":"INCOMPLETE","simulationReady":false,
@@ -348,7 +375,8 @@ class TwinGatewayTest {
              "settlementPattern":null,"assumptions":null,"versions":{"classificationVersion":null,"patternVersion":null,"forecastVersion":null,"schemaVersion":null},
              "sourceWatermark":null,"diagnostic":{"analysisStart":"2026-08-01T00:00:00Z","analysisEnd":"2026-09-16T00:00:00Z",
                 "transactionCount":1,"recurringPatternCount":0,"unclassifiedCount":0,"actualCashIn":null,"actualCashOut":null,"actualNetCashFlow":null,
-                "monthlyAverageCashIn":null,"monthlyAverageCashOut":null,"eligibleMonthCount":0,"currentCashBalance":null,"cashBalanceCoverage":"INCOMPLETE",
+                "monthlyAverageCashIn":null,"monthlyAverageCashOut":null,"monthlyAverageNetCashFlow":null,"eligibleMonthCount":0,
+                "monthlyAverageCashOutByCategory":null,"currentCashBalance":null,"cashBalanceCoverage":"INCOMPLETE",
                 "remainingFixedCost":null,"taxReserve":null,"availableCash":null,"analyzedMonths":[],"completedComparisonMonths":[],
                 "availability":{"actualCashFlow":"INCOMPLETE","currentCashBalance":"INCOMPLETE","remainingFixedCost":"INCOMPLETE","taxReserve":"INCOMPLETE","availableCash":"INCOMPLETE"},
                 "internalSourceId":987},"financialTwinId":99}

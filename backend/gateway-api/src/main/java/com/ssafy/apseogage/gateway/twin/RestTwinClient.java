@@ -165,6 +165,14 @@ public class RestTwinClient {
         JsonNode diagnostic=object(node,"diagnostic");
         money(diagnostic,"actualCashIn","actualCashOut","actualNetCashFlow","monthlyAverageCashIn","monthlyAverageCashOut",
             "currentCashBalance","remainingFixedCost","taxReserve","availableCash");
+        if(diagnostic.has("monthlyAverageNetCashFlow"))money(diagnostic,"monthlyAverageNetCashFlow");
+        // 완결 월이 없으면 목록 자체가 null 이다 — 빈 배열("지출 0원")과 구분한다.
+        if(diagnostic.has("monthlyAverageCashOutByCategory") && !diagnostic.path("monthlyAverageCashOutByCategory").isNull())
+            for(JsonNode category:array(diagnostic,"monthlyAverageCashOutByCategory")) {
+                money(category,"monthlyAverage");text(category,"category");
+                if(!category.path("transactionCount").isIntegralNumber()
+                    || category.path("transactionCount").intValue()<0)throw unavailable();
+            }
         for(JsonNode month:array(diagnostic,"analyzedMonths"))money(month,"cashIn","cashOut","netCashFlow");
         for(JsonNode month:array(diagnostic,"completedComparisonMonths"))money(month,"cashIn","cashOut","netCashFlow");
         object(diagnostic,"availability");

@@ -241,14 +241,18 @@ Job과 Outbox를 commit한 뒤 202를 반환하며, 중복·복구·실패 재�
 
 사용자가 481 계약 기준 프론트 연결을 승인했다. 원격 481 `745fcaa8`의
 `TwinResponses.Diagnostic`에 맞춘 추가 필드이며, 엔드포인트 전체의 REVIEW 상태는 변경하지 않는다.
-현재 Develop에는 해당 서버 구현이 미병합이므로 실제 배포 연동 완료와 구분한다.
+2026-09-22 분석 오류 후속에서 해당 Financial·Gateway 구현을 재사용했다. 실제 배포 연동 완료와 구분한다.
+기존 분석에 두 필드가 없으면 같은 버전의 고정 `input_snapshot`에서만 읽기 시 보완한다.
+기준 시점·완료 월·기존 유입/유출 평균이 일치해야 하며, 저장된 분석이나 현재 거래를 변경하지 않는다.
+고정 근거가 누락되거나 일치하지 않으면 미확인 상태를 유지한다. Gateway는 순차 배포 중 이전 응답의 필드 누락을 허용한다.
 
 | diagnostic 필드 | 의미 |
 | --- | --- |
 | monthlyAverageNetCashFlow | 완료된 비교 월의 순현금흐름 평균, 원 정수 또는 null. 두 반올림된 평균을 프론트에서 빼지 않는다. |
 | monthlyAverageCashOutByCategory | `{category, monthlyAverage, transactionCount}` 배열 또는 null. 월평균 유출과 같은 완료 월 집합, 서버 정렬 유지. |
 
-필드 누락은 구버전의 집계 미제공, null은 계산할 완료 월 없음으로 표시한다.
+필드 누락은 구버전의 집계 미제공이다. 신규 분석에서 null은 계산할 완료 월 없음이다.
+과거 분석의 고정 근거를 복구할 수 없는 경우에도 null일 수 있으므로 집계 근거 미확인과 구분해야 한다.
 빈 배열과 월평균 유출 0원이 함께 오면 실제 관측 지출 없음이다. UNKNOWN도 표시한다.
 비중의 분모는 monthlyAverageCashOut이며 반올림된 분류별 금액을 더해 총액을 대체하지 않는다.
 가장 큰 지출의 유입 대비 비중은 monthlyAverageCashIn이 양수일 때만 표시한다.

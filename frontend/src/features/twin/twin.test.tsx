@@ -5,12 +5,18 @@ import { useSession } from '@/features/auth/session'
 import { useSelectedBusiness } from '@/features/business'
 import { setUnauthorizedRetry } from '@/shared/api/client'
 import { twinApi } from './api'
-import { TwinReport } from './TwinReport'
+import { TwinReport, TwinCalculationState } from './TwinReport'
+import { useTwin } from './useTwin'
 import { TwinAnalysis } from './TwinAnalysis'
 import { TwinDiagnosticFlow } from './TwinDiagnostics'
 import { createDraft, draftPayload } from './assumptions'
 import { versionCursor } from './selection'
 import { PrototypeV7App } from '@/app/prototype/PrototypeV7App'
+
+function TwinCalculationHarness() {
+  const state = useTwin()
+  return <TwinCalculationState state={state} />
+}
 
 const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
 const months = [
@@ -190,7 +196,7 @@ describe('public partial Twin', () => {
     route = (url, init) => url.includes('/baseline?')
       ? json({ ...baselineFixture, forecastBasis: { ...baselineFixture.forecastBasis, dataProvenance: origin } })
       : previous(url, init)
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1))
     expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
   })
@@ -254,7 +260,7 @@ describe('public partial Twin', () => {
         return previous(url, init)
       }
       try {
-        mount(<TwinReport onSimulate={() => {}} />)
+        mount(<TwinCalculationHarness />)
         for (let i = 0; i < 10; i++)
           await act(async () => {
             await vi.advanceTimersByTimeAsync(1)
@@ -327,7 +333,7 @@ describe('public partial Twin', () => {
       return previous(url, init)
     }
     try {
-      mount(<TwinReport />)
+      mount(<TwinCalculationHarness />)
       for (let i = 0; i < 10; i++)
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1)
@@ -362,7 +368,7 @@ describe('public partial Twin', () => {
       return previous(url, init)
     }
     try {
-      mount(<TwinReport />)
+      mount(<TwinCalculationHarness />)
       for (let i = 0; i < 10; i++)
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1)
@@ -405,7 +411,7 @@ describe('public partial Twin', () => {
       return previous(url, init)
     }
     try {
-      mount(<TwinReport />)
+      mount(<TwinCalculationHarness />)
       for (let i = 0; i < 10; i++)
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1)
@@ -436,7 +442,7 @@ describe('public partial Twin', () => {
         : url.includes('/baseline?')
           ? json({ ...baselineFixture, calculation: { status: 'FAILED', retryable: true } })
           : previous(url, init)
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     fireEvent.click(await screen.findByRole('button', { name: '계산 다시 시도' }))
     const count = requests.filter((r) => r.url.includes('/baseline?')).length
     act(() => useSelectedBusiness.setState({ businessId: 'biz_else' }))
@@ -459,7 +465,7 @@ describe('public partial Twin', () => {
         })
       return previous(url, init)
     }
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     fireEvent.click(await screen.findByRole('button', { name: '계산 다시 시도' }))
     expect(await screen.findByText('계산 중')).toBeInTheDocument()
     expect(screen.queryByText('계산 준비 완료')).not.toBeInTheDocument()
@@ -488,7 +494,7 @@ describe('public partial Twin', () => {
           )
         return previous(url, init)
       }
-      mount(<TwinReport />)
+      mount(<TwinCalculationHarness />)
       fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
       expect(screen.getByLabelText('월 매출 성장률 (%)')).toHaveValue(displayedRate)
       fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
@@ -518,7 +524,7 @@ describe('public partial Twin', () => {
             resolve = r
           })
         : previous(url, init)
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
     fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
@@ -565,7 +571,7 @@ describe('public partial Twin', () => {
         return json({ ...baselineFixture, twinVersion: 19, assumptions, calculation })
       return previous(url, init)
     }
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     fireEvent.click(screen.getByLabelText('입력한 가정을 확인했어요'))
     fireEvent.click(screen.getByRole('button', { name: '확인하고 저장' }))
@@ -602,7 +608,7 @@ describe('public partial Twin', () => {
               ],
             })
           : previous(url, init)
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     fireEvent.click(screen.getByRole('button', { name: '지급 일정 추가' }))
     fireEvent.change(screen.getByLabelText('지급 금액'), { target: { value: '2000' } })
@@ -622,7 +628,7 @@ describe('public partial Twin', () => {
       init?.method === 'PUT'
         ? json({ code: 'CONFLICT', message: '저장 실패' }, 409)
         : previous(url, init)
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     const dialog = screen.getByRole('dialog', { name: '기본 예상 가정 확인' })
     expect(within(dialog).getByLabelText('운영 비용 확인')).toHaveValue('UNKNOWN')
@@ -1027,9 +1033,11 @@ describe('public partial Twin', () => {
     expect(screen.queryByRole('button', { name: '분석 시작' })).not.toBeInTheDocument()
     expect(requests).toHaveLength(0)
   })
-  it('removes the report caption, forecast details and bottom navigation while preserving assumption editing', async () => {
+  it('removes the report caption, forecast details, calculation tools and bottom navigation', async () => {
     mount(<TwinReport onSimulate={() => {}} onDash={() => {}} />)
-    await screen.findByRole('button', { name: '가정 확인·수정' })
+    await screen.findByText('150,000원')
+    expect(screen.queryByRole('button', { name: '가정 확인·수정' })).not.toBeInTheDocument()
+    expect(screen.queryByText('계산 상태·자료 범위')).not.toBeInTheDocument()
     expect(screen.queryByText(/저장된 계좌 관측 자료의 요약/)).not.toBeInTheDocument()
     expect(screen.queryByText('12개월 예상 매출과 자료 범위')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '내 가게 진단 보기' })).not.toBeInTheDocument()
