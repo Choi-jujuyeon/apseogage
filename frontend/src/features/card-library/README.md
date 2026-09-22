@@ -11,7 +11,7 @@
 - `amountEdit.ts`: 인라인 금액 편집의 순수 상태 기계. 만원 문자열 → 정수 원, 빈 값 `null`, 취소·확정 직후 blur 재저장 금지.
 - `classification.ts`: 사용자 정의 카드 분류(카테고리·일회/반복)의 순수 상태 기계. `requestId` 로 늦은 응답을 버리고, AI 가 없으면 로컬 규칙으로 초안을 만든다.
 - `recommendation.ts`: CARD-10 `suggestions` 의 순수 상태 기계. 요청 컨텍스트가 **카드·효과·`twinVersion`** 셋이라 `classification.ts`(제목만 봄)와 다르다. 고른 추천을 **값·기간이 빈** 효과 폼 초안으로 바꾼다.
-- `api.ts`: CARD-10 어댑터. `createCard10Recommender` 는 계약이 승인한 `suggestions` 를 읽고, `createCard10Classifier` 가 읽는 `classification` 필드는 **2026-09-10 제안, 미승인이며 서버가 구현하지 않았다**.
+- `api.ts`: CARD-10 어댑터. `createCard10Recommender`와 `createCard10Classifier` 모두 승인된 `suggestions`를 읽는다. 분류는 정성 효과와 카드명 규칙을 조합하며 금액은 만들지 않는다.
 - `model.ts`: FE 내부 모델. HTTP DTO 가 아니다.
 - `publicCatalog.ts`: CARD-01 공개 DTO·페이지 검증·로그인 사용자별 조회. nullable/미합의 Schema를
   기존 FE 프리셋 타입으로 축소하지 않는다. 공유 `apiFetch`의 `/api/v1/card-presets`만 호출한다.
@@ -22,7 +22,7 @@
 
 ## 실제 API 연동 시
 
-1. `CARD-10` 의 `classification` 제안이 승인되면 `createCard10Classifier` 를 인증·사업장 맥락에서 주입한다. 그 전에는 `unavailableClassifier` 로 로컬 규칙 경로만 탄다.
+1. `createCard10Classifier`를 인증·사업장·Twin 맥락에서 주입한다. CARD-10이 사용 불가능하면 `unavailableClassifier`와 로컬 규칙 경로로 계속 진행한다.
 2. 분류 제안은 **초안**이다. 사용자가 카드 목록에서 바꿀 수 있어야 하고, 값(금액·비율·기간)은 사용자 입력이다 (FR-SCN-014). 자연어 카드 생성이 아니다.
 3. 늦은 응답은 `resolveClassification`·`resolveRecommendation` 이 `requestId` 로 버린다. 요청 취소는 `AbortSignal` 로 한다.
 4. `suggestions` 경로는 `classification` 승인과 무관하게 쓸 수 있다 — 계약이 이미 승인한 필드다. `createCard10Recommender` 를 인증·사업장 맥락에서 주입하면 되고, 주입 전에는 `unavailableRecommender` 로 직접 입력 경로만 탄다.

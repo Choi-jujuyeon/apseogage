@@ -333,7 +333,7 @@ const LFASSET = A;
                     {connected && !onCreateCustom ? '계획을 시작하면 직접 만든 카드를 저장할 수 있어요.' : '목록에 없는 일도 적어주세요. 금액과 효과는 직접 확인해 주세요.'}
                   </span>
                 </span>
-                {connected && onCreateCustom ? <CustomCardForm busy={saving} onCreate={onCreateCustom} onAdded={card => {
+                {connected && onCreateCustom ? <CustomCardForm busy={saving} classifier={classifier} onCreate={onCreateCustom} onAdded={card => {
                   const effect = card.effects.find(effect => effect.effectRole === 'DIRECT' && effect.valueUnit === 'KRW');
                   setSel(values => values.includes(card.cardId) ? values : [...values,card.cardId]);
                   if(effect?.value != null) setMoneyValues(values => ({...values,[card.cardId]:(customAmountDisplay(card)?.outflow ? -1 : 1)*effect.value/10000}));

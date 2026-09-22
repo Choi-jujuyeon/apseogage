@@ -1,11 +1,8 @@
-/**
- * CARD-10 어댑터 자리. 계약은 `REVIEW` 이고 `classification` 필드는 2026-09-10 제안(미승인)이다.
- * 이 파일이 승인·연동 완료를 뜻하지 않는다. 화면은 `CardClassifier` 타입만 알고, 실제 주입은
- * 인증·사업장 맥락이 있는 곳에서 한다 (features/dashboard/README.md 의 연동 절차와 같다).
- */
+/** CARD-10 어댑터. 직접 카드 분류는 승인된 `suggestions`를 우선하고 이전 응답의 `classification`도 호환한다. */
 import type { CardCategoryCode, EffectDirection, EffectType } from '@/entities/scenario-card'
 import { ApiError, apiFetch } from '@/shared/api'
 import type { CardClassification, CardClassifier, CardRecommender } from './model'
+import { guessClassification } from './classification'
 import type { SourceRefType } from './recommendation'
 
 /** CARD-10 응답 중 이 어댑터가 읽는 부분. 전체 DTO 가 아니다. */
@@ -16,14 +13,14 @@ interface Card10Response {
     suggestedEffectType: EffectType
     limitations?: string[]
   } | null
+  suggestions?: { effectType: EffectType; limitations?: string[] }[]
 }
 
 /**
  * CARD-10 응답 중 추천 경로가 읽는 부분.
  *
  * <p>위 {@link Card10Response} 와 같은 엔드포인트지만 읽는 필드가 다르다 — 저쪽은
- * `classification`(2026-09-10 제안, **서버 미구현**)이고 이쪽은 계약이 승인한
- * `suggestions` 다. 서버가 실제로 내는 것은 이쪽이다.
+ * `classification`은 이전 호환 필드고, 현재 서버 계약은 `suggestions`다.
  *
  * <p>`context` 는 <b>확인된 근거가 있을 때만</b> 온다. 없으면 매장 기준 자체를 확인하지
  * 못한 것이라 요청의 `twinVersion` 으로 대신 채우면 안 된다.
@@ -72,8 +69,25 @@ export const createCard10Classifier =
           }),
         },
       )
+      if (res.status !== 'AVAILABLE') return null
       const c = res.classification
-      if (res.status !== 'AVAILABLE' || !c) return null
+      if (!c) {
+        const first = res.suggestions?.[0]
+        if (!first) return null
+        const local = guessClassification(title)
+        const effectType = first.effectType
+        return {
+          category: local.category,
+          effectType:
+            effectType === 'ONE_TIME_EXPENSE' ||
+            effectType === 'RECURRING_EXPENSE' ||
+            effectType === 'ONE_TIME_INCOME' ||
+            effectType === 'RECURRING_INCOME'
+              ? effectType
+              : local.effectType,
+          limitations: first.limitations ?? [],
+        }
+      }
       return {
         category: c.suggestedCategory,
         effectType: c.suggestedEffectType,

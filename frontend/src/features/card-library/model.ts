@@ -9,8 +9,8 @@ import type { CardCategoryCode, EffectType } from '@/entities/scenario-card'
 import type { RecommendationResult } from './recommendation'
 
 /**
- * 사용자 정의 카드의 분류 제안 — 카테고리와 일회/반복. CARD-10 `classification`(제안, 미승인)
- * 또는 로컬 규칙에서 온다. **값(금액·비율·기간)은 절대 담지 않는다** (FR-SCN-014).
+ * 사용자 정의 카드의 분류 제안 — CARD-10 `suggestions`의 정성 효과와 로컬 카드명 규칙에서 온다.
+ * **값(금액·비율·기간)은 절대 담지 않는다** (FR-SCN-014).
  */
 export interface CardClassification {
   category: CardCategoryCode | null
