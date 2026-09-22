@@ -1,3 +1,4 @@
+import { ExampleHistory } from './ExampleHistory'
 import { PublicReevaluation } from './PublicReevaluation'
 import { activatePublicPlan } from './public-lifecycle-api'
 import { useCallback } from 'react'
@@ -60,6 +61,7 @@ export function PublicHistory({ onNew }: { onNew?: () => void }) {
           window.location.assign(`/scenarios/result?resultId=${encodeURIComponent(resultId)}`)
         }
       />
+      <ExampleHistory />
       {replacementDialog}
     </>
   )

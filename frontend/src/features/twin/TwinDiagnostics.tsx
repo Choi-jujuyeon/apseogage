@@ -7,7 +7,8 @@ import { DiagnosticSummary } from '@/features/diagnostic-summary/DiagnosticSumma
 import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
 import { MonthlyCashChart } from './MonthlyCashChart'
-import { averageDifference, loadMonthCosts } from './cashflowData'
+import { averageDifference, loadMonthCashflow } from './cashflowData'
+import { ObservedCashChart } from './ObservedCashChart'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { categoryLabels, type TransactionCategory } from '@/features/transaction-review/model'
@@ -168,10 +169,7 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
           ]}
         />
       </TwinSection>
-      <TwinSection
-        title="달마다 들어온 돈"
-        right={<span className={styles.note}>단위: 만원</span>}
-      >
+      <TwinSection title="달마다 들어온 돈" right={<span className={styles.note}>단위: 만원</span>}>
         <MonthlyCashChart
           months={months}
           baseMonth={twin?.baseDate?.slice(0, 7)}
@@ -201,7 +199,7 @@ export function TwinDiagnosticFlow({
   const daily = state.data?.baseline.daily
   const costs = useQuery({
     queryKey: [
-      'flow-month-costs',
+      'flow-month-cashflow',
       state.scope?.userId,
       state.scope?.businessId,
       state.scope?.storeId,
@@ -209,13 +207,20 @@ export function TwinDiagnosticFlow({
       month?.month,
     ],
     queryFn: ({ signal }) =>
-      loadMonthCosts(state.scope!, state.data!.twin.twinVersion!, month!.month!, signal),
+      loadMonthCashflow(state.scope!, state.data!.twin.twinVersion!, month!.month!, signal),
     enabled: !!state.scope && !!state.data && !!month?.month,
     retry: false,
   })
   if (!state.data || state.error) return <DiagnosticReadState state={state} />
   if (!month?.month)
-    return <p className={styles.note}>조회할 월별 거래가 아직 없어요. <a className={styles.retry} href="#connect">자료 연결 확인</a></p>
+    return (
+      <p className={styles.note}>
+        조회할 월별 거래가 아직 없어요.{' '}
+        <a className={styles.retry} href="#connect">
+          자료 연결 확인
+        </a>
+      </p>
+    )
   const { twin, baseline } = state.data
   const isCurrent = month?.month === twin.baseDate?.slice(0, 7)
   const difference = averageDifference(month?.netCashFlow, d?.monthlyAverageNetCashFlow)
@@ -239,7 +244,8 @@ export function TwinDiagnosticFlow({
     <>
       <TwinNotice state={state} compact />
       <TwinSection
-        title="달마다 오간 돈 · 관측 자료"
+        title="달마다 오간 돈"
+        right={<span className={styles.note}>단위: 만원</span>}
         note="선택한 달에 확인된 계좌 거래를 보여드려요. 전체 가게 거래와는 범위가 다를 수 있어요."
       >
         <div className={styles.months}>
@@ -256,7 +262,9 @@ export function TwinDiagnosticFlow({
                 <span className={styles.today}>오늘 · {monthLabel(m.month!)}</span>
               )}
               <span>{m.month ? monthLabel(m.month) : '월 확인 전'}</span>
-              {money(m.netCashFlow)}
+              {m.netCashFlow == null
+                ? '확인 전'
+                : Math.floor(m.netCashFlow / 10000).toLocaleString('ko-KR')}
             </button>
           ))}
         </div>
@@ -297,6 +305,29 @@ export function TwinDiagnosticFlow({
           ],
         ]}
       />
+      <TwinSection
+        title={`${monthLabel(month.month)} 한 달, 돈이 오간 흐름`}
+        note="선택한 달의 실제 거래를 날짜별로 모았어요."
+      >
+        {costs.isError ? (
+          <p role="alert" className={styles.note}>
+            거래 흐름을 불러오지 못했어요.{' '}
+            <button className={styles.retry} onClick={() => void costs.refetch()}>
+              다시 불러오기
+            </button>
+          </p>
+        ) : costs.data ? (
+          costs.data.transactionCount > 0 ? (
+            <ObservedCashChart key={month.month} month={month.month} rows={costs.data.daily} />
+          ) : (
+            <p className={styles.note}>선택한 달에 관측된 거래가 없어요.</p>
+          )
+        ) : (
+          <p role="status" className={styles.note}>
+            선택한 달의 거래 흐름을 불러오고 있어요.
+          </p>
+        )}
+      </TwinSection>
       {isCurrent && (
         <TwinSection
           title="앞으로 30일, 통장에 남는 돈"

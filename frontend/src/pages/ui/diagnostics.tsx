@@ -747,7 +747,12 @@ const ALERT_TYPE_OPTIONS = [
               [25, -2950000], [27, 690000], [29, 0], [30, 420000]
             ];
             let bal = Math.round(10000000 * mScale);
-            const pts = DAYS.map(([d, delta]) => { bal += delta; return { d, bal, delta }; });
+            // Preview-only illustration; live route reads immutable monthly transactions.
+            const pts = DAYS.map(([day, amount], index) => {
+              const d = Math.min(28, Math.max(1, day + ((focusM + index) % 3) - 1));
+              const delta = Math.round(amount * mScale * (0.75 + ((focusM * 3 + index) % 7) / 10));
+              return { d, delta };
+            }).sort((a, b) => a.d - b.d).map(({ d, delta }) => { bal += delta; return { d, bal, delta }; });
             const floorV = 3000000;
             const lows = pts.reduce((m, p) => (p.bal < m.bal ? p : m), pts[0]);
             const W = 1180, H = 176;
@@ -785,7 +790,7 @@ const ALERT_TYPE_OPTIONS = [
                         {isNow ? '가장 적게 남는 날' : '가장 적게 남았던 날'}
                       </span>
                       <span style={{ font: 'var(--fw-bold) 13px/1.2 var(--font-num)', fontVariantNumeric: 'tabular-nums' }}>
-                        {mNum}월 25일 · {Math.round(lows.bal / 10000).toLocaleString()}만원
+                        {mNum}월 {lows.d}일 · {Math.round(lows.bal / 10000).toLocaleString()}만원
                       </span>
                     </span>
                     <span style={{

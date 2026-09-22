@@ -82,16 +82,14 @@ function setup(handler?: Handler, withStore = true) {
   return { fetcher, ...rendered }
 }
 function signIn(id = 'usr_a') {
-  useSession
-    .getState()
-    .signIn(
-      {
-        accessToken: 'chat-access',
-        refreshToken: 'chat-refresh',
-        user: { userId: id, nickname: '사장님', email: null },
-      },
-      false,
-    )
+  useSession.getState().signIn(
+    {
+      accessToken: 'chat-access',
+      refreshToken: 'chat-refresh',
+      user: { userId: id, nickname: '사장님', email: null },
+    },
+    false,
+  )
 }
 async function ask(text = '이번 달 실제 현금흐름') {
   await screen.findByText(context.suggestedQuestions[0]!)
@@ -145,18 +143,30 @@ it('gets a real scoped basis then posts through the authenticated public client 
 
 it('keeps a business from the second list page as the chat request scope', async () => {
   useSelectedBusiness.getState().select('biz_b')
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-    const path = String(input)
-    if (path === '/api/v1/businesses') return Response.json({ content: [
-      { businessId: 'biz_a', primaryStoreId: 'str_a', name: 'A', role: 'OWNER' },
-    ], page: { number: 0, hasNext: true } })
-    if (path === '/api/v1/businesses?page=1&size=20') return Response.json({ content: [
-      { businessId: 'biz_b', primaryStoreId: 'str_b', name: 'B', role: 'OWNER' },
-    ], page: { number: 1, hasNext: false } })
-    if (path.includes('/businesses/biz_b/stores/str_b/')) return Response.json(path.endsWith('/context') ? context : answer)
-    return Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 })
-  }))
-  render(<QueryClientProvider client={client}><prototypeWindow.AiChat /></QueryClientProvider>)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path === '/api/v1/businesses')
+        return Response.json({
+          content: [{ businessId: 'biz_a', primaryStoreId: 'str_a', name: 'A', role: 'OWNER' }],
+          page: { number: 0, hasNext: true },
+        })
+      if (path === '/api/v1/businesses?page=1&size=20')
+        return Response.json({
+          content: [{ businessId: 'biz_b', primaryStoreId: 'str_b', name: 'B', role: 'OWNER' }],
+          page: { number: 1, hasNext: false },
+        })
+      if (path.includes('/businesses/biz_b/stores/str_b/'))
+        return Response.json(path.endsWith('/context') ? context : answer)
+      return Response.json({ code: 'RESOURCE_NOT_FOUND' }, { status: 404 })
+    }),
+  )
+  render(
+    <QueryClientProvider client={client}>
+      <prototypeWindow.AiChat />
+    </QueryClientProvider>,
+  )
   await ask()
   expect(await screen.findByText(answer.answer)).toBeVisible()
   expect(useSelectedBusiness.getState().businessId).toBe('biz_b')
@@ -358,9 +368,20 @@ it('aborts pending work when leaving the screen and never restores the old conve
 
 it('keeps plan suggestions out of the sales category', async () => {
   const sales = '2026-08 매출은 얼마야?'
-  const { fetcher } = setup((path) => Response.json(path.endsWith('/context')
-    ? { ...context, suggestedQuestions: ['「겨울 확장 계획」에서 가장 위험한 달은 언제야?', sales, '2026-08 재료비 비중은 어때?'] }
-    : answer))
+  const { fetcher } = setup((path) =>
+    Response.json(
+      path.endsWith('/context')
+        ? {
+            ...context,
+            suggestedQuestions: [
+              '「겨울 확장 계획」에서 가장 위험한 달은 언제야?',
+              sales,
+              '2026-08 재료비 비중은 어때?',
+            ],
+          }
+        : answer,
+    ),
+  )
   const tile = await screen.findByRole('button', { name: /매출과 남는 돈/ })
   await waitFor(() => expect(tile).toHaveTextContent(sales))
   fireEvent.click(tile)
@@ -369,18 +390,49 @@ it('keeps plan suggestions out of the sales category', async () => {
   expect(JSON.parse(String(request[1]?.body)).content).toBe(sales)
 })
 
-it('shows unavailable categories as information instead of inert buttons', async () => {
-  setup()
+it('sends a settlement question without a server suggestion', async () => {
+  const { fetcher } = setup()
   await screen.findByText(context.suggestedQuestions[0]!)
-  expect(screen.queryByRole('button', { name: /정산과 입금/ })).not.toBeInTheDocument()
-  expect(screen.getByText('정산과 입금')).toBeInTheDocument()
-  expect(screen.getByText('정산·입금에 대한 추천 질문이 아직 제공되지 않습니다.')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /정산과 입금/ }))
+  await screen.findByText(answer.answer)
+  const post = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(JSON.parse(String(post[1]?.body)).content).toBe(
+    '확인할 수 있는 정산과 입금 내역을 알려줘.',
+  )
+})
+
+it('explains unavailable category clicks without inventing data', async () => {
+  const { fetcher } = setup()
+  await screen.findByText(context.suggestedQuestions[0]!)
+  fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권' }))
+  fireEvent.click(screen.getByRole('button', { name: /경쟁 현황/ }))
+  expect(screen.getByRole('status')).toHaveTextContent('경쟁 점포별 자료는 제공되지 않습니다.')
+  expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+})
+
+it('renders successive questions and answers in order in an unrestricted transcript', async () => {
+  let index = 0
+  setup((path) =>
+    Response.json(path.endsWith('/context') ? context : { ...answer, answer: '답변 ' + ++index }),
+  )
+  await ask('첫 질문')
+  await screen.findByText('답변 1')
+  await ask('다음 질문')
+  await screen.findByText('답변 2')
+  const log = screen.getByRole('log', { name: 'AI 대화' })
+  expect(log.textContent).toMatch(/첫 질문[\s\S]*답변 1[\s\S]*다음 질문[\s\S]*답변 2/)
+  expect(log.style.maxHeight).toBe('')
+  expect(log.style.overflowY).toBe('')
+  const question = screen.getByText('첫 질문').parentElement!.parentElement!
+  expect(question).toHaveStyle({ justifyContent: 'flex-end', flexShrink: '0' })
 })
 
 it('explains unsupported questions without claiming a transaction was requested', async () => {
-  setup((path) => path.endsWith('/context')
-    ? Response.json(context)
-    : Response.json({ code: 'QUESTION_OUT_OF_SCOPE', message: '지원 범위 밖' }, { status: 422 }))
+  setup((path) =>
+    path.endsWith('/context')
+      ? Response.json(context)
+      : Response.json({ code: 'QUESTION_OUT_OF_SCOPE', message: '지원 범위 밖' }, { status: 422 }),
+  )
   await ask('엽떡 레시피 알려줘')
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('가게 매출·비용, 저장한 계획, 조회 가능한 상권 자료')
@@ -398,8 +450,12 @@ it('does not submit during Korean IME composition', async () => {
 
 it('never invents a store id when the selected business has no primary store', async () => {
   const { fetcher } = setup(undefined, false)
-  await waitFor(() => expect(screen.getByRole('textbox')).toHaveAttribute('title',
-    '선택한 가게에 등록된 대표 매장이 없습니다.'))
+  await waitFor(() =>
+    expect(screen.getByRole('textbox')).toHaveAttribute(
+      'title',
+      '선택한 가게에 등록된 대표 매장이 없습니다.',
+    ),
+  )
   expect(screen.getByRole('button', { name: '물어보기' })).toBeDisabled()
   expect(fetcher.mock.calls.every(([path]) => String(path) === '/api/v1/businesses')).toBe(true)
 })
