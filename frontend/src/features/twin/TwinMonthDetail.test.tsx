@@ -56,7 +56,13 @@ beforeEach(() => {
                 totalElements: 1,
                 totalPages: 1,
                 items: [
-                  { ...response.items[0], direction: 'OUT', amount: 2000, displayName: '김**' },
+                  {
+                    ...response.items[0],
+                    direction: 'OUT',
+                    amount: 2000,
+                    displayName: '김철수 상점',
+                    category: 'FIXED_OPEX',
+                  },
                 ],
               }
             : {}),
@@ -98,7 +104,7 @@ it('renders four whole-month summaries, readonly missing names and filtered serv
     ).toBe(true),
   )
   fireEvent.click(screen.getByRole('button', { name: '나간 돈' }))
-  expect(await screen.findByText('김**')).toBeInTheDocument()
+  expect(await screen.findByText('김철수 상점')).toBeInTheDocument()
   expect(screen.getByText('7,000원')).toBeInTheDocument()
   expect(requests.at(-1)).toContain('direction=OUT&page=1&size=8')
 })
@@ -126,4 +132,30 @@ it('offers current settlement review separately from frozen transactions', async
   expect(
     await screen.findByRole('button', { name: '현재 정산·입금 대사 확인' }),
   ).toBeInTheDocument()
+})
+
+it.each([
+  ['SALES', '매출'],
+  ['FIXED_OPEX', '고정비'],
+  ['MATERIAL_COST', '식자재비'],
+  ['UNKNOWN', '미분류'],
+  ['RENT', '임대료'],
+  ['NEW_CATEGORY', '분류 확인 필요'],
+  [null, '분류 미제공'],
+])('renders category %s as %s without exposing internal codes', async (category, label) => {
+  const fetcher = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation((url, init) =>
+    String(url).includes('/months/')
+      ? Promise.resolve(
+          json({
+            ...response,
+            items: [{ ...response.items[0], category, displayName: '우리동네 식자재' }],
+          }),
+        )
+      : fetcher(url, init),
+  )
+  mount()
+  expect(await screen.findByText('우리동네 식자재')).toBeInTheDocument()
+  expect(screen.getByText(label)).toBeInTheDocument()
+  if (category) expect(screen.queryByText(category)).not.toBeInTheDocument()
 })

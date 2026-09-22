@@ -35,10 +35,15 @@ export const summarySchema = z.object({
 export async function loadDiagnosticSummary(
   scope: ReadScope,
   signal: AbortSignal,
+  month?: string,
 ): Promise<DiagnosticSummaryResponse> {
   const path = `/businesses/${encodeURIComponent(scope.businessId)}/stores/${encodeURIComponent(scope.storeId)}/diagnostics/summary`
-  // No synthetic month: the server selects its latest confirmed month.
-  return summarySchema.parse(await apiFetch<DiagnosticSummaryResponse>(path, { signal }))
+  const suffix = month ? `?month=${encodeURIComponent(month)}` : ''
+  const summary = summarySchema.parse(
+    await apiFetch<DiagnosticSummaryResponse>(path + suffix, { signal }),
+  )
+  if (month && summary.month !== month) throw new Error('요청한 월과 진단 기준이 달라요.')
+  return summary
 }
 
 export function metricValue(metric: DiagnosticSummaryResponse['metrics'][number]) {

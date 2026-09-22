@@ -706,6 +706,8 @@ GET /internal/stores/{storeId}/twin-basis?versionId={twinVersionId}
 
 ### 4. 소비자 처리 (Simulation `AI-14`)
 
+저장 계획의 `versionId`를 포함한 조회가 `404`이면 소비자는 동일한 사업장·매장·인증 문맥에서 `versionId` 없는 최신 기준 조회를 한 번 수행할 수 있다. 성공 시 과거 계획 기준은 확인되지 않은 `requested: null`로 취급하며 계획의 stale 판정은 유지한다. 최신 조회까지 `404`/`409`이면 계속 차단한다. 다른 매장이나 사업장 공용 Twin으로 대체하지 않는다.
+
 | 응답 | `AI-14` 동작 |
 |---|---|
 | `200` | `basis` 를 만든다. `stale = requested != null && requested.twinVersion < latest.twinVersion` |

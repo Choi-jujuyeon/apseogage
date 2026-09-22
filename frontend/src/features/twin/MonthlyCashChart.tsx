@@ -2,8 +2,7 @@ import styles from './twin.module.css'
 import { monthLabel } from './model'
 
 type Month = { month?: string; cashIn?: number | null }
-const units = (value: number) =>
-  (value / 10000).toLocaleString('ko-KR', { maximumFractionDigits: 1 })
+const units = (value: number) => Math.floor(value / 10000).toLocaleString('ko-KR')
 
 /** v7 monthly bars, using only observed values; missing months are never zero-filled. */
 export function MonthlyCashChart({

@@ -1,10 +1,18 @@
 import { useState } from 'react'
+import { categoryLabels } from '@/features/transaction-review/model'
 import { useQuery } from '@tanstack/react-query'
 import { twinApi } from './api'
 import { useTwinScope } from './useTwin'
 import { money, twinScopeKey } from './model'
 import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
+
+const monthCategoryLabels: Record<string, string> = {
+  ...categoryLabels,
+  OPERATING_INCOME: '영업수입',
+  RENT: '임대료',
+  OTHER: '기타',
+}
 
 export function TwinMonthDetail({
   cursor,
@@ -155,11 +163,13 @@ function MonthContent({
                 </span>
                 <span role="cell">
                   <strong>{row.displayName ?? '표시명 미제공'}</strong>
-                  <small className={styles.note}>
-                    분석 당시 거래
-                  </small>
+                  <small className={styles.note}>분석 당시 거래</small>
                 </span>
-                <span role="cell">{row.category ?? '분류 미제공'}</span>
+                <span role="cell">
+                  {row.category == null
+                    ? '분류 미제공'
+                    : (monthCategoryLabels[row.category] ?? '분류 확인 필요')}
+                </span>
                 <span
                   role="cell"
                   style={{

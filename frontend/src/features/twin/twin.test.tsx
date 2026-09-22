@@ -875,20 +875,21 @@ describe('public partial Twin', () => {
       window.history.replaceState(null, '', `/#${view}`)
       mount(<PrototypeV7App />)
       expect(
-        await screen.findByText(/자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되어야/),
+        await screen.findByText('시뮬레이션 준비하기'),
       ).toBeInTheDocument()
       await waitFor(() => expect(requests.some((r) => r.url.includes('/baseline?'))).toBe(true))
       expect(
-        within(screen.getByRole('main')).getByRole('button', { name: '시뮬레이션 돌려보기' }),
-      ).toBeDisabled()
+        within(screen.getByRole('main')).getByRole('button', { name: '가정 확인하고 준비하기' }),
+      ).toBeEnabled()
+      expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
     },
   )
-  it('keeps AI summary and frozen Twin evidence together without sample charts after integration', async () => {
+  it('places the monthly AI summary in money flow while the report shows the analysis period', async () => {
     const previous = route
     route = (url, init) =>
-      url.endsWith('/diagnostics/summary')
+      url.includes('/diagnostics/summary')
         ? json({
-            month: '2026-08',
+            month: '2026-09',
             summaryStatus: 'VERIFIED',
             headline: '서버가 확인한 이전 월 진단',
             body: ['8월 확정 자료의 설명이에요.'],
@@ -907,14 +908,16 @@ describe('public partial Twin', () => {
         : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
+    expect(await screen.findByText('최근 1년 현금흐름 요약')).toBeVisible()
+    expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
+    expect(screen.getByText(/분석 기간 2025-09-01 ~ 2026-09-16/)).toBeVisible()
+    expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
     expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
     const summary = screen.getByRole('region', { name: '한 줄 진단' })
-    expect(summary).toHaveTextContent('2026년 8월')
+    expect(summary).toHaveTextContent('2026년 9월')
     expect(summary).toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
-    expect(await screen.findByText('2026-09 1일부터 분석 시점까지 관측된 돈')).toBeInTheDocument()
-    expect(screen.getByText(/분석 기간 2025-09-01 ~ 2026-09-16/)).toBeVisible()
-    expect(screen.getByText(/관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요/)).toBeVisible()
-    expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
+    expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
     expect(screen.queryByText(/아래 돈 흐름·매출 차트는 화면 확인용 예시/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '평소와 다른 점' })).toBeEnabled()
@@ -923,7 +926,7 @@ describe('public partial Twin', () => {
     window.history.replaceState(null, '', '/#dash-plan')
     mount(<PrototypeV7App />)
     expect(await screen.findByText('현재 적용 계획을 불러오지 못했어요.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '다른 계획 만들기' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '다른 계획 만들기' })).toBeEnabled()
     expect(
       screen.queryByText('앞으로 1년, 돈이 모자라는 달 없이 버틸 수 있어요.'),
     ).not.toBeInTheDocument()
@@ -1047,7 +1050,7 @@ describe('public partial Twin', () => {
       expect(screen.queryByRole('button', { name: '결과 예시 보기' })).not.toBeInTheDocument()
     },
   )
-  it('keeps history readable while its new simulation action is disabled', async () => {
+  it('keeps history readable with a usable simulation preparation entry', async () => {
     const previous = route
     route = (url, init) =>
       url.includes('/scenarios?status=')
@@ -1058,7 +1061,8 @@ describe('public partial Twin', () => {
     expect(
       await screen.findByRole('heading', { name: '아직 저장한 계획이 없어요', level: 1 }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /새 시뮬레이션 시작하기/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /새 시뮬레이션 시작하기/ }))
+    expect(await screen.findByText('시뮬레이션 준비하기')).toBeVisible()
   })
   it('does not block the real alerts tab while Twin retrieval fails', async () => {
     const previous = route
@@ -1068,10 +1072,7 @@ describe('public partial Twin', () => {
         : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
-    expect(await screen.findByText(/아직 생성된 분석 자료가 없어요/)).toHaveAttribute(
-      'role',
-      'status',
-    )
+    expect(await screen.findByRole('button', { name: '분석 다시 확인' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '평소와 다른 점' }))
     expect(await screen.findByText('새로 확인할 변화 알림이 0건 있어요.')).toBeInTheDocument()
     expect(screen.queryByText('시뮬레이션을 준비하고 있어요')).not.toBeInTheDocument()
@@ -1214,8 +1215,8 @@ describe('public partial Twin', () => {
       }
       window.history.replaceState(null, '', '/#first-flow')
       mount(<PrototypeV7App />)
-      if (state === 'partial') await screen.findAllByText('1,234,567원')
-      if (state === 'failure') await screen.findByRole('alert')
+      if (state === 'partial') await screen.findByRole('button', { name: '2026-09 선택' })
+      if (state === 'failure') await screen.findByRole('button', { name: '분석 다시 확인' })
       if (state === 'no-session') await screen.findByText('로그인하고 분석할 가게를 선택해 주세요.')
     }
 
@@ -1223,12 +1224,7 @@ describe('public partial Twin', () => {
       'disables live detail after %s without replacing it with sample rows',
       async (state) => {
         await openFlow(state)
-        const detail = screen.getByRole('button', { name: '자세히 확인하기' })
-        expect(detail).toBeDisabled()
-        expect(
-          screen.getByText('분석 당시의 거래 내역을 확인할 수 있어요.'),
-        ).toBeInTheDocument()
-        fireEvent.click(detail)
+        expect(screen.queryByRole('button', { name: '자세히 확인하기' })).not.toBeInTheDocument()
         expect(window.location.hash).toBe('#first-flow')
         expect(screen.queryByText('신한카드 정산')).not.toBeInTheDocument()
         expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
@@ -1257,7 +1253,7 @@ describe('public partial Twin', () => {
         fireEvent.click(screen.getByRole('button', { name: /돌아가기/ }))
         expect(window.location.hash).toBe('#first-flow')
         if (state !== 'partial')
-          expect(screen.getByRole('button', { name: '자세히 확인하기' })).toBeDisabled()
+          expect(screen.queryByRole('button', { name: '자세히 확인하기' })).not.toBeInTheDocument()
       },
     )
   })

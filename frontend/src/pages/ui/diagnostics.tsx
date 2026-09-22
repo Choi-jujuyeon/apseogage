@@ -532,7 +532,7 @@ const ALERT_TYPE_OPTIONS = [
         </div>
 
         {tab === '요약 리포트' ? (<>
-        {live ? <TwinDiagnosticSummary onFlow={month => { setLiveMonth(month); setTab('돈 흐름'); }} summary={<DiagnosticSummary previewCharts={false} />} /> : <>
+        {live ? <TwinDiagnosticSummary onFlow={month => { setLiveMonth(month); setTab('돈 흐름'); }} /> : <>
 {/* 한 줄 진단 */}
         <DiagnosticSummary />
 

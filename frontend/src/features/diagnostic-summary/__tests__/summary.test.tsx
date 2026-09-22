@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { App } from '@/app/App'
+import { DiagnosticSummary } from '../DiagnosticSummary'
 import { AppProviders } from '@/app/providers'
 import { queryClient } from '@/app/providers/query-client'
 import { useSession } from '@/features/auth'
@@ -52,11 +52,11 @@ function stub(read: (url: string) => Promise<Response>) {
   vi.stubGlobal('fetch', fetcher)
   return fetcher
 }
-function show() {
+function show(month?: string) {
   window.history.replaceState(null, '', '/diagnosis')
   return render(
     <AppProviders>
-      <App />
+      <DiagnosticSummary previewCharts={false} month={month} />
     </AppProviders>,
   )
 }
@@ -81,6 +81,13 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 describe('기존 한 줄 진단의 AI-15 연결', () => {
+  it('선택한 월을 요청하고 다른 월의 응답을 표시하지 않는다', async () => {
+    const fetcher = stub(async () => Response.json(summary))
+    show('2026-07')
+    expect(await screen.findByRole('button', { name: '진단 요약 다시 불러오기' })).toBeEnabled()
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/diagnostics/summary?month=2026-07'))).toBe(true)
+    expect(screen.queryByText('서버가 확인한 진단')).not.toBeInTheDocument()
+  })
   it('두 번째 목록 페이지의 사업장 선택을 유지하고 해당 매장 진단을 읽는다', async () => {
     useSelectedBusiness.getState().select('biz_two')
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

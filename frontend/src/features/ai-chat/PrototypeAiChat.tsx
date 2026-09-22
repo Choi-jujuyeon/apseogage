@@ -604,23 +604,6 @@ export function PrototypeAiChat() {
               질문에 사용할 가게 자료를 확인하고 있습니다.
             </span>
           )}
-          {chat.notice && (
-            <div role="alert" style={small}>
-              {chat.notice}
-              {chat.canRetryContext && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => void chat.retryContext()}
-                    disabled={chat.loading}
-                    style={textButton}
-                  >
-                    질의 범위 다시 확인
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
           {chat.context && (
             <span style={small}>
               데이터 기준 · {dateTime(chat.context.basis.asOf)}
@@ -697,7 +680,9 @@ export function PrototypeAiChat() {
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) ask(text)
             }}
-            placeholder="예: 이번 달 남는 돈이 얼마야?"
+            placeholder={chat.notice ? '가게 자료를 확인한 뒤 질문할 수 있어요.' : '예: 이번 달 남는 돈이 얼마야?'}
+            title={chat.notice ?? undefined}
+            aria-description={chat.notice ?? undefined}
             style={{
               all: 'unset',
               boxSizing: 'border-box',
@@ -710,6 +695,18 @@ export function PrototypeAiChat() {
               color: 'var(--text-title)',
             }}
           />
+          {chat.notice && chat.canRetryContext && (
+            <button
+              type="button"
+              aria-label="가게 자료 다시 확인"
+              title={chat.notice}
+              onClick={() => void chat.retryContext()}
+              disabled={chat.loading}
+              style={{ ...textButton, padding: '0 10px' }}
+            >
+              <span aria-hidden="true">↻</span>
+            </button>
+          )}
           <DS.Button
             variant="primary"
             size="lg"
@@ -736,16 +733,6 @@ export function PrototypeAiChat() {
             </span>
           )}
         </div>
-        {/* 체크박스였다. 기본 꺼짐이라 "동네 평균보다 높아?" 가 빈손으로 답했고,
-            왜 안 되는지 알 방법도 없었다. 켜 둔다고 아무 때나 조회하지 않으므로
-            끄고 켤 이유가 없다 (S15P21A308-451). 대신 무엇을 근거로 답하는지 적는다. */}
-        {/* 근거를 항상 적는다. 켜고 끄는 스위치가 없으므로 사용자가 무엇이 쓰이는지
-            알 방법은 이 줄뿐이다 (S15P21A308-451). */}
-        <span style={small}>
-          근거: 내 가게 데이터
-          {chat.context?.scenario ? ` · 계획 「${chat.context.scenario.name}」` : ''}
-          {chat.context?.externalSourcesAvailable ? ' · 우리 동네 상권 자료' : ''}
-        </span>
         <span style={small}>
           AI에게는 계좌번호 없이 요약만 전달해요. 새로고침·화면 이탈·로그아웃 시 대화가 사라집니다.
         </span>

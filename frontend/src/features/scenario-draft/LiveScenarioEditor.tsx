@@ -282,7 +282,7 @@ function ScopedEditor({
   const Button = prototypeWindow.DS.Button
   let content
   if (state.loading) content = <p role="status">저장된 초안을 불러오는 중이에요.</p>
-  else if (!doc && !simulationReady) content = <TwinPlanGate>{null}</TwinPlanGate>
+  else if (!simulationReady && (!doc || view === 'sim-intro')) content = <TwinPlanGate>{null}</TwinPlanGate>
   else if (!doc)
     content =
       view === 'sim-intro' ? (

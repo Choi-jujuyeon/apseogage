@@ -131,7 +131,7 @@ Financial의 신규 FIN-I20은 자기 스키마의 실제 연결·버전 상태�
 2026-09-17 승인 후속: Financial V22의 `twin_approved_assumption`(5열)·`twin_assumption_request`(6열)는
 버전별 승인 세트/서버 승인자·시각과 최초 멱등 응답을 소유한다. `twin_build_job`에 최소 유지 잔액·
 계산 사용자·requestId 3열을 추가하고 동결 현금 행의 `source_public_id` 1열은 과거 null을 보존한다.
-V23은 마스킹한 `display_name`과 상세 정렬 인덱스를 추가하며 현재 원본으로 과거 이름을 채우지 않는다.
+V23은 동결 `display_name`과 상세 정렬 인덱스를 추가했다. 2026-09-22 사용자 승인 이후 새 캡처는 본인 월별 상세용 원명을 보존한다. 기존 마스킹 값과 누락 값은 유지하고 현재 원본으로 과거 이름을 채우지 않는다. V35는 컬럼 설명만 이 정책에 맞추며 데이터 백필은 없다.
 baseline은 schema1 읽기를 유지하며 schema2 승인 입력을 구분한다. Simulation V25의
 `baseline_calculation`(16열)은 버전별 상태·lease·불변 입력/결과를 소유한다. 타 서비스 FK/DB 직접
 조회와 Gateway DB 의존성을 추가하지 않는다. 실제 적용 테이블 수·검증은
