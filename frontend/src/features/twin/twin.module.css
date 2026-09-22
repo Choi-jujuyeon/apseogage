@@ -424,6 +424,11 @@
   padding-bottom: 30px;
   border-bottom: 1px solid var(--line);
 }
+.period {
+  margin: 0;
+  font: var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui);
+  color: var(--danger-text);
+}
 .insight h2 {
   margin: 0;
   font: 700 26px/1.5 var(--font-ui);
@@ -492,20 +497,6 @@
   white-space: nowrap;
   color: var(--white);
   font: var(--fw-bold) 9px/1.4 var(--font-ui);
-}
-.averageLine {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 0;
-  border-top: 1px dashed var(--ink-300);
-}
-.averageLabel {
-  position: absolute;
-  left: 0;
-  top: 0;
-  color: var(--text-muted);
-  font: var(--fw-regular) 10px/1 var(--font-ui);
 }
 .months {
   display: flex;
