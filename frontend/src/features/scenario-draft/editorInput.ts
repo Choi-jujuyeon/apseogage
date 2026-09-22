@@ -70,7 +70,13 @@ export function timelineInput(draft: EditorScenario, months: string[], plans: Da
     const occupied = new Set<number>()
     for (const start of p.starts)
       for (let i = start; i < start + p.len; i++) {
-        if (occupied.has(i)) throw new Error('같은 카드의 실행 기간이 겹쳐요.')
+        // 겹치면 같은 카드가 두 번 실행되며 효과가 중복 계산된다. 규칙은 유지하되,
+        // 원하는 것이 "여러 달 중 택1" 이면 맡기기로 가는 길을 함께 알려준다 (FR-SCN-004 —
+        // 누락 항목과 **입력 방법**을 안내한다). Spec 2026-09-22-card-input-and-preview §B
+        if (occupied.has(i))
+          throw new Error(
+            '같은 카드의 실행 기간이 겹쳐요. 시작 달을 한 달만 고른 뒤 ‘알아서 정해주세요’를 켜면 여러 달 중에서 골라드려요.',
+          )
         occupied.add(i)
       }
     const allowedStarts = allowed[cardId] ?? []

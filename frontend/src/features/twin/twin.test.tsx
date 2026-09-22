@@ -1315,6 +1315,8 @@ describe('낡은 Twin 버전 복구', () => {
     route = (url, init) =>
       init?.method === 'PUT' ? json({ code, message: '충돌' }, 409) : previous(url, init)
   }
+  // 가정 확인 버튼은 TwinCalculationState 에 있다. 86ba140a 가 그것을 TwinReport 에서
+  // 분리하면서 화면 조립이 바뀌었다 — 이 파일의 다른 테스트와 같은 하네스를 쓴다.
   const openDialog = async () => {
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     return screen.getByRole('dialog', { name: '기본 예상 가정 확인' })
@@ -1354,7 +1356,7 @@ describe('낡은 Twin 버전 복구', () => {
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('최신 기준으로 다시 불러왔어요')
     expect(versionCursor(scope)).toBeUndefined()
@@ -1369,7 +1371,7 @@ describe('낡은 Twin 버전 복구', () => {
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
     await within(dialog).findByRole('alert')
     await waitFor(() => expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(true))
 
@@ -1386,7 +1388,7 @@ describe('낡은 Twin 버전 복구', () => {
     fireEvent.change(amount, { target: { value: '2000' } })
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
     await within(dialog).findByRole('alert')
 
     expect(amount).toHaveValue('2000')
