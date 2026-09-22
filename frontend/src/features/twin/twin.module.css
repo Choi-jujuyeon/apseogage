@@ -592,3 +592,22 @@
 .calculationTools:empty {
   display: none;
 }
+
+.flowPreparation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 28px;
+  background: var(--ivory-100);
+  border: 1px solid var(--line);
+}
+.scheduleList { list-style: none; margin: 0; padding: 0; }
+.scheduleList li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--line-soft); font: 14px/1.5 var(--font-ui); }
+.scheduleList small { display: block; color: var(--text-muted); font-size: 11px; }
+.scheduleList strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .cashRow { gap: 24px 16px; }
+  .cashRow .metric { min-width: 0; margin-left: 0; padding-left: 0; border-left: 0; }
+  .cashRow .metric strong { font-size: 18px; letter-spacing: -0.03em; }
+}

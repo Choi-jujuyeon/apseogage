@@ -200,6 +200,31 @@ describe('public partial Twin', () => {
     await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1))
     expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
   })
+  it('connects monthly costs and comparison while keeping observed balance distinct from available cash', async () => {
+    const previous = route
+    route = (url, init) => url.includes('/months/') ? json({
+      twinVersion: 18, month: '2026-09', asOf: twinFixture.asOf, dataStatus: 'INCOMPLETE',
+      page: 1, size: 100, totalElements: 1, totalPages: 1,
+      summary: { cashIn: 2000000, cashOut: 10000, netCashFlow: 1990000, transactionCount: 2 },
+      items: [{ id: null, date: '2026-09-12', direction: 'OUT', amount: 10000, category: 'PAYROLL', displayName: null }],
+    }) : url.endsWith('/twins/current') ? json({ ...twinFixture, scheduledCashflows: [
+      { scheduledCashflowId: 'future', direction: 'IN', category: 'SALES', amount: 54321, expectedAt: '2026-09-15T15:00:00Z', reconciliationStatus: 'UNMATCHED' },
+      { scheduledCashflowId: 'past', direction: 'IN', category: 'SALES', amount: 98765, expectedAt: '2026-09-14T15:00:00Z', reconciliationStatus: 'UNMATCHED' },
+    ], diagnostic: { ...twinFixture.diagnostic,
+      currentCashBalance: 1990032, monthlyAverageNetCashFlow: 366250,
+      analyzedMonths: [{ month: '2026-09', cashIn: 2000000, cashOut: 10000, netCashFlow: 1990000, dataStatus: 'INCOMPLETE' }],
+    } }) : previous(url, init)
+    mount(<TwinDiagnosticFlow />)
+    expect(await screen.findByRole('list', { name: '2026-09 관측 지출 구성' })).toHaveTextContent('인건비')
+    expect(screen.getByText('+1,623,750원')).toBeInTheDocument()
+    expect(screen.getByText('현재 확인된 통장 잔액')).toBeInTheDocument()
+    expect(screen.getByText('54,321원')).toBeInTheDocument()
+    expect(screen.queryByText('98,765원')).not.toBeInTheDocument()
+    expect(screen.getByText(/9. 16. · 매출/)).toBeInTheDocument()
+    expect(screen.queryByText('지금 마음 편히 쓸 수 있는 돈')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '예상 준비하기' }))
+    expect(screen.getByRole('dialog', { name: '기본 예상 가정 확인' })).toBeInTheDocument()
+  })
   it('paints the minimum reserve reference line above the opaque daily area', async () => {
     const previous = route
     route = (url, init) =>
@@ -924,7 +949,8 @@ describe('public partial Twin', () => {
     expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
     const summary = screen.getByRole('region', { name: '한 줄 진단' })
     expect(summary).toHaveTextContent('2026년 9월')
-    expect(summary).toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
+    expect(summary).toHaveTextContent('진단에 사용한 자료와 기준')
+    expect(summary).not.toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
     expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
     expect(screen.queryByText(/아래 돈 흐름·매출 차트는 화면 확인용 예시/)).not.toBeInTheDocument()
@@ -1305,7 +1331,7 @@ describe('낡은 Twin 버전 복구', () => {
     clearVersionCursor(scope)
     mount(<TwinReport />)
 
-    await screen.findByRole('button', { name: '가정 확인·수정' })
+    await screen.findByText('월평균 들어오는 돈')
     expect(screen.queryByText(/기준으로 보고 있어요/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '최신 기준으로 보기' })).not.toBeInTheDocument()
   })
@@ -1323,7 +1349,7 @@ describe('낡은 Twin 버전 복구', () => {
   it('저장이 VERSION_CONFLICT 면 고정을 놓고 최신 기준으로 다시 불러온다', async () => {
     pinTo(18)
     conflict('VERSION_CONFLICT')
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
@@ -1338,7 +1364,7 @@ describe('낡은 Twin 버전 복구', () => {
   it('VERSION_CONFLICT 뒤에 저장을 자동으로 다시 보내지 않는다', async () => {
     pinTo(18)
     conflict('VERSION_CONFLICT')
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
@@ -1352,7 +1378,7 @@ describe('낡은 Twin 버전 복구', () => {
   it('VERSION_CONFLICT 뒤에도 입력값이 남아 있다', async () => {
     pinTo(18)
     conflict('VERSION_CONFLICT')
-    mount(<TwinReport />)
+    mount(<TwinCalculationHarness />)
     const dialog = await openDialog()
     fireEvent.click(within(dialog).getByRole('button', { name: '운영 비용 추가' }))
     const amount = within(dialog).getByLabelText('월 고정 금액')
