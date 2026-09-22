@@ -162,6 +162,22 @@ class BaselineAssemblerTest {
         assertThat(assembler.assemble(input,forecast()).diagnostic().unclassifiedCount()).isEqualTo(3);
     }
 
+    @Test void zeroCostComponentsAreNotAttestedAsCompleteEvenWhenCoverageSaysAvailable() {
+        // coverage 가 AVAILABLE 이어도 합칠 항목이 하나도 없으면 비용을 확인한 것이 아니다.
+        // 이 둘이 어긋나 있던 동안 운영손익이 null 을 언박싱하며 NPE 로 터졌다 (S15P21A308-484).
+        var out = assembler.assemble(input(List.of(), List.of(), Coverage.AVAILABLE), forecast());
+        var month = out.monthlyBaseline().getFirst();
+        assertThat(month.cost()).isNull();
+        assertThat(month.netCashFlow()).isNull();
+        // 금액이 null 인데 상태가 AVAILABLE 이면 화면이 그 조합을 해석할 수 없다 (FR-TWIN-008).
+        assertThat(month.dataStatus().cost()).isEqualTo(Coverage.INCOMPLETE);
+        // 0원 으로 대체하지 않는다 — "비용이 없다" 와 "비용을 모른다" 는 다른 뜻이다.
+        var profitability = out.profitabilityMonthly().getFirst();
+        assertThat(profitability.variableCost()).isNull();
+        assertThat(profitability.operatingExpense()).isNull();
+        assertThat(profitability.operatingResult()).isNull();
+    }
+
     static CostComponent cost(String id, Driver driver, String category, Long amount, BigDecimal rate) {
         return new CostComponent(id, driver, category, amount, rate, FROM, null, "USER_APPROVED");
     }

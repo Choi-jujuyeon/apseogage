@@ -76,6 +76,22 @@ class ApprovedBaselineProjectorTest {
         assertThat(f.project().futureCash()).isEqualTo(first.futureCash());
     }
 
+    /**
+     * 적자 달은 이 서비스의 정상 입력이다 — 언제 얼마가 부족한지가 제품의 질문이다.
+     * 순현금흐름이 {@code money()}(0 이상)를 타던 동안에는 비용이 매출보다 큰 달마다
+     * Twin 생성 전체가 {@code IllegalArgumentException} 으로 터졌다 (S15P21A308-484).
+     */
+    @Test void lossMakingMonthKeepsNegativeNetCashFlowInsteadOfFailingTheWholeBaseline() {
+        var f = new Fixture();
+        f.daily = 1;   // 월 매출 ~31원 < 고정비 2,000원
+        var result = f.project();
+        var first = result.projection().monthlyBaseline().getFirst();
+        assertThat(first.cost()).isNotNull();
+        assertThat(first.netCashFlow()).isNegative();
+        // 같은 줄의 운영손익과 부호 기준이 어긋나지 않는다.
+        assertThat(result.projection().profitabilityMonthly().getFirst().operatingResult()).isNegative();
+    }
+
     @Test void shiftedClampedLeapDateAndOutsideHorizonRowsArePreserved() {
         var f = new Fixture();
         f.today = LocalDate.of(2028, 1, 1);

@@ -14,6 +14,7 @@ import com.ssafy.apseogage.financial.twin.application.TwinSnapshotService;
 import com.ssafy.apseogage.financial.twin.application.TwinVersionWriter;
 import com.ssafy.apseogage.financial.twin.application.TwinBaselineWriter;
 import com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput.Coverage;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import com.ssafy.apseogage.financial.twin.presentation.TwinSnapshotResponse;
 import java.time.Clock;
@@ -205,7 +206,13 @@ class TwinBaselineIntegrationTest {
         var frozen=repository.find(next.twinVersionId()).orElseThrow();
         assertThat(frozen.costComponents()).hasSize(1);
         assertThat(frozen.costComponents().getFirst().rate()).isEqualByComparingTo(".35");
-        assertThat(frozen.monthlyBaseline().getFirst().cost()).isNull();
+        /*
+          확정된 항목이 하나라도 있으면 금액은 보여주되 완전하다고 말하지 않는다 (FR-TWIN-008,
+          a7ddea4d). 이 테스트가 지키는 것은 "전부 확인했다고 주장하지 않는다" 이지 금액이
+          비어 있다는 것이 아니다 — 그 보증은 dataStatus 가 진다.
+        */
+        assertThat(frozen.monthlyBaseline().getFirst().cost()).isNotNull();
+        assertThat(frozen.monthlyBaseline().getFirst().dataStatus().cost()).isEqualTo(Coverage.INCOMPLETE);
         jdbc.update("UPDATE financial.financial_twin_assumption SET rate_value=.99 WHERE twin_version_id=?",prior.twinVersionId());
         assertThat(repository.find(next.twinVersionId()).orElseThrow()).isEqualTo(frozen);
         var changed=writer.create(new TwinScope(BUSINESS,STORE),"ASSUMPTION_CHANGE");
