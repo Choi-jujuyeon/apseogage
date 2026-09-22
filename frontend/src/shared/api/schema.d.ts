@@ -2981,8 +2981,11 @@ export interface components {
             monthlyAverageCashIn?: number | null;
             /** Format: int64 */
             monthlyAverageCashOut?: number | null;
+            /** Format: int64 */
+            monthlyAverageNetCashFlow?: number | null;
             /** Format: int32 */
             eligibleMonthCount?: number;
+            monthlyAverageCashOutByCategory?: components["schemas"]["TwinDiagnosticCategoryAmount"][] | null;
             /** Format: int64 */
             currentCashBalance?: number | null;
             cashBalanceCoverage?: string;
@@ -2995,6 +2998,13 @@ export interface components {
             analyzedMonths?: components["schemas"]["ActualMonth"][];
             completedComparisonMonths?: components["schemas"]["ActualMonth"][];
             availability?: components["schemas"]["DiagnosticAvailability"];
+        };
+        TwinDiagnosticCategoryAmount: {
+            category?: string;
+            /** Format: int64 */
+            monthlyAverage?: number;
+            /** Format: int32 */
+            transactionCount?: number;
         };
         TwinViewResponse: {
             businessId?: string;
