@@ -8,6 +8,8 @@ import {
   transactionCategories,
   type Scope,
 } from '@/features/transaction-review/model'
+import { useTwinScope } from '@/features/twin/useTwin'
+import { twinScopeKey } from '@/features/twin/model'
 import { plannedCashFlowApi } from './api'
 import { blankDraft, draftFrom, normalizeDraft, type Draft, type Planned } from './model'
 import './planned-cashflows.css'
@@ -20,14 +22,72 @@ const excluded404 =
   '현재 매장에서 변경할 수 없는 항목입니다. 사업장 공용 항목이거나 삭제된 항목일 수 있습니다. 목록을 다시 조회하고 담당자에게 문의해 주세요.'
 type Action = { kind: 'delete' | 'exclude'; row: Planned }
 
-export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () => void }) {
+/* 대시보드(`앞으로 나갈 돈`)에서 여는 자리. 매장 확인은 다른 화면과 같은 훅을 쓴다
+   — 여기서 따로 고르게 하면 화면마다 다른 매장을 볼 수 있다 (S15P21A308-485). */
+export function PrototypePlannedCashFlows({
+  enabled = true,
+  ...props
+}: {
+  enabled?: boolean
+  onBack: () => void
+  onRebuild?: () => void
+  startNew?: boolean
+}) {
+  const { scope, pending, businesses } = useTwinScope(enabled)
+  return (
+    <>
+      {pending && <p role="status">선택한 가게를 확인하고 있어요.</p>}
+      {businesses.error && (
+        <p role="alert">
+          가게 정보를 불러오지 못했어요.{' '}
+          <button onClick={() => void businesses.refetch()}>다시 확인</button>
+        </p>
+      )}
+      {scope ? (
+        <PlannedCashFlows
+          key={twinScopeKey(scope)}
+          scope={{
+            businessId: scope.businessId,
+            storeId: scope.storeId,
+            contextKey: scope.userId,
+          }}
+          {...props}
+        />
+      ) : (
+        !pending &&
+        !businesses.error && (
+          <p className="tr-notice">
+            로그인하고 분석할 가게를 선택하면 예정 수입·지출을 관리할 수 있습니다.
+          </p>
+        )
+      )}
+    </>
+  )
+}
+
+export function PlannedCashFlows({
+  scope,
+  onBack,
+  onRebuild,
+  startNew = false,
+}: {
+  scope: Scope
+  onBack: () => void
+  /** 저장한 내용은 새 분석을 만들어야 예상에 들어간다. 그 다음 걸음을 화면이 준다. */
+  onRebuild?: () => void
+  /** 대시보드의 '+ 예정 추가'로 들어오면 등록 창을 바로 연다. */
+  startNew?: boolean
+}) {
   const [refresh, setRefresh] = useState(0)
-  const [editing, setEditing] = useState<Planned | 'new' | null>(null)
+  const [editing, setEditing] = useState<Planned | 'new' | null>(startNew ? 'new' : null)
   const [action, setAction] = useState<Action | null>(null)
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
   const active = useRef(true)
   const [notice, setNotice] = useState<string | null>(null)
+  /* 원장을 바꾼 뒤에만 분석 갱신을 권한다 — 실패한 요청 뒤에 권하면 없던 변경을
+     다시 계산하라는 말이 된다. */
+  const [rebuildable, setRebuildable] = useState(false)
   useEffect(() => {
     active.current = true
     return () => {
@@ -59,6 +119,7 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
         )
       if (active.current) {
         setAction(null)
+        setRebuildable(true)
         setNotice(
           action.kind === 'delete'
             ? '삭제했습니다. 예정 목록을 다시 조회합니다.'
@@ -79,6 +140,7 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
       else if (error instanceof ApiError && error.status === 404 && action.kind === 'exclude')
         setNotice(excluded404)
       else setNotice(`${errorMessage(error)} 목록을 다시 조회해 현재 상태를 확인해 주세요.`)
+      setRebuildable(false)
       setAction(null)
     } finally {
       busy.current = false
@@ -87,14 +149,18 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
   }
   return (
     <section className="tr pc" aria-label="예정 수입·지출 관리">
-      <header className="tr-header">
-        <div>
+      <header className="pc-header">
+        <div className="pc-header-copy">
           <h2>예정 수입·지출 관리</h2>
           <p>앞으로 들어오거나 나갈 돈을 저장하고 수정합니다.</p>
         </div>
         <div className="tr-actions">
-          <button onClick={onBack}>‹ 거래 확인으로 돌아가기</button>
-          <button onClick={() => setEditing('new')}>예정 등록</button>
+          <button className="pc-btn" onClick={onBack}>
+            ‹ 돌아가기
+          </button>
+          <button className="pc-btn pc-btn-primary" onClick={() => setEditing('new')}>
+            ＋ 예정 추가
+          </button>
         </div>
       </header>
       <p className="tr-notice pc-warning">
@@ -107,7 +173,12 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
           role={notice.includes('삭제할 수') || notice.includes('변경할 수') ? 'alert' : 'status'}
           className="tr-notice"
         >
-          {notice}
+          {notice}{' '}
+          {rebuildable && onRebuild && (
+            <button className="pc-btn pc-btn-sm" onClick={onRebuild}>
+              새 분석 확인하기
+            </button>
+          )}
         </p>
       )}
       {list.isFetching && (
@@ -121,12 +192,12 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
         </p>
       )}
       {list.data && (
-        <div className="tr-list" aria-label="예정 목록">
+        <div className="pc-list" aria-label="예정 목록">
           {list.data.length === 0 ? (
             <p className="tr-notice">등록된 예정 수입·지출이 없습니다.</p>
           ) : (
             list.data.map((row) => (
-              <article className="tr-row pc-row" key={row.plannedId}>
+              <article className="pc-row" key={row.plannedId}>
                 <div>
                   <strong>{row.description || categoryLabels[row.category]}</strong>
                   <p>
@@ -139,13 +210,23 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
                   {row.direction === 'IN' ? '+' : '-'}
                   {row.amount.toLocaleString('ko-KR')}원
                 </div>
-                <div>{row.excluded && <em>분석 제외</em>}</div>
+                <div>{row.excluded && <em className="pc-flag">분석 제외</em>}</div>
                 <div className="pc-row-actions">
-                  <button onClick={() => setEditing(row)}>수정</button>
-                  <button onClick={() => setAction({ kind: 'exclude', row })}>
+                  <button className="pc-btn pc-btn-sm" onClick={() => setEditing(row)}>
+                    수정
+                  </button>
+                  <button
+                    className="pc-btn pc-btn-sm"
+                    onClick={() => setAction({ kind: 'exclude', row })}
+                  >
                     {row.excluded ? '제외 복원' : '분석 제외'}
                   </button>
-                  <button onClick={() => setAction({ kind: 'delete', row })}>삭제</button>
+                  <button
+                    className="pc-btn pc-btn-sm"
+                    onClick={() => setAction({ kind: 'delete', row })}
+                  >
+                    삭제
+                  </button>
                 </div>
               </article>
             ))
@@ -159,6 +240,7 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null)
+            setRebuildable(true)
             setNotice(
               '저장했습니다. 예정 목록을 다시 조회합니다. 새 분석을 만들고 가정을 확인해 주세요. 저장은 분석 완료를 뜻하지 않습니다.',
             )
@@ -174,10 +256,10 @@ export function PlannedCashFlows({ scope, onBack }: { scope: Scope; onBack: () =
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="tr-overlay" />
+          <Dialog.Overlay className="tr-overlay prototype-dialog-overlay" />
           <Dialog.Content
             role="alertdialog"
-            className="tr-dialog pc-dialog"
+            className="tr-dialog pc-dialog prototype-dialog-content"
             aria-describedby="pc-confirm-description"
             onEscapeKeyDown={(e) => {
               if (busy.current) e.preventDefault()
@@ -288,9 +370,9 @@ function EditDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="tr-overlay" />
+        <Dialog.Overlay className="tr-overlay prototype-dialog-overlay" />
         <Dialog.Content
-          className="tr-dialog pc-dialog"
+          className="tr-dialog pc-dialog prototype-dialog-content"
           aria-describedby="pc-edit-help"
           onEscapeKeyDown={(e) => {
             if (busy.current) e.preventDefault()

@@ -408,7 +408,7 @@ const ALERT_TYPE_OPTIONS = [
     );
   };
 
-  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced, live = false }) {
+  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, onPlanned, tab: forced, live = false }) {
     const MONTHS = ['9월', '10월', '11월', '12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월'];
     const SALES = prototypeWindow.SALES_M;
     const maxS = Math.max(...SALES);
@@ -621,7 +621,7 @@ const ALERT_TYPE_OPTIONS = [
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow initialMonth={liveMonth} onDetail={onDetail} /> : <>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow initialMonth={liveMonth} onDetail={onDetail} onPlanned={onPlanned} /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
