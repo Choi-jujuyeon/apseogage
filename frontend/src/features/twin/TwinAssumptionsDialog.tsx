@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { ApiError } from '@/shared/api'
 import {
@@ -10,6 +10,7 @@ import {
 } from './assumptions'
 import { stringifyExact } from './decimal'
 import { twinApi } from './api'
+import { clearVersionCursor } from './selection'
 import { settlementApi } from '@/features/settlement-review/api'
 import { money, type Baseline, type Twin, type TwinScope } from './model'
 import {
@@ -49,6 +50,7 @@ export function TwinAssumptionsDialog({
    * 읽어야 해서 조금 늦게 온다 — 조회가 실패하거나 비어도 폼은 그대로 열린다. 가정 확인이
    * 정산 조회에 의존하면 그 장애가 시뮬레이션 진입을 막는다.
    */
+  const client = useQueryClient()
   const settlements = useQuery({
     queryKey: ['assumption-settlement-evidence', scope.businessId, scope.storeId],
     queryFn: ({ signal }) => settlementApi.settlements(scope, {}, signal),
@@ -107,14 +109,38 @@ export function TwinAssumptionsDialog({
       const saved = await twinApi.saveAssumptions(scope, request.version, request.key, request.body)
       if (alive.current) onSaved(saved.twinVersion)
     } catch (e) {
-      if (alive.current)
-        setError(
-          e instanceof ApiError && e.status === 409
-            ? '다른 버전과 충돌했어요. 입력은 유지돼요. 최신 버전을 확인한 뒤 내용을 다시 검토해 주세요.'
-            : e instanceof Error
-              ? e.message
-              : '저장 결과를 확인하지 못했어요. 같은 입력으로 다시 시도해 주세요.',
-        )
+      if (!alive.current) return
+      // 409 의 원인은 둘이다 (`api-spec/endpoints/twin.md:680`) —
+      // `VERSION_CONFLICT`(기준 버전이 낡음) 와 `IDEMPOTENCY_KEY_REUSED`(같은 키·다른 요청).
+      // 고정을 놓는 것은 앞쪽뿐이다. 뒤쪽까지 놓으면 같은 입력의 멱등 재시도가 깨진다.
+      if (e instanceof ApiError && e.status === 409 && e.body.code === 'VERSION_CONFLICT') {
+        /**
+         * `If-Match` 가 어긋났다 = 들고 있던 기준 버전이 낡았다
+         * (`api-spec/endpoints/twin.md:715` — 조용히 덮어쓰지 않는다).
+         *
+         * 낡은 고정을 놓고 최신을 다시 읽는다. 예전에는 여기서 "최신 버전을 확인한 뒤
+         * 다시 검토해 주세요" 라고만 안내했는데, **확인할 방법을 주지 않았다** — 2026-09-22
+         * 운영에서 사장님이 개발자도구로 고정 키를 손으로 지워야 했다.
+         *
+         * **자동으로 다시 저장하지 않는다.** 낡은 기준에서 만든 값을 새 기준에 그대로 밀어
+         * 넣으면 사용자가 보지 못한 변화를 승인하게 된다. 입력은 남기고 한 번 더 누르게 한다.
+         */
+        clearVersionCursor(scope)
+        // 기준 버전이 달라졌으므로 같은 요청이 아니다. 멱등성 키를 재사용하지 않는다.
+        attempt.current = undefined
+        void client.invalidateQueries({
+          queryKey: ['twin', scope.userId, scope.businessId, scope.storeId],
+        })
+        setError('최신 기준으로 다시 불러왔어요. 입력은 그대로예요. 내용을 확인한 뒤 다시 저장해 주세요.')
+        return
+      }
+      setError(
+        e instanceof ApiError && e.status === 409
+          ? '다른 버전과 충돌했어요. 입력은 유지돼요. 최신 버전을 확인한 뒤 내용을 다시 검토해 주세요.'
+          : e instanceof Error
+            ? e.message
+            : '저장 결과를 확인하지 못했어요. 같은 입력으로 다시 시도해 주세요.',
+      )
     } finally {
       inFlight.current = false
       if (alive.current) setPending(false)

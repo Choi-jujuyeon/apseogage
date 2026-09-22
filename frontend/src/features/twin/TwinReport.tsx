@@ -39,6 +39,29 @@ export function TwinNotice({ state, compact = false }: { state: ReturnType<typeo
       </p>
     )
   if (!state.scope && !compact) return <p className={styles.note}>로그인하고 분석할 가게를 선택해 주세요.</p>
+  /**
+   * 낡은 버전에 고정돼 있으면 그 사실을 글로 말한다 (FR-TWIN-003 · FR-TWIN-011).
+   *
+   * 분석 결과를 그 버전으로 보여주려고 박아둔 고정이 그대로 남으면, 최신이 올라간 뒤에도
+   * 그 탭은 계속 낡은 숫자를 보여준다. 2026-09-22 운영에서 Twin 6 에 고정된 채 최신이 8 이
+   * 되어, 가정을 확인해도 화면이 계속 "확인하라" 로 되돌아갔다 —
+   * Spec `docs/specs/2026-09-22-stale-twin-version-recovery.md`.
+   *
+   * **숫자가 틀린 것이 아니라 어느 시점의 숫자인지 말하지 않은 것이 문제였다.**
+   *
+   * 최신 버전 번호는 함께 보여주지 않는다. 고정된 동안 `twins/current` 를 부르지 않는 것이
+   * 이 기능의 계약이라, 번호를 알려면 그 계약을 깨야 한다. **어느 버전을 보고 있는지와
+   * 빠져나올 길**만 있으면 사용자가 갇히지 않는다.
+   */
+  if (state.pinnedVersion !== undefined)
+    return (
+      <p role="status" className={styles.note}>
+        지금은 분석 결과(Twin {state.pinnedVersion}) 기준으로 보고 있어요.{' '}
+        <button className={styles.retry} onClick={state.viewLatestVersion}>
+          최신 기준으로 보기
+        </button>
+      </p>
+    )
   return null
 }
 export function TwinSection({
