@@ -2,7 +2,15 @@ import { categoryLabels } from '@/features/transaction-review/model'
 import { money, type TwinDiagnostic } from './model'
 import styles from './twin.module.css'
 
-export function DiagnosticCostChart({ diagnostic: d }: { diagnostic?: TwinDiagnostic }) {
+export function DiagnosticCostChart({
+  diagnostic: d,
+  label = '월평균 지출의 분류별 구성',
+  emptyLabel,
+}: {
+  diagnostic?: TwinDiagnostic
+  label?: string
+  emptyLabel?: string
+}) {
   const rows = d?.monthlyAverageCashOutByCategory
   if (rows == null)
     return (
@@ -20,9 +28,10 @@ export function DiagnosticCostChart({ diagnostic: d }: { diagnostic?: TwinDiagno
     return (
       <div className={styles.emptyChart}>
         <p className={styles.note}>
-          {d?.monthlyAverageCashOut === 0
-            ? '완료된 달에 나간 돈이 없어요.'
-            : '비용 집계를 확인할 수 없어요.'}
+          {emptyLabel ??
+            (d?.monthlyAverageCashOut === 0
+              ? '완료된 달에 나간 돈이 없어요.'
+              : '비용 집계를 확인할 수 없어요.')}
         </p>
       </div>
     )
@@ -34,7 +43,7 @@ export function DiagnosticCostChart({ diagnostic: d }: { diagnostic?: TwinDiagno
         className={styles.costBars}
         style={{ minWidth: rows.length * 88 }}
         role="list"
-        aria-label="월평균 지출의 분류별 구성"
+        aria-label={label}
       >
         {rows.map((row, i) => (
           <div

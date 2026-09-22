@@ -7,7 +7,7 @@ import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { SimulationExecution } from '@/features/job-status'
 import { PrototypeHistory } from '@/features/simulation-history'
-import { isSocialCallbackPath, SocialCallbackScreen } from '@/features/auth'
+import { isSocialCallbackPath, SocialCallbackScreen, useSession } from '@/features/auth'
 import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/usePreviewDraft'
 import { confirmProfile, reservePercent, selectProfile } from '@/features/scenario-draft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
@@ -105,6 +105,8 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     /* FE-001-2 — 소셜 로그인이 실패해 되돌아온 사유. 로그인·회원가입 화면이 그대로 보여준다 */
     const [socialNotice, setSocialNotice] = React.useState(null);
     const [connectionDraft, setConnectionDraft] = React.useState(null);
+    const [analysisRequest, setAnalysisRequest] = React.useState(null);
+    React.useEffect(() => { if (view !== 'sync') setAnalysisRequest(null); }, [view]);
     const [classify, setClassify] = React.useState(null);
     const [applied, setApplied] = React.useState(null);
     const [strategy, setStrategy] = React.useState('균형형');
@@ -166,8 +168,14 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
       live={live} stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
-      onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
+      onNext={draft => {
+        setConnectionDraft(draft);
+        const userId = useSession.getState().user?.userId;
+        setAnalysisRequest(live && userId && draft.businessId ? { userId, businessId: draft.businessId } : null);
+        setView('sync');
+      }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen live={live} previewConfirmed={!!connectionDraft}
+      startFor={analysisRequest}
       onDone={() => setView('twin')} onReview={() => setView('transaction-review')}
       onPreview={!live ? () => setView('twin') : undefined} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
     if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} onAddBusiness={() => setView('business')} />;

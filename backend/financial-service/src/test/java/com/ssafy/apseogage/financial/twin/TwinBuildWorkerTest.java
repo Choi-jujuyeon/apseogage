@@ -29,19 +29,21 @@ class TwinBuildWorkerTest {
         var job=accept(2591712);
         var failing=org.mockito.Mockito.mock(TwinVersionWriter.class);
         org.mockito.Mockito.when(failing.create(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
+                org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
             assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("request-test");
             assertThat(org.slf4j.MDC.get("jobId")).isEqualTo(job.jobId());
             throw new IllegalStateException("synthetic failure");
         });
         org.slf4j.MDC.put("requestId","other-caller");
         try {
-            new TwinBuildWorker(jobs,failing,mapper,clock).process(event(job));
+            new TwinBuildWorker(jobs,failing,mapper,clock,recurring,classification).process(event(job));
             assertThat(jobs.find(job.businessId(),job.jobId()).orElseThrow().status()).isEqualTo("FAILED");
             assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("other-caller");
             assertThat(org.slf4j.MDC.get("jobId")).isNull();
         } finally { org.slf4j.MDC.clear(); }
     }
+    @Autowired com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring;
+    @Autowired com.ssafy.apseogage.financial.transaction.application.BulkClassificationPass classification;
     @Autowired TwinBuildService service;
     @Autowired TwinBuildRepository jobs;
     @Autowired TwinVersionWriter writer;
@@ -53,7 +55,7 @@ class TwinBuildWorkerTest {
     private InternalContext context(long id){return new InternalContext(1,id,id,"gateway-api");}
     private TwinBuildRepository.Job accept(long id) {return service.accept(context(id),new TwinBuildService.Request("INITIAL",null),UUID.randomUUID().toString(),"request-test").job();}
     private EventEnvelope event(TwinBuildRepository.Job job) {return new EventEnvelope(job.eventId(),Topics.FINANCIAL_SYNC_REQUESTED,1,job.createdAt(),job.businessId(),Map.of("jobId",job.jobId(),"jobType","TWIN_BUILD","storeId",job.storeId()));}
-    private TwinBuildWorker worker(){return new TwinBuildWorker(jobs,writer,mapper,clock);}
+    private TwinBuildWorker worker(){return new TwinBuildWorker(jobs,writer,mapper,clock,recurring,classification);}
 
     @Test void duplicateEnvelopeCreatesExactlyOneVersionAndPreservesImportIsolation() {
         var job=accept(2591701);worker().process(event(job));worker().process(event(job));
@@ -85,6 +87,7 @@ class TwinBuildWorkerTest {
         var done=jobs.find(job.businessId(),job.jobId()).orElseThrow();
         assertThat(done.status()).isEqualTo("SUCCEEDED");assertThat(done.resultVersion()).isEqualTo(created.versionNo());
         assertThat(jobs.complete(claimed,999,clock.instant())).isFalse();
+        assertThat(jobs.renew(claimed,clock.instant())).isFalse();
         assertThat(versions(job.businessId())).isEqualTo(1);
     }
     @Test void retryPreservesGenerationAndIsItselfIdempotent() {
@@ -141,5 +144,15 @@ class TwinBuildWorkerTest {
                 clock.instant(),job.businessId(),Map.of("jobType","IMPORT","jobId","irrelevant"))));
         assertThat(jobs.find(job.businessId(),job.jobId()).orElseThrow().status()).isEqualTo("QUEUED");
     }
-    private int versions(long business) {return jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_version v JOIN financial.financial_twin t USING(financial_twin_id) WHERE t.business_id=?",Integer.class,business);}
+    @Test void renewalExtendsOnlyTheCurrentUnexpiredAttempt() {
+        var job=accept(2591713);
+        var now=clock.instant();
+        var first=jobs.claim(job,UUID.randomUUID(),now).orElseThrow();
+        assertThat(jobs.renew(first,now.plusSeconds(250))).isTrue();
+        assertThat(jobs.claim(job,UUID.randomUUID(),now.plusSeconds(301))).isEmpty();
+        assertThat(jobs.renew(first,now.plusSeconds(551))).isFalse();
+        var second=jobs.claim(job,UUID.randomUUID(),now.plusSeconds(551)).orElseThrow();
+        assertThat(jobs.renew(first,now.plusSeconds(552))).isFalse();
+        assertThat(jobs.renew(second,now.plusSeconds(552))).isTrue();
+    }    private int versions(long business) {return jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_version v JOIN financial.financial_twin t USING(financial_twin_id) WHERE t.business_id=?",Integer.class,business);}
 }

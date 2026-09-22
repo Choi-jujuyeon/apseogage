@@ -2176,9 +2176,9 @@ const LFASSET = A;
                 다른 일처럼 보인다. 덮개는 그대로 두고 문구만 바뀐다.
                 마이페이지(manage)는 이미 모달 안이라 덮개를 겹치지 않는다.
               */}
-              {live && cardBusy && !manage && (cur.acctPick || cur.cardPick)
+              {live && cardBusy && !manage && cur.cardPick
                 ? <Waiting label="카드 거래를 가져오고 있어요" phase="card" /> : null}
-              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} onDone={connected => {
+              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} collectingCards={!manage && cardBusy} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 /*
                   계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
@@ -2355,7 +2355,7 @@ const LFASSET = A;
   prototypeWindow.SyncScreen = function SyncScreen(props) {
     return (
       <prototypeWindow.Page align="center" justify="center" gap={0} header={<prototypeWindow.OnboardHeader />}>
-        {props.live ? <TwinAnalysis onDone={props.onDone} onConnections={props.onConnections} onReview={props.onReview} /> : <SyncStatus {...props} />}
+        {props.live ? <TwinAnalysis startFor={props.startFor} onDone={props.onDone} onConnections={props.onConnections} onReview={props.onReview} /> : <SyncStatus {...props} />}
       </prototypeWindow.Page>
     );
   };

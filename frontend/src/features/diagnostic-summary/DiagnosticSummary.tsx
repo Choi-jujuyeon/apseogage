@@ -7,9 +7,11 @@ import { useReadScope } from './scope'
 export function DiagnosticSummary({
   previewCharts = true,
   month,
+  compact = false,
 }: {
   previewCharts?: boolean
   month?: string
+  compact?: boolean
 }) {
   const context = useReadScope()
   const scope = context.scope
@@ -89,7 +91,7 @@ export function DiagnosticSummary({
             }}
           >
             {verified &&
-              data.body?.map((line, index) => (
+              (compact ? data.body?.slice(0, 1) : data.body)?.map((line, index) => (
                 <p key={index} style={{ margin: 0 }}>
                   {line}
                 </p>
@@ -97,6 +99,9 @@ export function DiagnosticSummary({
             {verified && data.notice && <p style={{ margin: 0 }}>{data.notice}</p>}
             <details>
               <summary>진단에 사용한 자료와 기준</summary>
+              {compact &&
+                verified &&
+                data.body?.slice(1).map((line, index) => <p key={index}>{line}</p>)}
               <p>
                 자료 기준 {displayTime(data.basis.asOf)} · 마지막 수집{' '}
                 {displayTime(data.basis.sourceSyncedAt)}
@@ -142,16 +147,18 @@ export function DiagnosticSummary({
             진단 요약 다시 불러오기
           </button>
         )}
-        <small
-          style={{
-            font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)',
-            color: 'var(--text-muted)',
-          }}
-        >
-          {previewCharts
-            ? '아래 돈 흐름·매출 차트는 화면 확인용 예시이며, 이 진단의 근거가 아니에요.'
-            : '이 AI 요약은 위에 표시된 기준 월과 자료를 사용해요. 아래 관측 자료의 기간·기준과 구분해 확인해 주세요.'}
-        </small>
+        {!compact && (
+          <small
+            style={{
+              font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            {previewCharts
+              ? '아래 돈 흐름·매출 차트는 화면 확인용 예시이며, 이 진단의 근거가 아니에요.'
+              : '이 AI 요약은 위에 표시된 기준 월과 자료를 사용해요. 아래 관측 자료의 기간·기준과 구분해 확인해 주세요.'}
+          </small>
+        )}
       </div>
     </section>
   )

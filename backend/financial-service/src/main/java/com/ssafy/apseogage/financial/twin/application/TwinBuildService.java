@@ -70,7 +70,7 @@ public class TwinBuildService {
     }
     private void gate(InternalContext context) {
         if(jobs.active(context.businessId(),context.storeId()))throw error(ErrorCode.TWIN_BUILD_ALREADY_RUNNING);
-        if(jobs.unconfirmed(context.businessId(),context.storeId()))throw error(ErrorCode.UNCONFIRMED_CANDIDATES_EXIST);
+        // Pending candidates remain unconfirmed and are excluded by the frozen recurring-input query.
     }
     private Accepted create(InternalContext context,UUID key,String hash,String reason,String mapped,UUID generation,
             LocalDate date,String parent,String requestId) {

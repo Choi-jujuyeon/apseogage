@@ -6,10 +6,10 @@ afterEach(cleanup)
 it('floors ten-thousand-won labels without rounding up', () => {
   render(<MonthlyCashChart months={[{ month: '2026-09', cashIn: 21338999 }]} onSelect={() => {}} />)
   expect(screen.getByText('2,133')).toBeVisible()
-  expect(screen.getByText('평균 2,133')).toBeVisible()
+  expect(screen.queryByText(/평균/)).not.toBeInTheDocument()
   expect(screen.queryByText('2,133.9')).not.toBeInTheDocument()
 })
-it('shows observed extrema and average and opens the selected month', () => {
+it('shows observed extrema and opens the selected month', () => {
   const select = vi.fn()
   render(
     <MonthlyCashChart
@@ -22,7 +22,6 @@ it('shows observed extrema and average and opens the selected month', () => {
       onSelect={select}
     />,
   )
-  expect(screen.getByText('평균 20')).toBeInTheDocument()
   expect(screen.getByText('최고')).toBeInTheDocument()
   expect(screen.getByText('최저')).toBeInTheDocument()
   expect(screen.getByText('자료 부족')).toBeInTheDocument()
@@ -48,6 +47,6 @@ it('keeps zero as a valid observation', () => {
       onSelect={() => {}}
     />,
   )
-  expect(screen.getByText('평균 0')).toBeInTheDocument()
+  expect(screen.getByText('0')).toBeInTheDocument()
   expect(screen.queryByText('자료 부족')).not.toBeInTheDocument()
 })

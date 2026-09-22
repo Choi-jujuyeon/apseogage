@@ -188,6 +188,23 @@ afterEach(() => {
 })
 
 describe('public partial Twin', () => {
+  it('starts once from the explicit collection confirmation without opening an older result', async () => {
+    const previous = route
+    route = (url, init) => url.endsWith('/twins/build-job') ? json(done)
+      : init?.method === 'POST' ? json(queued)
+      : url.endsWith('/jobs/job_1') ? json(queued) : previous(url, init)
+    const onDone = vi.fn()
+    mount(<TwinAnalysis startFor={{ userId: scope.userId, businessId: scope.businessId }} onDone={onDone} />)
+    await waitFor(() => expect(requests.filter(r => r.init?.method === 'POST')).toHaveLength(1))
+    expect(onDone).not.toHaveBeenCalled()
+    expect(await screen.findByRole('heading', { name: '분석 순서를 기다리고 있어요' })).toBeVisible()
+    expect(requests.filter(r => r.init?.method === 'POST')).toHaveLength(1)
+  })
+  it('does not apply another business collection confirmation to the selected store', async () => {
+    mount(<TwinAnalysis startFor={{ userId: scope.userId, businessId: 'biz_other' }} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: '분석 시작' })).toBeEnabled())
+    expect(requests.some(r => r.init?.method === 'POST')).toBe(false)
+  })
   it.each([
     [{ kinds: ['TEST_FIXTURE'], testDataBased: true, datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }] }, '테스트 자료 기반'],
     [{ kinds: ['UNKNOWN'], testDataBased: false, datasets: [] }, '출처 미확인 자료'],
@@ -199,6 +216,31 @@ describe('public partial Twin', () => {
     mount(<TwinCalculationHarness />)
     await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1))
     expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
+  })
+  it('connects monthly costs and comparison while keeping observed balance distinct from available cash', async () => {
+    const previous = route
+    route = (url, init) => url.includes('/months/') ? json({
+      twinVersion: 18, month: '2026-09', asOf: twinFixture.asOf, dataStatus: 'INCOMPLETE',
+      page: 1, size: 100, totalElements: 1, totalPages: 1,
+      summary: { cashIn: 2000000, cashOut: 10000, netCashFlow: 1990000, transactionCount: 2 },
+      items: [{ id: null, date: '2026-09-12', direction: 'OUT', amount: 10000, category: 'PAYROLL', displayName: null }],
+    }) : url.endsWith('/twins/current') ? json({ ...twinFixture, scheduledCashflows: [
+      { scheduledCashflowId: 'future', direction: 'IN', category: 'SALES', amount: 54321, expectedAt: '2026-09-15T15:00:00Z', reconciliationStatus: 'UNMATCHED' },
+      { scheduledCashflowId: 'past', direction: 'IN', category: 'SALES', amount: 98765, expectedAt: '2026-09-14T15:00:00Z', reconciliationStatus: 'UNMATCHED' },
+    ], diagnostic: { ...twinFixture.diagnostic,
+      currentCashBalance: 1990032, monthlyAverageNetCashFlow: 366250,
+      analyzedMonths: [{ month: '2026-09', cashIn: 2000000, cashOut: 10000, netCashFlow: 1990000, dataStatus: 'INCOMPLETE' }],
+    } }) : previous(url, init)
+    mount(<TwinDiagnosticFlow />)
+    expect(await screen.findByRole('list', { name: '2026-09 관측 지출 구성' })).toHaveTextContent('인건비')
+    expect(screen.getByText('+1,623,750원')).toBeInTheDocument()
+    expect(screen.getByText('현재 확인된 통장 잔액')).toBeInTheDocument()
+    expect(screen.getByText('54,321원')).toBeInTheDocument()
+    expect(screen.queryByText('98,765원')).not.toBeInTheDocument()
+    expect(screen.getByText(/9. 16. · 매출/)).toBeInTheDocument()
+    expect(screen.queryByText('지금 마음 편히 쓸 수 있는 돈')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '예상 준비하기' }))
+    expect(screen.getByRole('dialog', { name: '기본 예상 가정 확인' })).toBeInTheDocument()
   })
   it('paints the minimum reserve reference line above the opaque daily area', async () => {
     const previous = route
@@ -918,13 +960,15 @@ describe('public partial Twin', () => {
     mount(<PrototypeV7App />)
     expect(await screen.findByText('최근 1년 현금흐름 요약')).toBeVisible()
     expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
-    expect(screen.getByText(/분석 기간 2025-09-01 ~ 2026-09-16/)).toBeVisible()
+    expect(screen.getByText('2025-09-01 ~ 2026-09-16')).toBeVisible()
+    expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
     expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
     expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
     const summary = screen.getByRole('region', { name: '한 줄 진단' })
     expect(summary).toHaveTextContent('2026년 9월')
-    expect(summary).toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
+    expect(summary).toHaveTextContent('진단에 사용한 자료와 기준')
+    expect(summary).not.toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
     expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
     expect(screen.queryByText(/아래 돈 흐름·매출 차트는 화면 확인용 예시/)).not.toBeInTheDocument()
@@ -1288,6 +1332,8 @@ describe('낡은 Twin 버전 복구', () => {
     route = (url, init) =>
       init?.method === 'PUT' ? json({ code, message: '충돌' }, 409) : previous(url, init)
   }
+  // 가정 확인 버튼은 TwinCalculationState 에 있다. 86ba140a 가 그것을 TwinReport 에서
+  // 분리하면서 화면 조립이 바뀌었다 — 이 파일의 다른 테스트와 같은 하네스를 쓴다.
   const openDialog = async () => {
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     return screen.getByRole('dialog', { name: '기본 예상 가정 확인' })
@@ -1305,7 +1351,7 @@ describe('낡은 Twin 버전 복구', () => {
     clearVersionCursor(scope)
     mount(<TwinReport />)
 
-    await screen.findByText('가게 분석 결과')
+    await screen.findByText('월평균 들어오는 돈')
     expect(screen.queryByText(/기준으로 보고 있어요/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '최신 기준으로 보기' })).not.toBeInTheDocument()
   })

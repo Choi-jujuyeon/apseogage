@@ -281,6 +281,21 @@
   color: var(--text-muted);
   transition: transform var(--dur) var(--ease);
 }
+.tr-cost-category {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 82px;
+  min-height: 44px;
+  padding: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--cream-100);
+  color: var(--text-title);
+  text-align: center;
+  font: var(--fw-bold) 14px/1.4 var(--font-ui);
+  word-break: keep-all;
+}
 .tr-group-head[aria-expanded='true'] .tr-chevron {
   transform: rotate(180deg);
 }
@@ -728,4 +743,16 @@
   .tr-filter input {
     width: 100%;
   }
+}
+@media (max-width: 600px) {
+  .tr-column-out .tr-group-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 82px 12px;
+    column-gap: 12px;
+    row-gap: 8px;
+  }
+  .tr-column-out .tr-group-copy { grid-column: 1; grid-row: 1; }
+  .tr-column-out .tr-money { grid-column: 1; grid-row: 2; }
+  .tr-cost-category { grid-column: 2; grid-row: 1 / 3; }
+  .tr-column-out .tr-chevron { grid-column: 3; grid-row: 1 / 3; }
 }
