@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './simulationGuide.css'
 
 const steps = [
@@ -39,7 +39,7 @@ const steps = [
   },
 ]
 
-function GuideArt({ step }: { step: number }) {
+export function GuideArt({ step }: { step: number }) {
   return (
     <div className="sim-guide-art" aria-hidden="true">
       <span className="sim-guide-example">사용 방법 예시</span>
@@ -116,19 +116,45 @@ export function SimulationGuide({
   review?: boolean
 }) {
   const [step, setStep] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [reduced, setReduced] = useState(false)
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!media) return
+    const update = () => setReduced(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    if (paused || hovered || focused || reduced) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setStep((v) => (v + 1) % steps.length)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [paused, hovered, focused, reduced, step])
   const current = steps[step]!
   return (
     <section
-      className={`sim-guide${review ? ' sim-guide-review' : ''}`}
+      className={'sim-guide sim-guide-carousel' + (review ? ' sim-guide-review' : '')}
       aria-label="시뮬레이션 사용 가이드"
+      aria-roledescription="캐러셀"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
+      }}
     >
       <header className="sim-guide-header">
         <div>
-          <span className="sim-guide-eyebrow">SIMULATION GUIDE</span>
+          <span className="sim-guide-eyebrow">YOUR NEXT MOVE</span>
           <h2>생각하던 계획, 먼저 돌려보세요.</h2>
-          <p>다섯 단계로 우리 가게의 다음 선택을 준비해요.</p>
+          <p>작은 선택이 우리 가게의 내일을 어떻게 바꿀까요?</p>
         </div>
-        {review ? (
+        {review && (
           <button
             type="button"
             className="sim-guide-close"
@@ -137,60 +163,52 @@ export function SimulationGuide({
           >
             ×
           </button>
-        ) : (
-          <button type="button" className="sim-guide-skip" onClick={onStart}>
-            바로 시작하기 ↗
-          </button>
         )}
       </header>
-      <nav className="sim-guide-steps" aria-label="사용법 단계">
-        {steps.map((item, index) => (
-          <button
-            type="button"
-            key={item.label}
-            aria-current={step === index ? 'step' : undefined}
-            onClick={() => setStep(index)}
-          >
-            <span>{String(index + 1).padStart(2, '0')}</span> {item.label}
-          </button>
-        ))}
-      </nav>
-      <div className="sim-guide-body">
-        <div className="sim-guide-copy" aria-live="polite">
-          <span className="sim-guide-eyebrow">STEP {String(step + 1).padStart(2, '0')}</span>
-          <h3>{current.title}</h3>
-          <p>{current.description}</p>
-          <div className="sim-guide-tip">
-            <b>알아두면 좋아요</b>
-            <span>{current.tip}</span>
+      <div className="sim-guide-viewport">
+        <div
+          className="sim-guide-body sim-guide-slide"
+          key={step}
+          role="group"
+          aria-label={current.label}
+          aria-roledescription="슬라이드"
+        >
+          <div className="sim-guide-copy">
+            <span className="sim-guide-eyebrow">{current.label}</span>
+            <h3>{current.title}</h3>
+            <p>{current.description}</p>
+            <div className="sim-guide-tip">
+              <b>알아두면 좋아요</b>
+              <span>{current.tip}</span>
+            </div>
           </div>
+          <GuideArt step={step} />
         </div>
-        <GuideArt step={step} />
       </div>
       <footer className="sim-guide-footer">
-        <div className="sim-guide-paging">
+        <nav className="sim-guide-dots" aria-label="안내 선택">
+          {steps.map((item, index) => (
+            <button
+              key={item.label}
+              type="button"
+              aria-label={item.label}
+              aria-pressed={index === step}
+              onClick={() => setStep(index)}
+            >
+              <span />
+            </button>
+          ))}
           <button
             type="button"
-            aria-label="이전 안내"
-            disabled={step === 0}
-            onClick={() => setStep((v) => v - 1)}
+            className="sim-guide-pause"
+            aria-label={paused ? '자동 넘김 재생' : '자동 넘김 일시정지'}
+            onClick={() => setPaused((v) => !v)}
           >
-            ←
+            {paused ? '▶' : 'Ⅱ'}
           </button>
-          <span>
-            {step + 1} <span>/ 5</span>
-          </span>
-          <button
-            type="button"
-            aria-label="다음 안내"
-            disabled={step === 4}
-            onClick={() => setStep((v) => v + 1)}
-          >
-            →
-          </button>
-        </div>
+        </nav>
         <button type="button" className="sim-guide-start" onClick={review ? onClose : onStart}>
-          {review ? '편집으로 돌아가기' : '카드 고르러 가기'} <span>›</span>
+          {review ? '편집으로 돌아가기' : '카드 고르러 가기'} <span>↗</span>
         </button>
       </footer>
     </section>

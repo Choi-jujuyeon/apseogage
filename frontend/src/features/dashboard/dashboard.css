@@ -758,3 +758,109 @@
     animation: none;
   }
 }
+
+.sim-welcome {
+  width: 100%;
+  padding: 24px 0 32px;
+}
+.sim-welcome-hero {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 6%;
+  align-items: center;
+  min-height: 420px;
+  padding: 40px 4%;
+  border-radius: 24px;
+  background: #f8f5ef;
+  border: 1px solid #ece6dc;
+}
+.sim-welcome-copy h1 {
+  font-size: clamp(30px, 3.4vw, 48px);
+  font-weight: 750;
+  line-height: 1.35;
+  letter-spacing: -0.045em;
+  margin: 20px 0;
+}
+.sim-welcome-copy h1 em {
+  font-style: normal;
+  color: var(--brand, #c94d35);
+}
+.sim-welcome-copy > p {
+  font-size: 15px;
+  line-height: 1.9;
+  color: var(--text-muted);
+  margin: 0 0 28px;
+}
+.sim-welcome-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sim-welcome-actions > button {
+  border-radius: 9px;
+}
+.sim-welcome-history {
+  padding: 14px 18px;
+  border: 1px solid #ddd5c8;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.sim-welcome-history span {
+  padding-left: 10px;
+}
+.sim-welcome-caption {
+  display: block;
+  color: var(--text-muted);
+  margin-top: 18px;
+  font-size: 12px;
+}
+.sim-welcome-hero .sim-guide-art {
+  border-radius: 18px;
+  min-height: 330px;
+  background: #ede7dd;
+}
+.sim-welcome-features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  padding: 34px 4%;
+}
+.sim-welcome-features > div {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.sim-welcome-features > div > span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  color: var(--brand);
+  background: #f8f1e9;
+  border-radius: 12px;
+  font-size: 24px;
+}
+.sim-welcome-features h2 {
+  font-size: 16px;
+  margin: 1px 0 8px;
+}
+.sim-welcome-features p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+@media (max-width: 760px) {
+  .sim-welcome-hero {
+    grid-template-columns: 1fr;
+    padding: 28px 24px;
+    gap: 28px;
+  }
+  .sim-welcome-features {
+    grid-template-columns: 1fr;
+    padding-top: 26px;
+  }
+}

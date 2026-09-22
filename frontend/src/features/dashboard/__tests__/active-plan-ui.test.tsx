@@ -9,16 +9,14 @@ import { ActivePlanDashboard } from '../ActivePlanDashboard'
 import { page, report } from './active-plan.fixture'
 
 beforeEach(() => {
-  useSession
-    .getState()
-    .signIn(
-      {
-        accessToken: 'test-token',
-        refreshToken: 'test-refresh',
-        user: { userId: 'usr_test', email: null, nickname: '사장님' },
-      },
-      false,
-    )
+  useSession.getState().signIn(
+    {
+      accessToken: 'test-token',
+      refreshToken: 'test-refresh',
+      user: { userId: 'usr_test', email: null, nickname: '사장님' },
+    },
+    false,
+  )
   useSelectedBusiness.getState().select('biz_real')
 })
 afterEach(() => {
@@ -86,7 +84,7 @@ it('renders the actual plan, month-end risk, timeline and stale notice without f
 it('distinguishes an empty active plan from failure', async () => {
   stub(async () => Response.json(page([])))
   show()
-  expect(await screen.findByText('현재 적용한 계획이 없어요.')).toBeVisible()
+  expect(await screen.findByText(/현재 적용한 계획이 없어요/)).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 it('retries errors and never shows old data when a refetch loses access', async () => {
@@ -121,7 +119,7 @@ it('clears the previous business immediately and ignores its late response', asy
     expect(fetcher.mock.calls.some((call) => String(call[0]).includes('/scenarios?'))).toBe(true),
   )
   act(() => useSelectedBusiness.getState().select('biz_other'))
-  expect(await screen.findByText('현재 적용한 계획이 없어요.')).toBeVisible()
+  expect(await screen.findByText(/현재 적용한 계획이 없어요/)).toBeVisible()
   await act(async () => {
     finish(Response.json(page()))
     await pending
