@@ -1332,6 +1332,8 @@ describe('낡은 Twin 버전 복구', () => {
     route = (url, init) =>
       init?.method === 'PUT' ? json({ code, message: '충돌' }, 409) : previous(url, init)
   }
+  // 가정 확인 버튼은 TwinCalculationState 에 있다. 86ba140a 가 그것을 TwinReport 에서
+  // 분리하면서 화면 조립이 바뀌었다 — 이 파일의 다른 테스트와 같은 하네스를 쓴다.
   const openDialog = async () => {
     fireEvent.click(await screen.findByRole('button', { name: '가정 확인·수정' }))
     return screen.getByRole('dialog', { name: '기본 예상 가정 확인' })
