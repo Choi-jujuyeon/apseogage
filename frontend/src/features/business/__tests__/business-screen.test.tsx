@@ -14,6 +14,12 @@ import { useSession } from '@/features/auth'
 
 function at(url: string) {
   window.history.replaceState(null, '', url)
+  // `/#business` 는 로그인한 뒤 오는 화면이다. 세션이 없으면 앱이 로그인 화면으로 보낸다
+  // (FR-AUTH-003 · Spec docs/specs/2026-09-22-assumption-form-prefill.md §B).
+  // 계정을 직접 지정하는 테스트는 이 호출 전에 이미 설정해 두므로 덮지 않는다.
+  if (useSession.getState().user == null) {
+    useSession.setState({ user: { userId: 'user_a', email: null, nickname: 'A' }, accessToken: 'a' })
+  }
   return render(<AppProviders><App /></AppProviders>)
 }
 
@@ -166,7 +172,7 @@ describe('/#business', () => {
     expect(storeUrl).toBe('/api/v1/businesses/biz_09/stores')
     expect(JSON.parse((storeInit as RequestInit).body as string)).toEqual({ name: '로컬카페 역삼점' })
     expect(new Headers((storeInit as RequestInit).headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
-    expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', null])
+    expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', 'user_a'])
       ?.content[0]?.primaryStoreId).toBe('str_09')
   })
 
@@ -283,7 +289,7 @@ describe('/#business', () => {
     const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST')
     expect(posts.map(([url]) => url)).toEqual(['/api/v1/businesses/biz_02/stores'])
     expect(JSON.parse(posts[0]![1].body as string)).toEqual({ name: '로컬카페 역삼점' })
-    expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', null])
+    expect(queryClient.getQueryData<{ content: Array<{ primaryStoreId: string }> }>(['businesses', 'user_a'])
       ?.content[1]?.primaryStoreId).toBe('str_09')
   })
 

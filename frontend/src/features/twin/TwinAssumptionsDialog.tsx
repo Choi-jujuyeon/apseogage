@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { ApiError } from '@/shared/api'
-import { createDraft, draftPayload } from './assumptions'
+import {
+  createDraft,
+  draftPayload,
+  proposeAssumptions,
+  type ReceiptDraft,
+} from './assumptions'
 import { stringifyExact } from './decimal'
 import { twinApi } from './api'
+import { settlementApi } from '@/features/settlement-review/api'
 import { money, type Baseline, type Twin, type TwinScope } from './model'
 import {
   Confirmation,
@@ -14,6 +21,13 @@ import {
   ReceiptFields,
 } from './AssumptionFields'
 import styles from './twin.module.css'
+
+/** 같은 정산 조건인가. id 는 행마다 새로 만들므로 값만 본다. */
+function sameTerms(current: ReceiptDraft[], proposed: ReceiptDraft[]): boolean {
+  const key = (rows: ReceiptDraft[]) =>
+    rows.map((r) => `${r.share}|${r.delayDays}|${r.feeRate}`).join(',')
+  return key(current) === key(proposed)
+}
 
 export function TwinAssumptionsDialog({
   scope,
@@ -28,7 +42,44 @@ export function TwinAssumptionsDialog({
   onClose: () => void
   onSaved: (version: number) => void
 }) {
-  const [draft, setDraft] = useState(() => createDraft(twin.baseDate!, twin.assumptions))
+  /**
+   * 시스템이 이미 관측·확정한 값을 후보로 채운다 (Spec 2026-09-22 §A).
+   *
+   * 반복 지출은 Twin 응답에 함께 오므로 첫 렌더부터 채워진다. 정산 조건은 REC-01 을 따로
+   * 읽어야 해서 조금 늦게 온다 — 조회가 실패하거나 비어도 폼은 그대로 열린다. 가정 확인이
+   * 정산 조회에 의존하면 그 장애가 시뮬레이션 진입을 막는다.
+   */
+  const settlements = useQuery({
+    queryKey: ['assumption-settlement-evidence', scope.businessId, scope.storeId],
+    queryFn: ({ signal }) => settlementApi.settlements(scope, {}, signal),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const proposal = useMemo(
+    () =>
+      proposeAssumptions(twin.baseDate!, {
+        recurringOutflows: twin.recurringOutflows,
+        settlements: settlements.data?.content,
+      }),
+    [twin.baseDate, twin.recurringOutflows, settlements.data],
+  )
+  const [draft, setDraft] = useState(() =>
+    createDraft(twin.baseDate!, twin.assumptions, proposal),
+  )
+  /**
+   * 늦게 온 정산 제안을 한 번만 채운다.
+   *
+   * 저장된 가정이 있거나 사용자가 이미 채널을 넣었으면 건드리지 않는다 — 고친 값을 덮으면
+   * 안 된다. 그 경우에는 칸 옆의 `시스템 추정 … [적용]` 이 담당한다.
+   */
+  const filled = useRef(false)
+  useEffect(() => {
+    if (filled.current || twin.assumptions || proposal.receipts.length === 0) return
+    filled.current = true
+    setDraft((current) =>
+      current.receipts.length > 0 ? current : { ...current, receipts: proposal.receipts },
+    )
+  }, [proposal, twin.assumptions])
   const frozenEvidence = baseline.forecastBasis?.heldCardEvidence ?? []
   const [confirmed, setConfirmed] = useState(false)
   const [pending, setPending] = useState(false)
@@ -134,6 +185,25 @@ export function TwinAssumptionsDialog({
             비중 합계는 100%예요. 지연일은 달력일 기준이며 영업일 계산이 아니에요.
           </p>
           <Confirmation name="receipts" label="정산 조건 확인" draft={draft} onChange={setDraft} />
+          {/* 저장된 값이 시스템 추정과 다르면 함께 보여준다. 2026-09-22 운영에는 실제 2.5%·2일
+              대신 0%·0일이 저장돼 있었다 — 폼이 빈칸으로 열려 관문을 통과시키려고 넣은 값이다.
+              출처를 글로 밝힌다 (FR-TWIN-011). 누르지 않으면 아무것도 바뀌지 않는다. */}
+          {proposal.receipts.length > 0 && !sameTerms(draft.receipts, proposal.receipts) && (
+            <p className={styles.note}>
+              시스템 추정:{' '}
+              {proposal.receipts
+                .map((r) => `비중 ${r.share}% · 수수료 ${r.feeRate}% · 입금 ${r.delayDays}일`)
+                .join(' / ')}{' '}
+              (관측된 정산 {settlements.data?.content.length ?? 0}건에서 계산){' '}
+              <button
+                type="button"
+                className={styles.retry}
+                onClick={() => setDraft({ ...draft, receipts: proposal.receipts })}
+              >
+                이 값으로 채우기
+              </button>
+            </p>
+          )}
           {draft.receipts.map((r, i) => (
             <ReceiptFields
               key={r.id}

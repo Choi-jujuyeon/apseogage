@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { PaymentFields } from './AssumptionFields'
 import type { PaymentDraft } from './assumptions'
@@ -9,15 +10,19 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+// 폼이 관측된 정산에서 조건을 역산해 제안하므로 REC-01 조회를 쓴다 (Spec 2026-09-22 §A).
+// 실제 앱은 AppProviders 가 항상 감싼다. 조회가 실패해도 폼은 열려야 한다 — 그 상태로 검증한다.
 function dialog(onClose = vi.fn(), basis?: unknown) {
   return render(
-    <TwinAssumptionsDialog
-      scope={{ userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }}
-      twin={{ baseDate: '2026-09-16', twinVersion: 18 }}
-      baseline={{ minimumReserveAmount: 3000, forecastBasis: basis } as never}
-      onClose={onClose}
-      onSaved={vi.fn()}
-    />,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <TwinAssumptionsDialog
+        scope={{ userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }}
+        twin={{ baseDate: '2026-09-16', twinVersion: 18 }}
+        baseline={{ minimumReserveAmount: 3000, forecastBasis: basis } as never}
+        onClose={onClose}
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>,
   )
 }
 it('offers only frozen opaque held-card evidence with explicit treatment and cost occurrence', async () => {
@@ -58,7 +63,9 @@ it('shows unsupported decimal precision visibly and never sends a silently round
   expect(screen.getByLabelText('월 매출 성장률 (%)')).toHaveValue(
     '12.123456789012345678901234567890123456789',
   )
-  expect(fetcher).not.toHaveBeenCalled()
+  // 폼은 열릴 때 REC-01 을 읽어 정산 조건을 제안한다. 여기서 막아야 하는 것은 **저장**이다 —
+  // 지원하지 않는 정밀도가 서버로 나가지 않는다는 것이 이 테스트의 단정이다.
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/assumptions'))).toBe(false)
   expect(screen.getByText(/서버가 확인한 최소 유지 잔액: 3,000원/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '설정에서 확인' })).toHaveAttribute('href', '#mypage')
 })
