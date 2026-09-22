@@ -45,6 +45,11 @@ public class RecurringCandidateAiClassification {
 	}
 
 	public RecurringPatternEntity classify(long businessId, Long storeId, String candidateId) {
+        return classify(businessId, storeId, candidateId, () -> {});
+    }
+
+    public RecurringPatternEntity classify(long businessId, Long storeId, String candidateId, Runnable checkpoint) {
+        checkpoint.run();
 		RecurringPatternEntity snapshot = findVisible(businessId, storeId, candidateId);
 		if (snapshot.isEvidenceChanged()) throw new BusinessException(ErrorCode.CANDIDATE_ALREADY_PROCESSED);
 		if (snapshot.getCategorySource() == ClassificationSource.AI_INTERPRETED) return snapshot;
@@ -61,6 +66,7 @@ public class RecurringCandidateAiClassification {
 		validate(suggestion);
 
 		return transactions.execute(status -> {
+			checkpoint.run();
 			evidenceChange.lockBusiness(businessId);
 			var currentEvidence = evidence.classificationState(snapshot);
 			RecurringPatternEntity current = patterns.findByPublicIdForUpdate(candidateId, businessId)

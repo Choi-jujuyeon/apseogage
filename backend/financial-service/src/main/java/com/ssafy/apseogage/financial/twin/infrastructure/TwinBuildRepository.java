@@ -83,6 +83,15 @@ public class TwinBuildRepository {
                 """).param("owner",owner).param("lease",at(now.plusSeconds(300))).param("now",at(now)).param("id",job.jobId())
                 .param("b",job.businessId()).param("s",job.storeId()).param("event",job.eventId()).query(ROW).optional();
     }
+    /** A stale attempt cannot revive its expired lease or take ownership from recovery. */
+    @Transactional
+    public boolean renew(Job job, Instant now) {
+        return jdbc.sql("""
+                UPDATE financial.twin_build_job SET lease_expires_at=:lease,updated_at=:now
+                WHERE job_id=:id AND status='RUNNING' AND owner_token=:owner AND attempt=:attempt AND lease_expires_at>:now
+                """).param("lease",at(now.plusSeconds(300))).param("now",at(now)).param("id",job.jobId())
+                .param("owner",job.ownerToken()).param("attempt",job.attempt()).update()==1;
+    }
     @Transactional
     public boolean complete(Job job,long version,Instant now) {
         return jdbc.sql("""

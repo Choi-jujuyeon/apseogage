@@ -10,7 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * 최초 동기화 직후 미분류 거래를 한 번에 분류한다 (FR-NORM-009 · FR-NORM-013).
+ * 사용자가 요청한 분석 직전 미분류 거래를 한 번에 분류한다 (FR-NORM-009 · FR-NORM-013).
  *
  * <h2>왜 필요한가</h2>
  * FR-NORM-009 는 "분류하지 <b>못한</b> 거래는 미분류로 보존" 을 요구한다. 시도가 선행해야
@@ -57,7 +57,7 @@ public class BulkClassificationPass {
 	public record Result(int attempted, int classified, int leftUnclassified, int skipped, int excluded) {}
 
 	/**
-	 * 수집이 끝난 뒤 한 번 호출한다.
+	 * 분석의 고정 입력을 캡처하기 전에 호출한다.
 	 *
 	 * <p><b>LLM 호출을 트랜잭션으로 감싸지 않는다.</b> 건별로 조회 → 호출 → 짧은 쓰기로 끊는다.
 	 * 224건을 한 트랜잭션에 묶으면 커넥션을 수 분간 점유한다.
@@ -66,6 +66,11 @@ public class BulkClassificationPass {
 	 * 미분류로 남을 뿐 원장이 깨지지 않는다.
 	 */
 	public Result run(long businessId, long storeId) {
+		return run(businessId, storeId, () -> {});
+	}
+
+	public Result run(long businessId, long storeId, Runnable checkpoint) {
+		checkpoint.run();
 		// 분류를 시도하기 전에 뺀다. 소유확인 1원 입금은 분류 대상이 아니라 시스템 거래다.
 		int excluded = reader.excludeOwnershipVerificationDeposits(
 				businessId, storeId, authText.value(), OffsetDateTime.now(clock));
@@ -74,6 +79,7 @@ public class BulkClassificationPass {
 		int classified = 0, left = 0, skipped = 0;
 
 		for (String id : targets) {
+			checkpoint.run();
 			GeneralClassificationService.Proposal proposal;
 			try {
 				proposal = service.suggest(businessId, storeId, id);
@@ -81,8 +87,10 @@ public class BulkClassificationPass {
 			catch (RuntimeException failed) {
 				// AI 장애·스키마 오류·경합. 이 건만 포기한다.
 				skipped++;
+				checkpoint.run();
 				continue;
 			}
+			checkpoint.run();
 			if (proposal == null || "UNKNOWN".equals(proposal.category())) {
 				// 분류하지 못했다. 원장을 건드리지 않고 미분류로 남긴다 (FR-NORM-009).
 				left++;
@@ -93,7 +101,7 @@ public class BulkClassificationPass {
 			if (current.isEmpty() || current.get().confirmed()) { skipped++; continue; }
 			int updated = reader.applyProposal(businessId, storeId, id, proposal.category(),
 					proposal.source(), proposal.confidence(), current.get().version(),
-					OffsetDateTime.now(clock));
+					OffsetDateTime.now(clock), checkpoint);
 			if (updated > 0) classified++; else skipped++;
 		}
 

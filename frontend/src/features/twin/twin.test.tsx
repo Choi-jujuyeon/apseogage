@@ -188,6 +188,23 @@ afterEach(() => {
 })
 
 describe('public partial Twin', () => {
+  it('starts once from the explicit collection confirmation without opening an older result', async () => {
+    const previous = route
+    route = (url, init) => url.endsWith('/twins/build-job') ? json(done)
+      : init?.method === 'POST' ? json(queued)
+      : url.endsWith('/jobs/job_1') ? json(queued) : previous(url, init)
+    const onDone = vi.fn()
+    mount(<TwinAnalysis startFor={{ userId: scope.userId, businessId: scope.businessId }} onDone={onDone} />)
+    await waitFor(() => expect(requests.filter(r => r.init?.method === 'POST')).toHaveLength(1))
+    expect(onDone).not.toHaveBeenCalled()
+    expect(await screen.findByRole('heading', { name: '분석 순서를 기다리고 있어요' })).toBeVisible()
+    expect(requests.filter(r => r.init?.method === 'POST')).toHaveLength(1)
+  })
+  it('does not apply another business collection confirmation to the selected store', async () => {
+    mount(<TwinAnalysis startFor={{ userId: scope.userId, businessId: 'biz_other' }} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: '분석 시작' })).toBeEnabled())
+    expect(requests.some(r => r.init?.method === 'POST')).toBe(false)
+  })
   it.each([
     [{ kinds: ['TEST_FIXTURE'], testDataBased: true, datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }] }, '테스트 자료 기반'],
     [{ kinds: ['UNKNOWN'], testDataBased: false, datasets: [] }, '출처 미확인 자료'],
@@ -1353,7 +1370,7 @@ describe('낡은 Twin 버전 복구', () => {
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('최신 기준으로 다시 불러왔어요')
     expect(versionCursor(scope)).toBeUndefined()
@@ -1368,7 +1385,7 @@ describe('낡은 Twin 버전 복구', () => {
     const dialog = await openDialog()
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
     await within(dialog).findByRole('alert')
     await waitFor(() => expect(requests.some((r) => r.url.endsWith('/twins/current'))).toBe(true))
 
@@ -1385,7 +1402,7 @@ describe('낡은 Twin 버전 복구', () => {
     fireEvent.change(amount, { target: { value: '2000' } })
 
     fireEvent.click(within(dialog).getByLabelText('입력한 가정을 확인했어요'))
-    fireEvent.click(within(dialog).getByRole('button', { name: '확인하고 저장' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '이 조건으로 시작하기' }))
     await within(dialog).findByRole('alert')
 
     expect(amount).toHaveValue('2000')

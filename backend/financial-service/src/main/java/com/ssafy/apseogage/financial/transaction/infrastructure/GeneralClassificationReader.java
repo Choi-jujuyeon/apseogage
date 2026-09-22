@@ -30,7 +30,7 @@ public class GeneralClassificationReader {
     }
 
     /**
-     * 최초 동기화 일괄 분류 대상 — 아직 아무도 분류하지 않은 거래의 공개 ID.
+     * 사용자 분석 요청의 일괄 분류 대상 — 아직 아무도 분류하지 않은 거래의 공개 ID.
      *
      * <p>이미 채워진 것(사용자 확정·규칙·AI 제안)은 제외한다. 그래서 같은 Job 이 다시 돌아도
      * 같은 거래로 LLM 을 두 번 부르지 않는다.
@@ -113,5 +113,12 @@ public class GeneralClassificationReader {
             .param("category", category).param("source", source).param("confidence", confidence)
             .param("version", expectedVersion).param("now", now)
             .update();
+    }
+    /** Hold the current Job row until this short write commits; no AI call is in this transaction. */
+    @org.springframework.transaction.annotation.Transactional
+    public int applyProposal(long businessId, long storeId, String id, String category,
+            String source, BigDecimal confidence, long expectedVersion, OffsetDateTime now, Runnable checkpoint) {
+        checkpoint.run();
+        return applyProposal(businessId, storeId, id, category, source, confidence, expectedVersion, now);
     }
 }

@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Collection commits first, detection/evidence commit together, then bounded AI calls run without a transaction. */
+/** Explicit analysis: detection/evidence commit together, then bounded AI calls run without a transaction. */
 @Service
 public class RecurringDetectionPipeline {
     private static final Logger log = LoggerFactory.getLogger(RecurringDetectionPipeline.class);
@@ -32,12 +32,15 @@ public class RecurringDetectionPipeline {
         this.ai = ai; this.transactions = transactions; this.clock = clock;
     }
 
-    public void afterCollection(long businessId, Long storeId) {
-        List<String> pending = transactions.execute(status -> detectAndStore(businessId, storeId));
-        // Failed or budget-deferred rows are reconsidered by later collection, oldest attempt first.
+    public void beforeAnalysis(long businessId, Long storeId, Runnable checkpoint) {
+        checkpoint.run();
+        List<String> pending = transactions.execute(status -> { checkpoint.run(); return detectAndStore(businessId, storeId); });
+        // Failed or budget-deferred rows are reconsidered by later analysis, oldest attempt first.
         for (String id : pending.stream().limit(MAX_AI_ATTEMPTS).toList()) {
-            try { ai.classify(businessId, storeId, id); }
+            checkpoint.run();
+            try { ai.classify(businessId, storeId, id, checkpoint); }
             catch (RuntimeException failed) { log.warn("recurring.ai.skipped code=CLASSIFICATION_FAILED"); }
+            checkpoint.run();
         }
     }
 

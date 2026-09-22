@@ -96,6 +96,19 @@ class RecurringCandidateAiClassificationTest {
 				.isEqualTo(ClassificationSource.AI_INTERPRETED);
 	}
 
+    @Test void expiredAnalysisLeaseCannotSaveLateAiResult() {
+        saveUnclassified("rp_EXPIRED");
+        var alive=new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(gateway.suggest(any())).thenAnswer(call -> {
+            alive.set(false);
+            return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION,7800,"이용료 근거");
+        });
+        assertThatThrownBy(() -> classification.classify(BUSINESS_ID,STORE_ID,"rp_EXPIRED",() -> {
+            if(!alive.get())throw new IllegalStateException("lease lost");
+        })).hasMessage("lease lost");
+        assertThat(patterns.findByPublicIdAndBusinessId("rp_EXPIRED",BUSINESS_ID).orElseThrow().getCategorySource())
+                .isEqualTo(ClassificationSource.MERCHANT_RULE);
+    }
 	@Test void staleAiResultDoesNotOverwriteRefreshedCandidate() {
 		saveUnclassified("rp_STALE");
 		when(gateway.suggest(any())).thenAnswer(invocation -> {
