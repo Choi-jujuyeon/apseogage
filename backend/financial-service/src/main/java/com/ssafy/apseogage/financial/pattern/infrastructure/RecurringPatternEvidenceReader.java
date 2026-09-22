@@ -41,13 +41,13 @@ public class RecurringPatternEvidenceReader {
 	/** Scope and current eligibility are rechecked even if old links are inconsistent. */
 	public List<String> classificationDescriptions(long patternId, long businessId, Long storeId) {
 		return jdbc.query("""
-			SELECT c.description FROM financial.recurring_pattern_event e
+			SELECT concat_ws(' · ', c.description, c.memo) FROM financial.recurring_pattern_event e
 			JOIN financial.cash_flow_event c ON c.cash_flow_event_id=e.cash_flow_event_id
 			WHERE e.recurring_pattern_id=? AND c.business_id=?
 			AND c.store_id IS NOT DISTINCT FROM CAST(? AS bigint)
 			AND c.direction='OUT' AND c.flow_status='OBSERVED'
 			AND c.affects_cash_balance AND NOT c.is_excluded AND NOT c.is_one_time
-			AND c.description IS NOT NULL ORDER BY c.cash_flow_event_id
+			AND (c.description IS NOT NULL OR c.memo IS NOT NULL) ORDER BY c.cash_flow_event_id
 			""", (rs, n) -> rs.getString(1), patternId, businessId, storeId);
 	}
 

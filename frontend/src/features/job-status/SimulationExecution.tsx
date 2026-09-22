@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ResultReport, type ComparisonLoader } from '@/features/result-comparison'
+import { Waiting } from '@/features/bank-connection/BankAccounts'
 import {
   checkedJob,
   progressPercent,
@@ -33,6 +34,8 @@ export interface ExecutionControls {
   completedJob: JobSnapshot | null
 }
 interface Props {
+  fullScreen?: boolean
+  onBack?: () => void
   binding?: SimulationRunBinding
   kind?: 'SIMULATION' | 'REEVALUATION'
   onPreview?: () => void
@@ -106,9 +109,21 @@ function ConnectedExecution({
   binding,
   children,
   kind = 'SIMULATION',
+  fullScreen = false,
+  onBack,
 }: Props & { binding: SimulationRunBinding }) {
   const state = useJobStatus(binding)
   const storageKey = `apseogage:simulation-intake:v1:${scopeKey(binding.scope)}`
+  const openedKey = `${storageKey}:opened-result`
+  const [previouslyOpened] = useState(() => {
+    if (!fullScreen) return null
+    try {
+      const saved = sessionStorage.getItem(openedKey)
+      if (saved) return saved
+    } catch { /* The current history entry can still retain navigation state. */ }
+    const saved = window.history.state?.simulationOpenedResult
+    return saved?.key === openedKey && typeof saved.id === 'string' ? saved.id : null
+  })
   const [initialCommand] = useState(() => readCommand(storageKey))
   const command = useRef(initialCommand)
   const [intake, setIntake] = useState<Intake>(
@@ -118,6 +133,7 @@ function ConnectedExecution({
   const lock = useRef(false)
   const alive = useRef(true)
   const controller = useRef<AbortController | null>(null)
+  const openedResult = useRef<string | null>(null)
   useEffect(() => {
     alive.current = true
     return () => {
@@ -126,10 +142,16 @@ function ConnectedExecution({
     }
   }, [])
   const job = state.job
-  const blocked = state.loading || !!state.readError || !!job || intake === 'PENDING'
+  const revisiting = !!previouslyOpened && job?.status === 'SUCCEEDED' &&
+    job.result?.kind === 'SIMULATION_RESULT' && job.result.id === previouslyOpened
+  const blocked = state.loading || !!state.readError || (!!job && !revisiting) || intake === 'PENDING'
 
   const start = async () => {
     if (blocked || lock.current) return
+    if (revisiting && job?.result?.kind === 'SIMULATION_RESULT' && onOpenResult) {
+      onOpenResult(job.result.id)
+      return
+    }
     lock.current = true
     const abort = new AbortController()
     controller.current = abort
@@ -201,6 +223,19 @@ function ConnectedExecution({
     job.result.id.trim()
       ? job.result
       : null
+  useEffect(() => {
+    if (!ready || !onOpenResult || kind !== 'SIMULATION' || openedResult.current === ready.id || revisiting) return
+    openedResult.current = ready.id
+    if (fullScreen) {
+      try { sessionStorage.setItem(openedKey, ready.id) } catch {
+        // Preserve back-navigation even when session storage has reached its quota.
+        window.history.replaceState({ ...window.history.state,
+          simulationOpenedResult: { key: openedKey, id: ready.id },
+        }, '')
+      }
+    }
+    onOpenResult(ready.id)
+  }, [ready, onOpenResult, kind, revisiting, fullScreen, openedKey])
   const percent = job?.status === 'RUNNING' && !state.readError ? progressPercent(job.count) : null
   const count = job?.count
   const counted =
@@ -336,10 +371,10 @@ function ConnectedExecution({
               {state.retrying ? '재시도 접수 중' : '같은 조건으로 다시 계산'}
             </button>
           )}
-          {ready && kind === 'SIMULATION' && (
+          {ready && kind === 'SIMULATION' && !onOpenResult && (
             <button
               type="button"
-              onClick={() => (onOpenResult ? onOpenResult(ready.id) : setShowResult(true))}
+              onClick={() => setShowResult(true)}
             >
               계산 결과 보기
             </button>
@@ -348,5 +383,24 @@ function ConnectedExecution({
       </section>
     ),
   }
+  if (fullScreen && onOpenResult) {
+    const active = intake === 'PENDING' || state.retrying || (!state.readError &&
+      (job?.status === 'QUEUED' || job?.status === 'RUNNING' || (!!ready && !revisiting)))
+    if (active) return <Waiting label={title} tips={SIMULATION_TIPS} />
+    if (state.readError || (job && !revisiting) || intake === 'UNCERTAIN' || intake === 'STORAGE') return (
+      <div className={styles.recovery}>
+        {controls.panel}
+        {onBack && <button type="button" className={styles.back} onClick={onBack}>계획 수정으로 돌아가기</button>}
+      </div>
+    )
+    return <ExecutionContent controls={{...controls, panel: null}}>{children}</ExecutionContent>
+  }
   return <ExecutionContent controls={controls}>{children}</ExecutionContent>
 }
+
+const SIMULATION_TIPS = [
+  '저장한 카드의 금액과 실행 시점을 바탕으로 계산해요.',
+  '앞으로 12개월 동안 들어오고 나갈 돈을 살펴봐요.',
+  '가장 빠듯한 시점과 선택한 운영 유형을 함께 확인해요.',
+  '계산이 끝나면 결과 화면으로 바로 이동해요.',
+] as const

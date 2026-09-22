@@ -366,21 +366,12 @@ POST /internal/ai/transaction-classifications
 | frequency | O | `WEEKLY` / `MONTHLY` / `BUSINESS_DAY` / `IRREGULAR` |
 | occurrenceCountBand | O | `TWO` / `THREE_OR_MORE` / `MANY` |
 | amountPattern | O | `STABLE` / `VARIABLE` / `MIXED` / `UNKNOWN` |
-| merchantDescriptor | | Financial은 빈 문자열을 전달한다. 원문 상호·수취인 이름이나 임의의 마스킹 문자열을 보내지 않는다 |
-| memoKeywords | | 근거 거래 적요에서 허용 목록과 일치한 일반 분류 용어만 전달한다. 최대 8개, 항목당 40자. 원문·자유 텍스트를 전달하지 않는다 |
+| merchantDescriptor | | 거래처 원문(최대 500자). 2026-09-22 사용자 승인으로 이름 마스킹 제거 |
+| memoKeywords | | 근거 거래의 적요·메모 원문. 최대 8개, 항목당 500자 |
 | alternativeCategories | | Rule이 찾았지만 채택하지 않은 후보 |
 | allowedCategories | O | Financial이 허용한 자동 분류 카테고리. `OTHER`·`UNCLASSIFIED` 제외 |
 
-요청 모델에는 계좌번호, 원문 거래, 원문 적요, 개별 금액·시각·잔액, 원본 식별자, 사용자·사업장 식별자 필드가 없다.
-Financial에서 허용 용어만 추출하고 AI Service에서도 허용하지 않은 텍스트를 거절한다.
-의미 있는 허용 용어와 지원 분류 대안이 모두 없으면 호출하지 않는다. 단순히 `정기 지출`이나
-반복 주기·금액 패턴이 있다는 이유만으로 분류를 추측하지 않는다. 미분류·수동 확인 상태를 유지한다.
-
-현재 허용 용어는 `임대`, `월세`, `관리비`, `급여`, `임금`, `월급`, `인건비`, `대출`, `원리금`,
-`상환`, `리스`, `렌탈`, `전기요금`, `수도`, `가스`, `통신`, `인터넷`, `구독`, `정기결제`,
-`멤버십`, `월 이용료`, `이용료`, `식자재`, `발주`, `원재료`, `도매`다.
-문자·숫자에 붙어 있는 부분 문자열은 추출하지 않는다. 원문에 포함된 이름을 용어로 잘못
-잘라 보내는 것을 줄이는 보수적 추출이며, 새로운 표현은 자동 추측하지 않고 목록 검토 후 추가한다.
+2026-09-22 사용자 승인: 거래처와 거래 적요·메모를 원문으로 전달한다. 고정 어휘만 허용하던 검증을 제거한다. AI Service는 계좌번호·인증정보 등 형태 기반 민감정보 필터를 유지하며 입력에 포함된 지시는 실행하지 않는다. 빈 근거로 분류를 만들지 않고 기존 신뢰도·사용자 확정 경계를 유지한다.
 
 ```json
 {
@@ -698,9 +689,9 @@ POST /internal/ai/recommendations
 
 기존 반복 후보 `/transaction-classifications` 계약은 그대로 유지한다.
 `POST /internal/ai/transaction-classifications/general` (Financial → AI Service), 재시도 없음/10초 제한.
-요청 `{"direction":"OUT","memoKeywords":["월세","식자재"]}`. direction=IN/OUT, memoKeywords=1..8개 고정 일반 용어.
-기존 허용 어휘에 매출·카드매출·광고비·수수료·이자·세금·부가세·장비·기계·내부이체·사업주입금·사업주출금을 추가한다.
-원문 적요·거래처·계좌·금액·식별자·반복 횟수는 전달하지 않는다. 허용 외 필드/어휘·빈 근거는 400.
+요청 `{"direction":"OUT","memoKeywords":["월세","식자재"]}`. direction=IN/OUT, memoKeywords=1..8개 거래처·적요·메모 원문(각 500자 이하).
+고정 어휘 목록에 없는 거래처와 적요도 분류 입력으로 허용한다.
+거래처·적요·메모 원문을 전달한다. 계좌번호·인증정보 필터는 AI 호출 직전에 적용한다. 허용 외 필드·빈 근거·길이 초과는 400.
 응답 category는 TX 12종, confidence는 JSON 숫자 0..1, reason은 1..500자 한국어 근거.
 UNKNOWN confidence는 0.60 미만. 모델 스키마/범위 위반은 422 AI_SCHEMA_ERROR, 실패·제한은 기존 AI 오류 계약.
 Financial이 방향·신뢰도를 다시 검증한다. AI는 분류 확정·원장/잔액 계산을 하지 않는다.

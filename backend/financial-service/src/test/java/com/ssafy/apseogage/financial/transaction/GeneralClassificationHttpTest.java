@@ -65,9 +65,10 @@ class GeneralClassificationHttpTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(json.readTree(response.body()).path("source").asText()).isEqualTo("AI_INTERPRETED");
         assertThat(jdbc.sql("SELECT user_confirmed FROM financial.cash_flow_event WHERE public_id='cfe_93200bank'").query(Boolean.class).single()).isFalse();
-        verify(ai).suggest("OUT",java.util.List.of("식자재","월세"));
+        verify(ai).suggest("OUT",java.util.List.of("월세 식자재"));
     }
     @Test void unknownAndUserDecisionArePreserved() throws Exception {
+        when(ai.suggest(eq("IN"), anyList())).thenReturn(new GeneralClassificationGateway.Suggestion("UNKNOWN", BigDecimal.ZERO, "근거 부족"));
         assertThat(json.readTree(request("cfe_93200unknown",93200,93201).body()).path("category").asText()).isEqualTo("UNKNOWN");
         assertThat(json.readTree(request("cfe_93200confirmed",93200,93201).body()).path("category").asText()).isEqualTo("PAYROLL");
         verifyNoInteractions(ai);

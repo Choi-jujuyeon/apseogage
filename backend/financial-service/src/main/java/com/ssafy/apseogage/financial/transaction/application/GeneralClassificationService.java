@@ -34,10 +34,12 @@ public class GeneralClassificationService {
         if (category != null) return new Proposal(id, category, BigDecimal.ONE, "MERCHANT_RULE",
             "POS_SALE".equals(evidence.eventType()) ? "POS 매출 원본에 따른 매출 분류입니다. 계좌 입금과는 별개입니다."
                 : "거래 방향과 일반 용어(" + String.join(", ", words) + ")에 따른 규칙 제안입니다.", true);
-        if (words.isEmpty()) return unknown(id, "거래 목적을 판단할 근거가 부족합니다. 직접 분류해 주세요.");
+        var text = com.ssafy.apseogage.financial.transaction.domain.ClassificationText.retain(
+            java.util.Arrays.asList(evidence.merchant(), evidence.description(), evidence.memo()));
+        if (text.isEmpty()) return unknown(id, "거래 목적을 판단할 근거가 부족합니다. 직접 분류해 주세요.");
         var ai = gateway.getIfAvailable();
         if (ai == null) throw new BusinessException(ErrorCode.AI_UNAVAILABLE);
-        var result = ai.suggest(evidence.direction(), words);
+        var result = ai.suggest(evidence.direction(), text);
         if (!reader.find(business, store, id).filter(evidence::equals).isPresent())
             throw new BusinessException(ErrorCode.CLASSIFICATION_SCOPE_CHANGED);
         if (result == null || result.confidence() == null || result.confidence().signum() < 0

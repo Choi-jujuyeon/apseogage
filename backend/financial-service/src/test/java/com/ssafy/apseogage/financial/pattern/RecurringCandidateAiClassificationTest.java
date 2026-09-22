@@ -89,7 +89,7 @@ class RecurringCandidateAiClassificationTest {
 			""", id);
 		when(gateway.suggest(any())).thenAnswer(invocation -> {
 			String context = invocation.getArgument(0).toString();
-			assertThat(context).contains("월 이용료").doesNotContain("김개인", "110-123", "비식별 상호");
+			assertThat(context).contains("월 이용료", "김개인", "비식별 상호");
 			return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION, 7800, "이용료 근거");
 		});
 		assertThat(classification.classify(BUSINESS_ID, STORE_ID, "rp_KEYWORDS").getCategorySource())

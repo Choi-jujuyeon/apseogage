@@ -270,13 +270,13 @@ class RecurringCandidateQueryTest {
 		}
 
 		@Test
-		@DisplayName("급여 후보는 상대방을 가리고 확인 문구를 만든다 (FR-NORM-007, CLAUDE.md §9)")
+		@DisplayName("급여 후보는 상대방 원문과 확인 문구를 표시한다 (FR-NORM-007, CLAUDE.md §9)")
 		void masksPayrollCounterpartyAndBuildsNote() {
 			savePayroll("rp_PAY", "김철수", 6);
 			save("rp_RENT", STORE_ID, "가나부동산", rent(), 9_200);
 
 			RecurringCandidateResponse pay = response("rp_PAY");
-			assertThat(pay.counterparty()).isEqualTo("김○○");
+			assertThat(pay.counterparty()).isEqualTo("김철수");
 			assertThat(pay.payeeCount()).isEqualTo(6);
 			assertThat(pay.note()).isEqualTo("급여성 반복 수취인 6명으로 추정됩니다.");
 			assertThat(pay.reviewReason()).isEqualTo(ReviewReason.PAYEE_COUNT_UNCERTAIN);
@@ -288,11 +288,11 @@ class RecurringCandidateQueryTest {
 		}
 
 		@Test
-		@DisplayName("급여 후보는 상대방을 가린다 (NFR-006)")
+		@DisplayName("급여 후보는 상대방 원문을 표시한다 (사용자 승인)")
 		void payrollCounterpartyIsMasked() {
 			savePayrollClassifiedBy("rp_PAY", "김철수");
 
-			assertThat(response("rp_PAY").counterparty()).isEqualTo("김○○");
+			assertThat(response("rp_PAY").counterparty()).isEqualTo("김철수");
 		}
 
 		@ParameterizedTest

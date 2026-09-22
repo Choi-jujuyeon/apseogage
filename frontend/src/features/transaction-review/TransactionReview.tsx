@@ -406,7 +406,14 @@ function ScopedTransactionReview({
                               onClick={() => setOpenGroup(expanded ? null : direction + group.key)}
                             >
                               <span className="tr-group-copy">
-                                <strong>{group.label}</strong>
+                                <span className="tr-group-title">
+                                  <strong>{group.label}</strong>
+                                  {direction === 'OUT' && (
+                                    <span className="tr-cost-category" data-category={group.category} aria-label={`비용 성격: ${categoryLabels[group.category]}`}>
+                                      {categoryLabels[group.category]}
+                                    </span>
+                                  )}
+                                </span>
                                 <small>
                                   {direction === 'IN' ? `${categoryLabels[group.category]} · ` : ''}이 목록 {group.rows.length}건 ·{' '}
                                   {sourceTypeLabel(group.sourceType)}
@@ -417,11 +424,6 @@ function ScopedTransactionReview({
                               >
                                 {signedWon(direction, group.total)}
                               </span>
-                              {direction === 'OUT' && (
-                                <span className="tr-cost-category" aria-label={`비용 성격: ${categoryLabels[group.category]}`}>
-                                  {categoryLabels[group.category]}
-                                </span>
-                              )}
                               <span className="tr-chevron" aria-hidden="true">
                                 ⌄
                               </span>

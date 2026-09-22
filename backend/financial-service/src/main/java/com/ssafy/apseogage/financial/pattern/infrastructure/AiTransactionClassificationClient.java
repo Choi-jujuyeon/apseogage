@@ -23,7 +23,7 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
-/** AI-I06 Internal REST 어댑터. 원문 거래·식별자·금액은 요청 모델에 포함하지 않는다. */
+/** AI-I06 Internal REST 어댑터. 거래처명·적요 원문을 분류 근거로 전달한다. */
 @Component
 @ConditionalOnExpression("!'${apseogage.ai.base-url:}'.isBlank()")
 public class AiTransactionClassificationClient implements TransactionClassificationGateway {
@@ -50,7 +50,7 @@ public class AiTransactionClassificationClient implements TransactionClassificat
 					.header("X-Internal-Caller", "financial")
 					.body(new Request(context.direction().name(), context.frequency().name(),
 							context.occurrenceCountBand(), context.amountPattern(),
-							"", context.memoKeywords(), context.alternatives().stream().map(Enum::name).toList(), ALLOWED))
+							context.merchantDescriptor(), context.memoKeywords(), context.alternatives().stream().map(Enum::name).toList(), ALLOWED))
 					.retrieve().body(Response.class);
 			if (response == null || response.category() == null || response.confidence() == null
 					|| response.confidence().signum() < 0 || response.confidence().compareTo(BigDecimal.ONE) > 0)

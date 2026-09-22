@@ -48,7 +48,27 @@ class AiClassificationReviewTest {
         var row = row(ReviewReason.UNCLASSIFIED, null);
         row.applyAiSuggestion(RecurringCategory.PAYROLL, 7500, "반복되는 인건비 성격의 지출입니다.", Instant.now());
         var response = RecurringCandidateResponse.from(new RecurringCandidateView(row, List.of(), null, null));
+        assertThat(response.counterparty()).isEqualTo("개인명");
         assertThat(response.categoryReason()).isEqualTo("반복되는 인건비 성격의 지출입니다.");
+    }
+
+    @Test void forwardsMerchantAndOriginalDescription() throws Exception {
+        var request = new java.util.concurrent.atomic.AtomicReference<String>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/internal/ai/transaction-classifications", exchange -> {
+            request.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] response = "{\"category\":\"SUPPLY\",\"confidence\":0.8,\"reason\":\"생두 납품\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response); exchange.close();
+        });
+        server.start();
+        try {
+            var client = new AiTransactionClassificationClient("http://127.0.0.1:" + server.getAddress().getPort());
+            client.suggest(new TransactionClassificationGateway.Context(Direction.OUT, Frequency.MONTHLY,
+                "THREE_OR_MORE", "STABLE", List.of(), List.of("9월 생두 납품"), "합동커피상사"));
+            assertThat(request.get()).contains("합동커피상사", "9월 생두 납품");
+        } finally { server.stop(0); }
     }
 
     @ParameterizedTest
