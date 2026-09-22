@@ -100,7 +100,10 @@ public final class ApprovedBaselineProjector {
             long actualOut = month.equals(base) ? observed.diagnostic().actualCashOut() : 0;
             var status = new DataStatus(input.revenueCoverage(), input.costCoverage(), input.cashCoverage());
             // 승인 경로도 같은 정의를 쓴다 — 예상 매출 − 예상 비용. 비용을 모르면 null 이다.
-            Long netCashFlow = cost == null ? null : sub(sale.revenue(), cost);
+            // 순현금흐름은 음수일 수 있다 — 적자 달이 이 서비스의 정상 입력이다. sub() 는 money()
+            // 를 타서 0 이상만 허용하므로, 비용이 매출보다 큰 달마다 Twin 생성 자체가 터졌다.
+            // 바로 아래 operatingResult·contributionMargin 이 쓰는 signed() 와 같은 기준으로 맞춘다.
+            Long netCashFlow = cost == null ? null : signed(Math.subtractExact(sale.revenue(), cost));
             monthly.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, netCashFlow, ready ? add(actualIn, remainingIn) : null,
                     ready ? add(actualOut, remainingOut) : null, ready ? remainingIn : null, ready ? remainingOut : null,
                     status, input.revenueCoverage() == Coverage.INCOMPLETE ? "LOW" : forecast.forecast().confidence(), amounts.included()));
