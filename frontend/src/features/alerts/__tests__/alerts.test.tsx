@@ -373,7 +373,7 @@ it('does not fetch preferences or create consent before a business is selected',
   expect(calls).toEqual([])
 })
 
-it('MyPage saves consent and type selection without exposing removed controls', async () => {
+it('MyPage enables in-app delivery and lets users choose types without channel controls', async () => {
   let saved = { ...preferences, typeSettings: { SCENARIO_RISK_CHANGED: true, SALES_DROP: true } }
   let fail = false
   const writes: unknown[] = []
@@ -413,25 +413,23 @@ it('MyPage saves consent and type selection without exposing removed controls', 
   )
   const MyPage = prototypeWindow.MyPage
   render(<MyPage />, { wrapper })
+  await screen.findByRole('group', { name: '지금 보고 있는 가게' })
+  expect(writes).toEqual([])
   await act(async () => {
     screen.getByRole('button', { name: '알림' }).click()
   })
-  await waitFor(() => expect(screen.getByRole('switch', { name: '앱 알림' })).toBeEnabled())
-  expect(writes).toEqual([])
+  await waitFor(() => expect(screen.getByRole('switch', { name: '계획의 위험이 커졌을 때' })).toBeEnabled())
+  for (const name of ['앱 알림', '모바일 Push', '카카오 알림톡', '이메일']) {
+    expect(screen.queryByRole('switch', { name })).not.toBeInTheDocument()
+  }
+  expect(screen.queryByText('어떻게 받을까요')).not.toBeInTheDocument()
   expect(screen.getByRole('switch', { name: '활성 계획 재평가 알림' })).toHaveAttribute(
     'aria-checked',
     'false',
   )
-  await act(async () => {
-    screen.getByRole('switch', { name: '앱 알림' }).click()
-  })
-  await waitFor(() =>
-    expect(screen.getByRole('switch', { name: '앱 알림' })).toHaveAttribute('aria-checked', 'true'),
-  )
   expect(writes).toEqual([
     { autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false },
   ])
-  expect(screen.getByRole('switch', { name: '모바일 Push' })).toBeDisabled()
   await act(async () => {
     screen.getByRole('switch', { name: '계획의 위험이 커졌을 때' }).click()
   })
@@ -447,6 +445,101 @@ it('MyPage saves consent and type selection without exposing removed controls', 
     'aria-checked',
     'false',
   )
+})
+
+it('in-app activation waits for success, stops on failure and retries without changing type choices', async () => {
+  const { useAlertPreferences } = await import('../useAlerts')
+  const saved = { ...preferences, typeSettings: { SALES_DROP: false } }
+  let fail = true
+  const writes: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn((_path: string, init?: RequestInit) => {
+    if (init?.method !== 'PUT') return Promise.resolve(Response.json(saved))
+    const input = JSON.parse(init.body as string)
+    writes.push(input)
+    return Promise.resolve(fail ? responseFailure() : Response.json({ ...saved, ...input, appliedFrom: 'NEXT_DETECTION' }))
+  }))
+  const { result } = renderHook(() => useAlertPreferences({ alwaysEnableInApp: true }), { wrapper })
+  await waitFor(() => expect(result.current.save.isError).toBe(true))
+  expect(result.current.inAppReady).toBe(false)
+  expect(result.current.query.data?.inAppAlertEnabled).toBe(false)
+  await act(async () => { await result.current.query.refetch() })
+  expect(writes).toHaveLength(1)
+  fail = false
+  act(() => result.current.activateInApp())
+  await waitFor(() => expect(result.current.inAppReady).toBe(true))
+  expect(result.current.query.data?.typeSettings).toEqual({ SALES_DROP: false })
+  expect(writes).toEqual([
+    { autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false },
+    { autoReevaluationEnabled: false, inAppAlertEnabled: true, pushEnabled: false },
+  ])
+})
+
+it('already enabled in-app delivery does not write preferences on entry', async () => {
+  const { useAlertPreferences } = await import('../useAlerts')
+  const writes: unknown[] = []
+  vi.stubGlobal('fetch', vi.fn((_path: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') writes.push(init.body)
+    return Promise.resolve(Response.json({ ...preferences, inAppAlertEnabled: true }))
+  }))
+  const { result } = renderHook(() => useAlertPreferences({ alwaysEnableInApp: true }), { wrapper })
+  await waitFor(() => expect(result.current.inAppReady).toBe(true))
+  expect(writes).toEqual([])
+})
+
+it('activation does not run without a business or a successful settings response', async () => {
+  const { useAlertPreferences } = await import('../useAlerts')
+  useSelectedBusiness.getState().clear()
+  const methods: string[] = []
+  vi.stubGlobal('fetch', vi.fn((_path: string, init?: RequestInit) => {
+    methods.push(init?.method ?? 'GET')
+    return Promise.resolve(responseFailure())
+  }))
+  const { result } = renderHook(() => useAlertPreferences({ alwaysEnableInApp: true }), { wrapper })
+  expect(methods).toEqual([])
+  act(() => useSelectedBusiness.getState().select('biz_a'))
+  await waitFor(() => expect(result.current.query.isError).toBe(true))
+  expect(methods).toEqual(['GET'])
+  expect(result.current.inAppReady).toBe(false)
+})
+
+it('activation refuses a success body that still reports in-app delivery off', async () => {
+  const { useAlertPreferences } = await import('../useAlerts')
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(preferences))))
+  const { result } = renderHook(() => useAlertPreferences({ alwaysEnableInApp: true }), { wrapper })
+  await waitFor(() => expect(result.current.save.isError).toBe(true))
+  expect(result.current.inAppReady).toBe(false)
+  expect(result.current.query.data?.inAppAlertEnabled).toBe(false)
+})
+
+it('a late in-app activation response cannot overwrite another business preferences', async () => {
+  const { useAlertPreferences } = await import('../useAlerts')
+  let finish!: (response: Response) => void
+  let signal: AbortSignal | null | undefined
+  const writes: string[] = []
+  vi.stubGlobal('fetch', vi.fn((path: string, init?: RequestInit) => {
+    if (init?.method === 'PUT') {
+      writes.push(path)
+      signal = init.signal
+      return new Promise<Response>((resolve) => { finish = resolve })
+    }
+    return Promise.resolve(Response.json({ ...preferences, inAppAlertEnabled: path.includes('biz_b'), autoReevaluationEnabled: path.includes('biz_b') }))
+  }))
+  const { result } = renderHook(() => useAlertPreferences({ alwaysEnableInApp: true }), { wrapper })
+  await waitFor(() => expect(writes).toHaveLength(1))
+  act(() => useSelectedBusiness.getState().select('biz_b'))
+  await waitFor(() => expect(result.current.inAppReady).toBe(true))
+  expect(signal?.aborted).toBe(true)
+  await act(async () => {
+    finish(Response.json({ ...preferences, inAppAlertEnabled: true, appliedFrom: 'NEXT_DETECTION' }))
+  })
+  expect(result.current.query.data?.autoReevaluationEnabled).toBe(true)
+  expect(writes).toEqual(['/api/v1/businesses/biz_a/notification-preferences'])
+  act(() => useSelectedBusiness.getState().select('biz_a'))
+  await waitFor(() => expect(writes).toHaveLength(2))
+  await act(async () => {
+    finish(Response.json({ ...preferences, inAppAlertEnabled: true, appliedFrom: 'NEXT_DETECTION' }))
+  })
+  await waitFor(() => expect(result.current.inAppReady).toBe(true))
 })
 
 it('a bell read failure remains visible in the diagnosis observer', async () => {
