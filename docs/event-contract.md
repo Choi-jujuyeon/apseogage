@@ -506,3 +506,5 @@ FR-JOB-003·004·006, NFR-003·007·020의 영속 멱등성과 기존 Job 반환
 
 ### 2026-09-19 · 437 / FE-022-1 수신 유형 선택
 이벤트 봉투·Topic·schemaVersion은 변경하지 않는다. Notification은 SCENARIO_RISK_CHANGED 소비 시 사용자·사업장별 전체 동의와 type_settings를 동일 행 잠금으로 다시 확인한다. 유형이 꺼져 있으면 새 receipt를 생성하지 않으며 처리된 원천과 기존 이력은 보존한다. Simulation의 자동 계산 자체를 중단하지 않는다.
+
+2026-09-22 수집/분석 경계: 기존 TWIN_BUILD 요청 이벤트의 소비 단계에서 반복 탐지·일반 거래 분류를 수행한다. 수집 완료 이벤트/Job에는 AI 후처리를 붙이지 않는다. 이벤트 필드·DB 스키마 변경은 없다. worker는 AI 호출 전후 및 저장 시 owner/attempt/lease를 확인한다.

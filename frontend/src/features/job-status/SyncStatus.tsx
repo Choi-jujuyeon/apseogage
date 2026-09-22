@@ -60,7 +60,7 @@ const statusText: Record<JobStatus, string> = {
 }
 const titles: Record<JobStatus, string> = {
   QUEUED: '분석 순서를 기다리고 있어요',
-  RUNNING: '가게 정보를 불러오고 있어요!',
+  RUNNING: '가져온 거래를 분류하고 분석하고 있어요',
   SUCCEEDED: '가게 정보 분석을 마쳤어요',
   FAILED: '분석을 마치지 못했어요',
   CANCELLED: '분석이 취소됐어요',

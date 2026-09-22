@@ -51,7 +51,7 @@ class BulkClassificationPassTest {
 		when(reader.unclassified(BUSINESS, STORE, 300)).thenReturn(List.of("tx-1"));
 		when(service.suggest(BUSINESS, STORE, "tx-1")).thenReturn(proposal("tx-1", "FIXED_OPEX", "AI_INTERPRETED", "0.93"));
 		when(reader.find(BUSINESS, STORE, "tx-1")).thenReturn(Optional.of(evidence("tx-1", false, 4)));
-		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any()))
+		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class)))
 				.thenReturn(1);
 
 		var result = pass.run(BUSINESS, STORE);
@@ -59,7 +59,7 @@ class BulkClassificationPassTest {
 		assertThat(result.classified()).isEqualTo(1);
 		// 버전 4를 그대로 넘겨 조건부로 쓴다. user_confirmed 는 인자에 없다 — 쿼리가 건드리지 않는다.
 		verify(reader).applyProposal(eq(BUSINESS), eq(STORE), eq("tx-1"), eq("FIXED_OPEX"),
-				eq("AI_INTERPRETED"), eq(new BigDecimal("0.93")), eq(4L), any(OffsetDateTime.class));
+				eq("AI_INTERPRETED"), eq(new BigDecimal("0.93")), eq(4L), any(OffsetDateTime.class), any(Runnable.class));
 	}
 
 	/** FR-NORM-009 — 분류하지 못한 것은 원장을 건드리지 않고 미분류로 남긴다. */
@@ -71,7 +71,7 @@ class BulkClassificationPassTest {
 
 		assertThat(result.leftUnclassified()).isEqualTo(1);
 		assertThat(result.classified()).isZero();
-		verify(reader, never()).applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any());
+		verify(reader, never()).applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class));
 	}
 
 	/** FR-NORM-008 — 저장 직전 사용자가 확정했으면 덮지 않는다. */
@@ -83,7 +83,7 @@ class BulkClassificationPassTest {
 		var result = pass.run(BUSINESS, STORE);
 
 		assertThat(result.skipped()).isEqualTo(1);
-		verify(reader, never()).applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any());
+		verify(reader, never()).applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class));
 	}
 
 	/** 버전이 밀려 0행이면 실패가 아니라 건너뛴 것이다. */
@@ -91,7 +91,7 @@ class BulkClassificationPassTest {
 		when(reader.unclassified(BUSINESS, STORE, 300)).thenReturn(List.of("tx-1"));
 		when(service.suggest(BUSINESS, STORE, "tx-1")).thenReturn(proposal("tx-1", "PAYROLL", "AI_INTERPRETED", "0.9"));
 		when(reader.find(BUSINESS, STORE, "tx-1")).thenReturn(Optional.of(evidence("tx-1", false, 4)));
-		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any()))
+		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class)))
 				.thenReturn(0);
 
 		assertThat(pass.run(BUSINESS, STORE).skipped()).isEqualTo(1);
@@ -103,7 +103,7 @@ class BulkClassificationPassTest {
 		when(service.suggest(BUSINESS, STORE, "tx-1")).thenThrow(new BusinessException(ErrorCode.AI_UNAVAILABLE));
 		when(service.suggest(BUSINESS, STORE, "tx-2")).thenReturn(proposal("tx-2", "PAYROLL", "AI_INTERPRETED", "0.9"));
 		when(reader.find(BUSINESS, STORE, "tx-2")).thenReturn(Optional.of(evidence("tx-2", false, 1)));
-		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any()))
+		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class)))
 				.thenReturn(1);
 
 		var result = pass.run(BUSINESS, STORE);
@@ -140,4 +140,16 @@ class BulkClassificationPassTest {
 		assertThat(pass.run(BUSINESS, STORE).attempted()).isZero();
 		verify(service, never()).suggest(anyLong(), anyLong(), anyString());
 	}
-}
+    @Test void lostLeaseAfterAiStopsBeforeSavingOrCallingAnotherTransaction() {
+        when(reader.unclassified(BUSINESS, STORE, 300)).thenReturn(List.of("tx-1", "tx-2"));
+        var alive = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(service.suggest(BUSINESS, STORE, "tx-1")).thenAnswer(call -> {
+            alive.set(false);
+            return proposal("tx-1", "PAYROLL", "AI_INTERPRETED", "0.9");
+        });
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> pass.run(BUSINESS, STORE, () -> {
+            if (!alive.get()) throw new IllegalStateException("lease lost");
+        })).hasMessage("lease lost");
+        verify(service, never()).suggest(BUSINESS, STORE, "tx-2");
+        verify(reader, never()).applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class));
+    }}
