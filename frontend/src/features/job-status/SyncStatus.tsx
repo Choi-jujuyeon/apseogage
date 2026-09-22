@@ -1,3 +1,6 @@
+import { useEffect, useRef, type CSSProperties } from 'react'
+
+const SEGMENTS = Array.from({ length: 24 }, (_, i) => i)
 import styles from './sync-status.module.css'
 import {
   progressPercent,
@@ -88,15 +91,24 @@ export function SyncView({
   const running = job?.status === 'RUNNING' && !state?.readError
   const count = running ? job.count : null
   const percent = progressPercent(count)
+  const completed = job?.status === 'SUCCEEDED' && !state?.readError
+  const shownPercent = completed ? 100 : running ? percent : null
+  /*
+    저장된 자료 분석(manual)에는 단계별 상태가 없다 — 서버가 주지 않는다. 예전에는 여섯 줄을
+    "확인 전" 으로 세워 뒀는데, 끝나도 그대로라 읽는 사람에게 아무것도 알려주지 않았다.
+    수집 화면에서는 단계 상태가 실제로 내려오므로 그때의 예고 목록은 그대로 둔다.
+  */
   const steps: JobStep[] =
     job?.steps ??
-    pendingSteps.map(([title, caption], i) => ({
-      id: String(i),
-      title: manual ? ['주문·결제 자료', '계좌 거래 자료', '카드 결제 자료', '거래 대사', '거래 분류', '반복 흐름'][i]! : title!,
-      caption: manual ? '이미 저장된 자료를 사용해요. 개별 수집 단계 상태는 제공되지 않아요.' : caption!,
-      status: null,
-      count: null,
-    }))
+    (manual
+      ? []
+      : pendingSteps.map(([title, caption], i) => ({
+          id: String(i),
+          title: title!,
+          caption: caption!,
+          status: null,
+          count: null,
+        })))
   const readyResult =
     job?.status === 'SUCCEEDED' &&
     !state?.readError &&
@@ -104,63 +116,107 @@ export function SyncView({
     job.result.id.trim()
       ? job.result
       : null
+  /*
+    이미 끝난 분석은 누를 것을 묻지 않고 결과로 보낸다. 진행바가 한 번 차는 동안만
+    머무르는데, 그 사이에 무엇이 끝났는지가 읽힌다. 한 번만 보낸다 — 다시 돌아왔을 때
+    또 튕겨 나가면 이 화면을 아예 볼 수 없다.
+  */
+  const moved = useRef(false)
+  useEffect(() => {
+    if (moved.current || !readyResult || !onDone) return
+    moved.current = true
+    const timer = window.setTimeout(() => onDone(readyResult), 2_000)
+    return () => window.clearTimeout(timer)
+  }, [readyResult, onDone])
+
   const title = state?.readError
     ? '분석 상태를 확인해 주세요'
     : job
-      ? manual && job.status === 'RUNNING' ? '저장된 가게 자료를 분석하고 있어요' : titles[job.status]
+      ? manual && job.status === 'RUNNING'
+        ? '저장된 가게 자료를 분석하고 있어요'
+        : titles[job.status]
       : state?.loading
         ? '진행하던 분석을 확인하고 있어요'
         : previewConfirmed
           ? '분석 과정을 미리 확인해 보세요'
-          : manual ? '저장된 가게 자료를 분석할 준비를 해요' : '가게 정보를 연결하면 분석을 시작해요'
+          : manual
+            ? '저장된 가게 자료를 분석할 준비를 해요'
+            : '가게 정보를 연결하면 분석을 시작해요'
   return (
     <section className={styles.panel} aria-label="데이터 분석">
-      <header className={styles.header}>
-        <h1>{title}</h1>
-        <p>
-          {manual ? '이미 저장된 자료로 분석을 만들어요. 외부 계좌·POS 연결이나 새 자료 수집을 뜻하지 않아요.' : '과거 자료가 있으면 최대 3년까지 불러와 분석해요. 실제 수집 기간은 연결한 곳에서 제공하는 범위에 따라 달라요.'}
-        </p>
-      </header>
+      {!completed && (
+        <header className={styles.header}>
+          <h1>{title}</h1>
+        </header>
+      )}
       <div className={styles.progress}>
-        <div className={styles.progressLabel} role="status">
-          <strong>
-            {state?.readError
-              ? '상태 확인 필요'
-              : job
-                ? statusText[job.status]
-                : state?.loading
-                  ? '기존 작업 확인 중'
-                  : state
-                    ? '진행 중인 분석 없음'
-                    : previewConfirmed
-                      ? '분석 과정 예시'
-                      : '연결 준비 중'}
-          </strong>
-          {running && (
+        {!completed && (
+          <div className={styles.progressLabel} role="status">
+            <strong>
+              {state?.readError
+                ? '상태 확인 필요'
+                : job
+                  ? statusText[job.status]
+                  : state?.loading
+                    ? '기존 작업 확인 중'
+                    : state
+                      ? '진행 중인 분석 없음'
+                      : previewConfirmed
+                        ? '분석 과정 예시'
+                        : '연결 준비 중'}
+            </strong>
             <span>
-              {percent === null ? '처리할 자료 수를 확인하고 있어요' : `현재 단계 ${percent}%`}
+              {shownPercent === null
+                ? running
+                  ? '처리할 자료 수를 확인하고 있어요'
+                  : ''
+                : completed
+                  ? '100%'
+                  : `현재 단계 ${shownPercent}%`}
             </span>
-          )}
-        </div>
-        {running ? (
+          </div>
+        )}
+        {!job ? (
+          <div className={styles.meter} aria-hidden="true" />
+        ) : (
           <div
-            className={styles.track}
+            className={styles.meter}
+            data-running={running || undefined}
             role="progressbar"
-            aria-label={`${job.currentStepLabel || '현재 단계'} 진행률`}
+            aria-label={running ? `${job.currentStepLabel || '현재 단계'} 진행률` : '분석 진행률'}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={percent ?? undefined}
+            aria-valuenow={shownPercent ?? undefined}
             aria-valuetext={
-              percent === null ? '처리할 자료 수를 확인하고 있어요' : `현재 단계 ${percent}%`
+              state?.readError
+                ? '상태 확인 필요'
+                : shownPercent !== null
+                  ? `${shownPercent}%`
+                  : running
+                    ? '처리할 자료 수를 확인하고 있어요'
+                    : statusText[job.status]
             }
           >
-            <span
-              className={percent === null ? styles.indeterminate : styles.fill}
-              style={percent === null ? undefined : { width: `${percent}%` }}
-            />
+            <span className={styles.segs} aria-hidden="true">
+              {SEGMENTS.map((i) => (
+                <span
+                  key={i}
+                  className={styles.seg}
+                  data-lit={(i / SEGMENTS.length) * 100 < (shownPercent ?? 0) || undefined}
+                  style={{ '--i': i } as CSSProperties}
+                />
+              ))}
+            </span>
+            <strong className={styles.meterValue}>
+              {state?.readError
+                ? '확인 필요'
+                : shownPercent !== null
+                  ? `${shownPercent}%`
+                  : running
+                    ? '준비 중'
+                    : statusText[job.status]}
+            </strong>
           </div>
-        ) : (
-          <div className={styles.track} />
         )}
         {running && (
           <p>
@@ -179,11 +235,17 @@ export function SyncView({
           <p>
             {previewConfirmed
               ? '선택한 연결 대상은 이 화면을 나가기 전까지 유지돼요. 시연 화면에서는 실제 연결·업로드·분석을 진행하지 않아요.'
-              : manual ? '로그인하고 분석할 가게를 선택해 주세요. 분석은 자동으로 시작되지 않아요.' : '아직 실제 거래정보와 연결되지 않았어요. 분석이 자동으로 시작되지는 않아요.'}
+              : manual
+                ? '로그인하고 분석할 가게를 선택해 주세요. 분석은 자동으로 시작되지 않아요.'
+                : '아직 실제 거래정보와 연결되지 않았어요. 분석이 자동으로 시작되지는 않아요.'}
           </p>
         )}
         {state && !state.loading && !state.readError && !job && (
-          <p>{manual ? '진행 중인 분석을 찾지 못했어요. 아래 버튼으로 저장된 자료 분석을 시작할 수 있어요.' : '진행 중인 분석을 찾지 못했어요. 연결 화면에서 분석을 시작해 주세요.'}</p>
+          <p>
+            {manual
+              ? '진행 중인 분석을 찾지 못했어요. 아래 버튼으로 저장된 자료 분석을 시작할 수 있어요.'
+              : '진행 중인 분석을 찾지 못했어요. 연결 화면에서 분석을 시작해 주세요.'}
+          </p>
         )}
         {job?.status === 'QUEUED' && !state?.readError && (
           <p>요청을 접수했어요. 순서가 되면 분석을 시작해요.</p>
@@ -209,42 +271,44 @@ export function SyncView({
           <p>분석을 시작한 뒤 새 자료가 들어왔어요. 이번 분석은 시작할 때의 자료를 사용해요.</p>
         )}
       </div>
-      <ol className={styles.steps}>
-        {steps.map((step) => (
-          <li
-            key={step.id}
-            className={styles.step}
-            aria-label={step.title}
-            data-state={step.status ?? 'UNKNOWN'}
-          >
-            <span
-              className={`${styles.icon} ${step.status === 'RUNNING' && !state?.readError ? styles.spinning : ''}`}
-              aria-hidden="true"
+      {steps.length === 0 ? null : (
+        <ol className={styles.steps}>
+          {steps.map((step) => (
+            <li
+              key={step.id}
+              className={styles.step}
+              aria-label={step.title}
+              data-state={step.status ?? 'UNKNOWN'}
             >
-              {step.status === 'SUCCEEDED'
-                ? '✓'
-                : step.status === 'FAILED'
-                  ? '!'
-                  : step.status === 'CANCELLED'
-                    ? '−'
-                    : null}
-            </span>
-            <div className={styles.stepBody}>
-              <div className={styles.stepHeading}>
-                <strong>{step.title}</strong>
-                <span>{step.status ? statusText[step.status] : '확인 전'}</span>
-                {validProcessed(step.count) && (
-                  <span>
-                    {step.count!.processed!.toLocaleString('ko-KR')}
-                    {step.count!.unitLabel}
-                  </span>
-                )}
+              <span
+                className={`${styles.icon} ${step.status === 'RUNNING' && !state?.readError ? styles.spinning : ''}`}
+                aria-hidden="true"
+              >
+                {step.status === 'SUCCEEDED'
+                  ? '✓'
+                  : step.status === 'FAILED'
+                    ? '!'
+                    : step.status === 'CANCELLED'
+                      ? '−'
+                      : null}
+              </span>
+              <div className={styles.stepBody}>
+                <div className={styles.stepHeading}>
+                  <strong>{step.title}</strong>
+                  <span>{step.status ? statusText[step.status] : '확인 전'}</span>
+                  {validProcessed(step.count) && (
+                    <span>
+                      {step.count!.processed!.toLocaleString('ko-KR')}
+                      {step.count!.unitLabel}
+                    </span>
+                  )}
+                </div>
+                <p>{step.caption}</p>
               </div>
-              <p>{step.caption}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
+            </li>
+          ))}
+        </ol>
+      )}
       {state?.readError === 'NETWORK' && (
         <button
           type="button"
@@ -268,7 +332,8 @@ export function SyncView({
           {state?.retrying && <p role="status">재시도 요청을 확인하고 있어요.</p>}
         </div>
       )}
-      {job?.status === 'SUCCEEDED' && !state?.readError && (
+      {/* 자동으로 넘어가는 중이면 누를 것을 두지 않는다 — 스스로 가는 화면에 버튼은 방해다. */}
+      {job?.status === 'SUCCEEDED' && !state?.readError && !(readyResult && onDone) && (
         <div className={styles.actions}>
           <button
             type="button"
@@ -294,9 +359,6 @@ export function SyncView({
             {previewConfirmed ? '연결 대상 수정' : '연결 화면으로 가기'}
           </button>
         )}
-      <p className={styles.privacy}>
-        거래 원본은 앞서가게 안에만 보관하고, AI에게는 계좌번호 없이 요약만 전달해요.
-      </p>
     </section>
   )
 }

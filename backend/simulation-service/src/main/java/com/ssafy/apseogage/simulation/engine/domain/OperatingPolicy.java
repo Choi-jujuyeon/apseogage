@@ -4,21 +4,34 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 /**
- * 운영 유형 정책 Snapshot (BE-024, Spec 2026-09-11-dashboard-goal-metrics, FR-SCN-027, BR-040).
+ * 운영 유형 정책 Snapshot (BE-024, Spec 2026-09-11-dashboard-goal-metrics, FR-SCN-027, BR-040;
+ * BE-047, Spec 2026-09-21-keep-reserve-net-cashflow-goal — V7 순현금 유보 목표).
  *
- * <p>{@code KEEP_RESERVE}는 기본 예상 월매출 × 확인한 비율을 월말 현금 보유 목표로 쓰고,
- * {@code MAX_REVENUE}는 비율 항이 없다(비율 항은 0). 이 값 자체는 {@link SimulationEngine#runMonthly}의
- * {@code entries}에 어떤 영향도 주지 않는다(FR-SCN-028) — {@link MonthlyGoals}가 이 정책으로 목표
- * 12칸을 만들어 평가선으로만 쓴다.
+ * <p><b>V6</b>({@code policyVersion=V6_20260908}): {@code KEEP_RESERVE}는 기본 예상 월매출 ×
+ * 확인한 비율을 <b>월말 현금 보유 목표</b>로 쓴다({@code basis=BASELINE_REVENUE},
+ * {@code targetMetric=MONTH_END_CASH_BALANCE}).
+ *
+ * <p><b>V7</b>({@code policyVersion=V7_20260921}): {@code KEEP_RESERVE}는 기준 월 순현금흐름 ×
+ * 비율을 <b>그 달 순현금 유보 목표</b>로 쓴다({@code basis=BASELINE_NET_CASHFLOW},
+ * {@code targetMetric=MONTH_NET_CASHFLOW}). 보유 현금이 넉넉하면 목표가 자동 달성돼 순위가
+ * 무의미해지는 문제(2026-09-21 실측)를 고친다 — {@link MonthlyGoals} §계산식 참조.
+ *
+ * <p>{@code MAX_REVENUE}는 두 버전 모두 비율 항이 없다. 이 값 자체는
+ * {@link SimulationEngine#runMonthly}의 {@code entries}에 어떤 영향도 주지 않는다(FR-SCN-028) —
+ * {@link MonthlyGoals}가 이 정책으로 목표 12칸을 만들어 평가선으로만 쓴다.
+ *
+ * <p><b>두 버전의 리터럴을 섞을 수 없다</b> — {@code V7} + {@code BASELINE_REVENUE} 같은 조합은
+ * 거부한다. 이미 저장된 {@code V6} 시나리오의 점수가 새 규칙으로 말없이 바뀌면 안 되므로, 버전별
+ * 세 리터럴({@code basis}·{@code targetMetric}·{@code policyVersion})은 항상 함께 다닌다.
  *
  * <p>V2 {@code scenario_version_operating_policy_ck} 제약과 같은 규칙을 타입으로도 강제한다 —
  * DB CHECK가 이미 거부하는 값이 계산 경로에 들어오지 않게 한다.
  *
  * @param profileType KEEP_RESERVE / MAX_REVENUE
  * @param reserveRatio KEEP_RESERVE면 0.10~0.70 필수, MAX_REVENUE면 null 필수
- * @param basis 목표 산정 기준. 계획 적용 전 월별 예상 매출(BASELINE_REVENUE)
- * @param targetMetric 목표 지표. 월말 현금 보유(MONTH_END_CASH_BALANCE)
- * @param policyVersion 결과·구형 입력 이행 식별 버전
+ * @param basis 목표 산정 기준. V6: {@code BASELINE_REVENUE}. V7: {@code BASELINE_NET_CASHFLOW}
+ * @param targetMetric 목표 지표. V6: {@code MONTH_END_CASH_BALANCE}. V7: {@code MONTH_NET_CASHFLOW}
+ * @param policyVersion 결과·구형 입력 이행 식별 버전. {@code V6_20260908} 또는 {@code V7_20260921}
  */
 public record OperatingPolicy(
 		ProfileType profileType,
@@ -35,6 +48,11 @@ public record OperatingPolicy(
 	public static final String TARGET_METRIC_MONTH_END_CASH_BALANCE = "MONTH_END_CASH_BALANCE";
 	public static final String POLICY_VERSION_V6_20260908 = "V6_20260908";
 
+	/** V29 {@code scenario_version_operating_policy_ck} 확장이 허용하는 V7 리터럴 (BE-047). */
+	public static final String BASIS_BASELINE_NET_CASHFLOW = "BASELINE_NET_CASHFLOW";
+	public static final String TARGET_METRIC_MONTH_NET_CASHFLOW = "MONTH_NET_CASHFLOW";
+	public static final String POLICY_VERSION_V7_20260921 = "V7_20260921";
+
 	public OperatingPolicy {
 		Objects.requireNonNull(profileType, "profileType");
 		Objects.requireNonNull(basis, "basis");
@@ -44,16 +62,22 @@ public record OperatingPolicy(
 		// BE-032 REVIEW HIGH-1 — basis/targetMetric/policyVersion 는 계약상 상수다. requireNonNull 만으로는
 		// 임의 문자열이 통과해 toJson() 의 손조립 JSON에 그대로 이스케이프 없이 들어간다. 값 자체를 고정
 		// 리터럴로 강제하면 따옴표·중복 키를 심을 자유도가 애초에 없어진다 — DB CHECK 이전에 여기서 막는다.
-		if (!BASIS_BASELINE_REVENUE.equals(basis)) {
-			throw new IllegalArgumentException("basis 는 " + BASIS_BASELINE_REVENUE + " 여야 한다: " + basis);
-		}
-		if (!TARGET_METRIC_MONTH_END_CASH_BALANCE.equals(targetMetric)) {
+		//
+		// BE-047 — 이제 리터럴 조합이 둘이다(V6/V7). 셋 다 같은 버전 것이어야 한다 — 섞이면
+		// 이미 저장된 V6 시나리오가 새 규칙으로 재해석될 길이 열린다.
+		boolean isV6 = BASIS_BASELINE_REVENUE.equals(basis)
+				&& TARGET_METRIC_MONTH_END_CASH_BALANCE.equals(targetMetric)
+				&& POLICY_VERSION_V6_20260908.equals(policyVersion);
+		boolean isV7 = BASIS_BASELINE_NET_CASHFLOW.equals(basis)
+				&& TARGET_METRIC_MONTH_NET_CASHFLOW.equals(targetMetric)
+				&& POLICY_VERSION_V7_20260921.equals(policyVersion);
+		if (!isV6 && !isV7) {
 			throw new IllegalArgumentException(
-					"targetMetric 은 " + TARGET_METRIC_MONTH_END_CASH_BALANCE + " 여야 한다: " + targetMetric);
-		}
-		if (!POLICY_VERSION_V6_20260908.equals(policyVersion)) {
-			throw new IllegalArgumentException(
-					"policyVersion 은 " + POLICY_VERSION_V6_20260908 + " 여야 한다: " + policyVersion);
+					"basis/targetMetric/policyVersion 조합이 V6(" + BASIS_BASELINE_REVENUE + "/"
+							+ TARGET_METRIC_MONTH_END_CASH_BALANCE + "/" + POLICY_VERSION_V6_20260908
+							+ ") 또는 V7(" + BASIS_BASELINE_NET_CASHFLOW + "/" + TARGET_METRIC_MONTH_NET_CASHFLOW
+							+ "/" + POLICY_VERSION_V7_20260921 + ") 중 하나로 맞아떨어져야 한다: basis=" + basis
+							+ ", targetMetric=" + targetMetric + ", policyVersion=" + policyVersion);
 		}
 
 		if (profileType == ProfileType.KEEP_RESERVE) {
@@ -73,6 +97,14 @@ public record OperatingPolicy(
 	public enum ProfileType {
 		KEEP_RESERVE,
 		MAX_REVENUE
+	}
+
+	/**
+	 * {@code true}면 목표 분모·비교 대상이 순현금흐름이다(V7). {@code false}면 월말 누적 잔액
+	 * 기준(V6)이다. {@link MonthlyGoals}·{@link GoalEvaluation}이 이 값으로 계산식을 가른다.
+	 */
+	public boolean isNetCashflowGoal() {
+		return POLICY_VERSION_V7_20260921.equals(policyVersion);
 	}
 
 	/**

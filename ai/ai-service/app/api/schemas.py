@@ -684,3 +684,42 @@ class RecommendationResponse(Strict):
         빈 추천을 `200` 으로 돌려주면 소비자가 정상으로 오인한다.
         """
         return not self.suggestions
+
+
+GeneralCategory = Literal[
+    "SALES", "MATERIAL_COST", "PAYROLL", "FIXED_OPEX", "VARIABLE_OPEX", "FACILITY",
+    "FINANCE_COST", "DEBT_PRINCIPAL", "FINANCE_INCOME",
+    "TAX_ETC", "INTERNAL_TRANSFER", "OWNER_INJECTION", "OWNER_WITHDRAWAL", "UNKNOWN",
+]
+GENERAL_CLASSIFICATION_KEYWORDS = CLASSIFICATION_SAFE_KEYWORDS | frozenset({
+    "매출", "카드매출", "광고비", "수수료", "이자", "세금", "부가세", "장비", "기계",
+    "내부이체", "사업주입금", "사업주출금",
+    # 2026-09-21 실측 추가. 운영 적요에 쓰이는데 목록에 없어 AI 호출조차 못 하던 말들이다
+    # (카드정산 입금 51건 · 배달정산 입금 23건 · 공과금 12 · 고정비 12 · 대출원금 12).
+    # 전부 일반 회계 용어이고 거래처 실명이 아니라 Safe Context 원칙을 깨지 않는다.
+    "정산", "카드정산", "배달정산", "공과금", "고정비", "원금", "설비", "인테리어",
+})
+
+
+class GeneralClassificationRequest(Strict):
+    direction: Literal["IN", "OUT"]
+    memoKeywords: list[str] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def safe_keywords_only(self) -> "GeneralClassificationRequest":
+        if any(k not in GENERAL_CLASSIFICATION_KEYWORDS for k in self.memoKeywords):
+            raise ValueError("허용된 비식별 용어만 사용할 수 있습니다")
+        return self
+
+
+class GeneralClassificationResponse(Strict):
+    category: GeneralCategory
+    confidence: float = Field(strict=True, ge=0.0, le=1.0)
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank_reason(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("분류 근거가 필요합니다")
+        return value.strip()

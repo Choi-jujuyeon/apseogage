@@ -40,7 +40,7 @@ public enum NormalizationRule {
 	BANK_TRANSACTION(2, "field-mapping §3.2"),
 
 	/** POS 일별 매출 → {@code POS_SALE} 이벤트. */
-	POS_SALE(1, "field-mapping §7.1"),
+	POS_SALE(2, "field-mapping §7.1"),
 
 	/** POS 매출 + 승인 가정 → {@code SETTLEMENT} 예정 이벤트. */
 	SETTLEMENT_EXPECTATION(1, "field-mapping §8.1");

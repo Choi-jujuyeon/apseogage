@@ -1,7 +1,13 @@
 import { z } from 'zod'
+
+/*
+  서버는 default-property-inclusion: non_null 이라 값이 null 인 필드를 아예 내려보내지 않는다.
+  그래서 "null 일 수 있는" 필드는 모두 nullish 다 — nullable 만 걸면 키가 없을 때 파싱이 터지고,
+  화면은 200 으로 잘 받은 목록을 "불러오지 못했어요" 로 바꿔 버린다 (S15P21A308-473).
+*/
 import { apiFetch } from '@/shared/api'
 
-const candidateSchema = z.object({ selectionToken: z.string().min(1), expiresAt: z.string(), issuerName: z.string(), cardName: z.string(), numberMasked: z.string(), withdrawalWeekday: z.number().int(), connectedSourceId: z.string().nullable(), connectionStatus: z.string().nullable() })
+const candidateSchema = z.object({ selectionToken: z.string().min(1), expiresAt: z.string(), issuerName: z.string(), cardName: z.string(), numberMasked: z.string(), withdrawalWeekday: z.number().int(), connectedSourceId: z.string().nullish(), connectionStatus: z.string().nullish() })
 export type HeldCardCandidate = z.infer<typeof candidateSchema>
 const candidatesSchema = z.object({ cards: z.array(candidateSchema), provenance: z.literal('EDUCATIONAL_PROVIDER') })
 const connectionSchema = z.object({ dataSourceId: z.string().min(1), type: z.literal('HELD_CARD'), nextAction: z.literal('INITIAL_SYNC') })
@@ -13,8 +19,8 @@ const syncStatusSchema = z.object({
   processedCount: z.number().int().nonnegative(),
   sources: z.array(z.object({ dataSourceId: z.string(), status: syncStateSchema, partial: z.boolean(), processedCount: z.number().int().nonnegative(), errorCode: z.string().nullable().optional(), retriable: z.boolean() })),
 })
-const transactionSchema = z.object({ transactionId: z.string(), date: z.string(), time: z.string(), merchantName: z.string().nullable(), categoryName: z.string().nullable(), amount: z.number().int().nonnegative(), status: z.string(), billed: z.boolean(), paymentStatus: z.string() })
-const billSchema = z.object({ month: z.string(), week: z.number().int(), billingDate: z.string(), totalAmount: z.number().int().nonnegative(), status: z.string(), paymentDate: z.string().nullable(), paymentTime: z.string().nullable() })
+const transactionSchema = z.object({ transactionId: z.string(), date: z.string(), time: z.string(), merchantName: z.string().nullish(), categoryName: z.string().nullish(), amount: z.number().int().nonnegative(), status: z.string(), billed: z.boolean(), paymentStatus: z.string() })
+const billSchema = z.object({ month: z.string(), week: z.number().int(), billingDate: z.string(), totalAmount: z.number().int().nonnegative(), status: z.string(), paymentDate: z.string().nullish(), paymentTime: z.string().nullish() })
 const pageSchema = <T extends z.ZodType>(item: T) => z.object({ dataSourceId: z.string(), items: z.array(item), page: z.number().int(), size: z.number().int(), totalElements: z.number().int(), provenance: z.literal('EDUCATIONAL_PROVIDER'), coverageStatus: z.literal('UNKNOWN'), analysisApplied: z.literal(false) })
 const root = (businessId: string) => `/businesses/${encodeURIComponent(businessId)}`
 export const heldCardApi = {

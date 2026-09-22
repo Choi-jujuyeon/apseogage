@@ -31,7 +31,6 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     ['business', '가게 등록 · 선택'],
     ['guide', '연결 안내'],
     ['connect', '가게 연결 · 시작'],
-    ['connect-toss', '가게 연결 · 설치 확인'],
     ['connect-fin', '가게 연결 · 금융망 계정'],
     ['connect-bank', '가게 연결 · 계좌 고르기'],
     ['connect-card', '가게 연결 · 카드 고르기'],
@@ -276,7 +275,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         )
       },
       saved: {
-        render: () => <><PrototypeHistory live={live} onNew={canCreate ? requestNew : undefined} />{live && !canCreate && <p>새 시뮬레이션에 필요한 비용·현금 자료가 부족해요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
+        render: () => <><PrototypeHistory live={live} onNew={canCreate ? requestNew : undefined} />{live && readiness.data && !readiness.error && !readiness.loading && !canCreate && <p>새 시뮬레이션에 필요한 비용·현금 자료가 부족해요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />

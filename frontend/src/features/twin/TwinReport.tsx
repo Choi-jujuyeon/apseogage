@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
+import { ApiError } from '@/shared/api'
 import { money, twinScopeKey } from './model'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
 import styles from './twin.module.css'
+import { DiagnosticCostChart } from './DiagnosticCostChart'
+import { categoryLabels } from '@/features/transaction-review/model'
 
 function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
   if (!state.data) return null
@@ -12,6 +15,14 @@ function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
 }
 
 export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
+  if (state.error instanceof ApiError && state.error.status === 404 && state.error.body.code === 'TWIN_NOT_FOUND')
+    return (
+      <div role="status" className={styles.note}>
+        아직 생성된 분석 자료가 없어요. 자료 연결 후 분석을 시작해 주세요.{' '}
+        <a className={styles.retry} href="#connect">자료 연결·분석 준비하기</a>{' '}
+        <button className={styles.retry} onClick={state.refresh}>다시 불러오기</button>
+      </div>
+    )
   if (state.error)
     return (
       <div role="alert" className={styles.note}>
@@ -125,9 +136,12 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
   const calculation = state.data?.baseline.calculation
   const pending = calculation?.status === 'PENDING' || calculation?.status === 'RUNNING'
   return (
-    <div className={styles.section}>
+    <div className={styles.calculationTools}>
       {state.data && (
         <>
+          <FrozenProvenance state={state} />
+          <details className={styles.calculationDetails}>
+            <summary>계산 상태·자료 범위</summary>
           <p role="status" className={styles.note}>
             {state.calculationReconciling
               ? '계산 결과 확인 중'
@@ -139,7 +153,6 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
                     ? '계산 준비 완료'
                     : '자료·가정 확인 필요'}
           </p>
-          <FrozenProvenance state={state} />
           <p className={styles.note}>
             월별 입력 {state.data.baseline.readiness?.monthly ? '준비됨' : '확인 필요'} · 일별 입력{' '}
             {state.data.baseline.readiness?.daily ? '준비됨' : '확인 필요'} · 관측 품질{' '}
@@ -155,6 +168,7 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
               ))}
             </details>
           )}
+          </details>
           {state.delayed && (
             <p role="status" className={styles.note}>
               계산이 지연되고 있어요. 실패로 확정되지 않았어요.{' '}
@@ -209,6 +223,7 @@ export function TwinReport({
 }) {
   const state = useTwin()
   const d = state.data?.twin.diagnostic
+  const largest = d?.monthlyAverageCashOutByCategory?.[0]
   return (
     <div className={styles.report}>
       <header className={styles.section}>
@@ -222,12 +237,12 @@ export function TwinReport({
         {[
           ['월평균 들어오는 돈', d?.monthlyAverageCashIn, 'var(--money-in)'],
           ['월평균 나가는 돈', d?.monthlyAverageCashOut, 'var(--money-out)'],
-          ['월평균 남는 돈', null, 'var(--text-title)'],
+          ['월평균 남는 돈', d && d.monthlyAverageNetCashFlow === undefined ? '집계 미제공' : d?.monthlyAverageNetCashFlow, 'var(--text-title)'],
         ].map(([label, value, color]) => (
           <div key={String(label)} className={styles.metric}>
             <span className={styles.note}>{label}</span>
             <strong style={{ color: String(color) }}>
-              {money(value as number | null | undefined)}
+              {typeof value === 'string' ? value : money(value as number | null | undefined)}
             </strong>
           </div>
         ))}
@@ -235,17 +250,21 @@ export function TwinReport({
       <div className={styles.columns}>
         <TwinSection
           title="돈은 어디에 쓰이나요"
-          note="비용 분류별 집계 자료가 아직 제공되지 않았어요."
+          note={d?.monthlyAverageCashOutByCategory != null && d.monthlyAverageCashOut != null
+            ? `나가는 돈 ${money(d.monthlyAverageCashOut)}을 카테고리로 나눈 월평균이에요.`
+            : '완료된 달의 지출 분류별 집계예요.'}
         >
-          <div className={styles.emptyChart}>
-            <strong>자료 부족</strong>
-            <p className={styles.note}>지출 비중과 가장 큰 지출을 확인할 수 없어요.</p>
-          </div>
+          <DiagnosticCostChart diagnostic={d} />
         </TwinSection>
         <div className={styles.section} style={{ gap: 18 }}>
           <div>
             {[
-              ['가장 큰 지출', '자료 부족', '비용 분류별 집계 미제공'],
+              ['가장 큰 지출', largest ? `${categoryLabels[largest.category]} ${money(largest.monthlyAverage)}`
+                : d?.monthlyAverageCashOutByCategory?.length === 0 && d.monthlyAverageCashOut === 0 ? '없음'
+                : d?.monthlyAverageCashOutByCategory === null ? '자료 부족' : '집계 미제공',
+                largest && d?.monthlyAverageCashIn != null && d.monthlyAverageCashIn > 0
+                  ? `관측 유입의 ${(largest.monthlyAverage / d.monthlyAverageCashIn * 100).toFixed(1)}%`
+                  : '완료된 달의 월평균 기준'],
               [
                 '반복으로 잡힌 항목',
                 d?.recurringPatternCount == null ? '자료 부족' : `${d.recurringPatternCount}개`,

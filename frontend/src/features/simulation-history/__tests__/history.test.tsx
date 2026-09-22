@@ -12,6 +12,52 @@ const scope = { businessId: 'sample-business', storeId: 'sample-store' }
 const fresh = () => ({ ...structuredClone(demoHistory), ...scope })
 
 describe('FE-015 history', () => {
+  it('filters the list by the original half-year controls without changing the selected plan', async () => {
+    render(<HistoryScreen {...scope} load={async () => fresh()} />)
+    await userEvent.click(await screen.findByRole('button', {name: '2026 상반기'}))
+    expect(screen.getAllByRole('button', {name: /계획 선택/})).toHaveLength(1)
+    expect(screen.getByRole('button', {name: /계획 선택: 봄/})).toBeInTheDocument()
+    expect(within(screen.getByRole('region', {name: '선택한 계획'})).getByRole('heading', {name: '가을 채용과 장비 교체'})).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', {name: '전체'}))
+    expect(screen.getAllByRole('button', {name: /계획 선택/})).toHaveLength(3)
+  })
+
+  it('keeps a full twelve-month axis and leaves gaps between nonconsecutive executions', async () => {
+    const data = fresh()
+    data.plans[0]!.cards = [
+      {
+        cardId: 'ad',
+        title: '광고',
+        amount: -100000,
+        completed: null,
+        executionMonths: ['2026-10', '2027-01'],
+      },
+    ]
+    render(<HistoryScreen {...scope} load={async () => data} />)
+    const schedule = await screen.findByRole('region', { name: '실행 일정' })
+    const axis = within(schedule).getByRole('group', { name: '12개월 실행 축' })
+    expect(axis.querySelectorAll('time')).toHaveLength(12)
+    expect(within(schedule).getByRole('button', { name: /2026년 10월.*광고/ })).toHaveStyle({
+      gridColumn: '2',
+    })
+    expect(within(schedule).getByRole('button', { name: /2027년 1월.*광고/ })).toHaveStyle({
+      gridColumn: '5',
+    })
+    expect(
+      within(schedule).queryByRole('button', { name: /2026년 11월.*광고/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('does not call incomplete saved history an empty history', async () => {
+    render(
+      <HistoryScreen
+        {...scope}
+        load={async () => ({ ...fresh(), plans: [], unavailablePlans: 1 })}
+      />,
+    )
+    expect(await screen.findByText(/저장 근거를 확인할 수 없는 계획 1개/)).toBeInTheDocument()
+    expect(screen.queryByText('아직 저장한 계획이 없어요')).not.toBeInTheDocument()
+  })
   it('presents the active plan as a status badge, not a disabled change action', async () => {
     render(<HistoryScreen {...scope} load={async () => fresh()} />)
     const detail = await screen.findByRole('region', { name: '선택한 계획' })
@@ -72,7 +118,7 @@ describe('FE-015 history', () => {
     ]
     render(<HistoryScreen {...scope} load={async () => data} />)
     const schedule = await screen.findByRole('region', { name: '실행 일정' })
-    const months = within(schedule).getAllByRole('group')
+    const months = within(schedule).getAllByRole('group', { name: /년.*월 실행/ })
     expect(months.map((m) => m.getAttribute('aria-label'))).toEqual([
       '2026년 10월 실행',
       '2027년 1월 실행',

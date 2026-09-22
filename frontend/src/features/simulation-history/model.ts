@@ -38,6 +38,7 @@ export interface HistoryPlan {
 export interface HistorySnapshot extends Scope {
   isSample: boolean
   plans: HistoryPlan[]
+  unavailablePlans?: number
 }
 export type HistoryLoader = (request: Scope & { signal: AbortSignal }) => Promise<HistorySnapshot>
 export type ActivatePlan = (
@@ -55,6 +56,7 @@ export function validateHistory(data: HistorySnapshot, scope: Scope) {
   }
   assert(data.businessId === scope.businessId && data.storeId === scope.storeId)
   assert(typeof data.isSample === 'boolean' && Array.isArray(data.plans))
+  assert(data.unavailablePlans === undefined || (Number.isSafeInteger(data.unavailablePlans) && data.unavailablePlans >= 0))
   const ids = new Set<string>()
   assert(data.plans.filter((p) => p.status === 'ACTIVE').length <= 1)
   for (const p of data.plans) {

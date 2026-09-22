@@ -710,6 +710,40 @@ describe('public partial Twin', () => {
     route = () => json({ ...twinFixture, currentCash: value })
     expect((await twinApi.current(scope)).currentCash).toBe(value)
   })
+  it('renders 481 net average and category costs from the public response without subtracting rounded averages', async () => {
+    const previous = route
+    route = (url, init) => url.endsWith('/twins/current') ? json({ ...twinFixture, diagnostic: {
+      ...twinFixture.diagnostic, monthlyAverageCashIn: 1001, monthlyAverageCashOut: 801,
+      monthlyAverageNetCashFlow: 199,
+      monthlyAverageCashOutByCategory: [
+        { category: 'UNKNOWN', monthlyAverage: 601, transactionCount: 3 },
+        { category: 'PAYROLL', monthlyAverage: 200, transactionCount: 1 },
+      ],
+    } }) : previous(url, init)
+    mount(<TwinReport />)
+    expect(await screen.findByText('199원')).toBeInTheDocument()
+    expect(screen.getByText('미분류 601원')).toBeInTheDocument()
+    expect(screen.getByText('75%')).toBeInTheDocument()
+    expect(screen.getByText('관측 유입의 60.0%')).toBeInTheDocument()
+    expect(screen.queryByText('분류별 집계 미제공')).not.toBeInTheDocument()
+  })
+  it.each([{ categories: null }, { categories: [] }])('distinguishes missing categories from confirmed zero outflows: $categories', async ({ categories }) => {
+    const previous = route
+    route = (url, init) => url.endsWith('/twins/current') ? json({ ...twinFixture, diagnostic: {
+      ...twinFixture.diagnostic, monthlyAverageCashOut: categories === null ? null : 0,
+      monthlyAverageNetCashFlow: categories === null ? null : 0,
+      monthlyAverageCashOutByCategory: categories,
+    } }) : previous(url, init)
+    mount(<TwinReport />)
+    expect(await screen.findByText(categories === null ? '비용 구성을 계산할 완료 월이 없어요.' : '완료된 달에 나간 돈이 없어요.')).toBeInTheDocument()
+    if (categories !== null) expect(screen.getAllByText('0원').length).toBeGreaterThan(0)
+  })
+  it.each([-1, 0.5, 9007199254740992])('rejects invalid 481 category amounts %s', async (amount) => {
+    route = () => json({ ...twinFixture, diagnostic: { ...twinFixture.diagnostic,
+      monthlyAverageCashOutByCategory: [{ category: 'PAYROLL', monthlyAverage: amount, transactionCount: 1 }],
+    } })
+    await expect(twinApi.current(scope)).rejects.toThrow()
+  })
   it.each([0.5, Infinity, Number.MAX_SAFE_INTEGER + 1, '1000', undefined])(
     'rejects malformed money %s',
     async (value) => {
@@ -766,7 +800,6 @@ describe('public partial Twin', () => {
     route = (url, init) => (url.endsWith('/twins/build-job') ? json(done) : previous(url, init))
     const onDone = vi.fn()
     mount(<TwinAnalysis onDone={onDone} />)
-    fireEvent.click(await screen.findByRole('button', { name: '분석 결과 보기' }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(18))
     cleanup()
     mount(<TwinReport />)
@@ -832,7 +865,7 @@ describe('public partial Twin', () => {
       window.history.replaceState(null, '', `/#${view}`)
       mount(<PrototypeV7App />)
       expect(
-        await screen.findByRole('heading', { name: '시뮬레이션을 준비하고 있어요' }),
+        await screen.findByText(/자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되어야/),
       ).toBeInTheDocument()
       await waitFor(() => expect(requests.some((r) => r.url.includes('/baseline?'))).toBe(true))
       expect(
@@ -972,10 +1005,12 @@ describe('public partial Twin', () => {
     ).toBeInTheDocument()
     expect(requests.some((r) => r.url.endsWith('/jobs/job_old'))).toBe(false)
   })
-  it('keeps six unknown steps and no intake when no authenticated scope exists', () => {
+  // 저장된 자료 분석에는 단계별 상태가 없다. 없는 것을 "확인 전" 여섯 줄로 세우지 않는다.
+  it('로그인 전에는 단계 목록을 세우지 않고 접수도 하지 않는다', () => {
     useSession.setState({ user: null, accessToken: null })
     mount(<TwinAnalysis />)
-    expect(screen.getAllByRole('listitem')).toHaveLength(6)
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0)
+    expect(screen.getByText(/로그인하고 분석할 가게를 선택해 주세요/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '분석 시작' })).not.toBeInTheDocument()
     expect(requests).toHaveLength(0)
   })
@@ -1024,9 +1059,9 @@ describe('public partial Twin', () => {
         : previous(url, init)
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
-    expect(await screen.findByText(/분석 자료를 불러오지 못했어요/)).toHaveAttribute(
+    expect(await screen.findByText(/아직 생성된 분석 자료가 없어요/)).toHaveAttribute(
       'role',
-      'alert',
+      'status',
     )
     fireEvent.click(screen.getByRole('button', { name: '평소와 다른 점' }))
     expect(await screen.findByText('새로 확인할 변화 알림이 0건 있어요.')).toBeInTheDocument()
@@ -1083,8 +1118,10 @@ describe('public partial Twin', () => {
       throw new Error('denied')
     })
     try {
-      const first = mount(<TwinAnalysis onDone={() => {}} />)
-      fireEvent.click(await screen.findByRole('button', { name: '분석 결과 보기' }))
+      // 끝난 분석은 스스로 결과로 넘어간다. 그 이동을 기다린 뒤에 화면을 내린다.
+      const moved = vi.fn()
+      const first = mount(<TwinAnalysis onDone={moved} />)
+      await waitFor(() => expect(moved).toHaveBeenCalledWith(18), { timeout: 3000 })
       first.unmount()
       mount(<TwinReport />)
       await screen.findAllByText('1,234,567원')
@@ -1140,9 +1177,10 @@ describe('public partial Twin', () => {
           })
         return previous(url, init)
       }
-      window.history.replaceState(null, '', '/#first-flow')
+      window.history.replaceState(null, '', '/#first')
       const first = mount(<PrototypeV7App />)
-      fireEvent.click(await screen.findByRole('button', { name: /2026-08/ }))
+      fireEvent.click(await screen.findByRole('button', { name: '2026-08 돈 흐름 보기' }))
+      expect(screen.getByRole('button', { name: /2026-08 선택/ })).toHaveAttribute('aria-pressed', 'true')
       fireEvent.click(screen.getByRole('button', { name: '자세히 확인하기' }))
       expect(await screen.findByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
       expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
@@ -1179,7 +1217,7 @@ describe('public partial Twin', () => {
         const detail = screen.getByRole('button', { name: '자세히 확인하기' })
         expect(detail).toBeDisabled()
         expect(
-          screen.getByText('선택 월의 동결된 관측 거래를 읽기 전용으로 확인해요.'),
+          screen.getByText('분석 당시의 거래 내역을 확인할 수 있어요.'),
         ).toBeInTheDocument()
         fireEvent.click(detail)
         expect(window.location.hash).toBe('#first-flow')

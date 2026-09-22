@@ -93,8 +93,7 @@ it('resumes a grouped bank job using only the selected account result', async ()
   const done = vi.fn(); render(<BankAccounts onDone={done} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
-  await screen.findByText(/3건 수집 완료/)
-  fireEvent.click(screen.getByRole('button', { name: '연결한 계좌로 계속하기' }))
+  await waitFor(() => expect(done).toHaveBeenCalled())
   expect(done.mock.calls[0]![0][0]).toMatchObject({ dataSourceId: ds, partial: false, processedCount: 3 })
 })
 
@@ -115,11 +114,11 @@ it('uses the public account → ownership → connect → sync flow and never co
   fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
   fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
   fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
-  await screen.findByText(/수집 중/)
+  await screen.findByText(/가져오고 있어요/)
   expect(next).not.toHaveBeenCalled()
   finished = true
-  fireEvent.click(screen.getByRole('button', { name: '수집 상태 다시 확인' }))
-  await screen.findByText(/일부 기간만/)
+  // 일부 기간만 확보된 결과는 자동으로 넘기지 않는다 — 부족 기간을 여기서만 말하기 때문이다.
+  await screen.findByText(/일부 기간만/, {}, { timeout: 4000 })
   fireEvent.click(screen.getByRole('button', { name: '연결한 계좌로 계속하기' }))
   expect(next).toHaveBeenCalledOnce()
   const urls = fetcher.mock.calls.map(call => call[0] as string)
@@ -188,7 +187,7 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
   render(<BankAccounts onDone={vi.fn()} />)
   await waitFor(() => expect(screen.getByRole('button', { name: '확인한 계좌 연결' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: '확인한 계좌 연결' }))
-  await screen.findByText(/수집 중/)
+  await screen.findByText(/가져오고 있어요/)
   const reconnects = fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/reconnect'))
   expect(reconnects).toHaveLength(2)
   expect(new Headers(reconnects[0]![1].headers).get('Idempotency-Key')).toBe(new Headers(reconnects[1]![1].headers).get('Idempotency-Key'))
@@ -196,6 +195,93 @@ it('explicitly selects an unmasked legacy source, reverifies, and retries the sa
   expect(JSON.parse(fetcher.mock.calls.find(c => (c[0] as string).endsWith('/sync-jobs'))![1].body).syncType).toBe('INCREMENTAL')
 })
 
+
+it('횟수 초과를 연결 문제로 말하지 않는다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ code: 'RATE_LIMITED', message: '요청이 많습니다.', details: [] }, 429)
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+
+  // 1원 입금을 만드는 시작에는 사업장 단위 횟수 상한이 있다. 연결을 확인하라고 하면 또 누른다.
+  expect(await screen.findByText(/소유 확인을 너무 여러 번 시작했어요/)).toBeInTheDocument()
+  expect(screen.queryByText(/연결 상태를 확인하고/)).not.toBeInTheDocument()
+})
+
+it('기다리는 동안 서비스 설명이 돈다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return new Promise<Response>(() => {})
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  expect(await screen.findByText('가게에 들어오고 나간 돈을 월별로 정리해요.')).toBeInTheDocument()
+
+})
+
+it('기다리는 동안 세 구간 중 지금 어디인지 보여준다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return new Promise<Response>(() => {})   // 확인이 끝나지 않게 붙들어 둔다
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+
+  // 스피너만 도는 대신 어느 구간인지 읽을 수 있어야 한다.
+  expect(await screen.findByText('계좌 정보를 확인하고 있어요')).toBeInTheDocument()
+  expect(screen.getByText('계좌 확인')).toBeInTheDocument()
+  expect(screen.getByText('거래내역')).toBeInTheDocument()
+  expect(screen.getByText('카드')).toBeInTheDocument()
+})
+
+it('fills the code on focus when the server read it from the deposit', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: '1234', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    return ok({})
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  const input = await screen.findByLabelText('인증번호')
+  // 한 글자씩 찍히는 중이라도 누르면 곧바로 다 채워진다.
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.focus(input)
+  await waitFor(() => expect(input).toHaveValue('1234'))
+})
+
+it('re-verifies a connected account only when the dev switch is on, and never reconnects', async () => {
+  localStorage.setItem('ag.alwaysVerifyAccount', '1')
+  try {
+    fetcher.mockImplementation(async (url: string) => {
+      if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+      const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked }
+      if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+      if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+      return ok({})
+    })
+    render(<BankAccounts onDone={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+    // 스위치가 켜지면 "수집 상태 확인" 이 아니라 소유 확인으로 간다.
+    expect(screen.queryByRole('button', { name: '등록된 계좌 수집 상태 확인' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+    expect(await screen.findByLabelText('인증번호')).toBeInTheDocument()
+    // 확인은 하되 연결을 새로 만들거나 덮어쓰지는 않는다 — 그랬다면 409 가 난다.
+    const posted = fetcher.mock.calls.filter(c => c[1]?.method === 'POST').map(c => String(c[0]))
+    expect(posted.some(u => u.endsWith('/bank-account-verifications'))).toBe(true)
+    expect(posted.some(u => u.endsWith('/data-sources') || u.endsWith('/reconnect'))).toBe(false)
+  } finally { localStorage.removeItem('ag.alwaysVerifyAccount') }
+})
+
+// 스위치가 꺼진 평소 동작. 돈을 또 움직이지 않는다는 보장이라 반드시 지킨다.
 it('resumes an accepted existing job without another ownership deposit or sync intake', async () => {
   fetcher.mockImplementation(async (url: string) => {
     if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
@@ -204,10 +290,10 @@ it('resumes an accepted existing job without another ownership deposit or sync i
     if (url.endsWith('/' + ds)) return ok({ ...source, recentSyncJobs: [{ jobId: job, status: 'QUEUED' }] })
     return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 4, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 4 }] })
   })
-  render(<BankAccounts onDone={vi.fn()} />)
+  const done = vi.fn(); render(<BankAccounts onDone={done} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
-  await screen.findByRole('button', { name: '연결한 계좌로 계속하기' })
+  await waitFor(() => expect(done).toHaveBeenCalled())
   expect(fetcher.mock.calls.some(c => c[1]?.method === 'POST')).toBe(false)
 })
 
@@ -248,11 +334,94 @@ it('등록된 계좌 수집 상태 확인은 수집까지 바로 잇는다 — "
     if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' })
     return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 4, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 4 }] })
   })
-  render(<BankAccounts onDone={vi.fn()} />)
+  const done = vi.fn(); render(<BankAccounts onDone={done} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
 
-  await screen.findByRole('button', { name: '연결한 계좌로 계속하기' })
+  await waitFor(() => expect(done).toHaveBeenCalled())
   expect(screen.queryByRole('button', { name: /수집 다시 시도/ })).not.toBeInTheDocument()
   expect(screen.queryByText(/아직 가져오지 못했어요/)).not.toBeInTheDocument()
+})
+
+it('계좌를 여러 개 골라도 하나만 확인·연결하고 끝낸다 — 1원이 계좌 수만큼 나가지 않는다', async () => {
+  const second = { ...account, accountId: 'opaque-second', accountNumberMasked: '110-***-90' }
+  fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account, second] })
+    if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/data-sources')) return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201)
+    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' }, 202)
+    return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 2, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 2 }] })
+  })
+  const done = vi.fn(); render(<BankAccounts onDone={done} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /89$/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name: /90$/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+
+  // 두 계좌를 골랐어도 소유 확인은 한 번, 넘기는 계좌도 하나다.
+  await waitFor(() => expect(done).toHaveBeenCalled())
+  expect(done.mock.calls[0]![0]).toHaveLength(1)
+  expect(fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/bank-account-verifications'))).toHaveLength(1)
+})
+
+it('수집이 오래 걸리면 기다리는 화면에 나가는 문이 열린다', async () => {
+  vi.useFakeTimers()
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
+    const source = { dataSourceId: ds, type: 'BANK_ACCOUNT', adapterMode: 'REAL', status: 'CONNECTED', accountNumberMasked: account.accountNumberMasked }
+    if (url.endsWith('/data-sources')) return ok({ sources: [source] })
+    if (url.endsWith('/' + ds)) return ok({ ...source, recentSyncJobs: [{ jobId: job, status: 'RUNNING' }] })
+    return ok({ jobId: job, requestedJobId: job, status: 'RUNNING', partial: false, processedCount: 0, sources: [{ dataSourceId: ds, status: 'RUNNING', partial: false, processedCount: 0 }] })
+  })
+  const done = vi.fn()
+  try {
+    render(<BankAccounts onDone={done} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    fireEvent.click(screen.getByRole('checkbox', { name: /사업장은행/ }))
+    fireEvent.click(screen.getByRole('button', { name: '등록된 계좌 수집 상태 확인' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(screen.getByText('거래내역을 가져오고 있어요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '나중에 확인할게요' })).not.toBeInTheDocument()
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
+    fireEvent.click(screen.getByRole('button', { name: '나중에 확인할게요' }))
+    expect(done).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})
+
+it('서버가 적요에서 읽어 준 인증번호를 자동으로 채운다 (S15P21A308-473)', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: '4821', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+
+  // 묻기 전에는 비워 둔다. 칸을 눌러야 API 로 받은 값이 들어간다.
+  const input = await screen.findByLabelText('인증번호')
+  expect(input).toHaveValue('')
+  fireEvent.focus(input)
+  await waitFor(() => expect(input).toHaveValue('4821'))
+  expect(screen.getByRole('button', { name: '확인하고 연결하기' })).toBeEnabled()
+  // 채워 뒀는데 "찾아서 입력하세요" 라고 말하지 않는다.
+  expect(screen.queryByText('입금자명 확인')).not.toBeInTheDocument()
+})
+
+it('인증번호를 못 받으면 빈칸으로 두고 직접 입력하게 한다', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', challengeCode: null, attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+
+  expect(await screen.findByLabelText('인증번호')).toHaveValue('')
+  expect(screen.getByText('입금자명 확인')).toBeInTheDocument()
 })

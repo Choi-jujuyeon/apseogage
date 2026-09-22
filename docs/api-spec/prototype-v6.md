@@ -24,19 +24,25 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
 | --- | --- | --- |
 | profileType | enum | KEEP_RESERVE / MAX_REVENUE. 기존 STABLE/BALANCED/GROWTH는 역사 조회 전용 |
 | reserveRatio | number 또는 null | KEEP_RESERVE에서 0.10~0.70, MAX_REVENUE에서 null. UI 기본값 0.30은 사용자 확인 후 저장 |
-| basis | enum | BASELINE_REVENUE. 계획 적용 전 월별 예상 매출 기준 |
-| targetMetric | enum | MONTH_END_CASH_BALANCE. 순현금흐름/누적 저축 아님 |
-| policyVersion | string | V6_20260908. 결과 및 구형 입력 이행 식별 |
+| basis | enum | **V7**: `BASELINE_NET_CASHFLOW` — 자동 배치 카드를 뺀 월별 순현금흐름. **V6**: `BASELINE_REVENUE` |
+| targetMetric | enum | **V7**: `MONTH_NET_CASHFLOW` — 그 달의 순현금흐름. **V6**: `MONTH_END_CASH_BALANCE` |
+| policyVersion | string | `V7_20260921` 또는 `V6_20260908`. 결과 및 구형 입력 이행 식별 |
 
-사업장 희망 잔액은 STORE 설정 Snapshot에서 읽고 별도 사용자 Hard Constraint와 혼동하지 않는다. 클라이언트는 계산된 목표 금액을 수정 필드로 보내지 않는다.
+> **2026-09-21 — 지키기형 목표가 "월말 누적 잔액"에서 "그 달 순현금 유보"로 바뀌었다 (`FR-SCN-027`).**
+> `basis`·`targetMetric` 리터럴이 함께 바뀌므로 **`policyVersion`으로 구분한다.** `V6_20260908`으로
+> 저장된 시나리오는 **옛 규칙 그대로 계산**한다 — 사용자가 이미 승인한 계획의 점수가 말없이
+> 바뀌면 안 된다. 신규 저장만 `V7_20260921`이다. 두 버전의 리터럴 조합은 서로 섞을 수 없다
+> (`V7` + `BASELINE_REVENUE` 같은 조합은 거부).
+
+사업장 희망 잔액은 STORE 설정 Snapshot에서 읽고 별도 사용자 Hard Constraint와 혼동하지 않는다. 클라이언트는 계산된 목표 금액을 수정 필드로 보내지 않는다. **V7에서 희망 잔액은 유보 목표(흐름)에 섞지 않는다** — 단위가 다르다. 희망 잔액은 잔액 지표로만 남는다.
 
 ```json
 {
   "profileType": "KEEP_RESERVE",
   "reserveRatio": 0.30,
-  "basis": "BASELINE_REVENUE",
-  "targetMetric": "MONTH_END_CASH_BALANCE",
-  "policyVersion": "V6_20260908"
+  "basis": "BASELINE_NET_CASHFLOW",
+  "targetMetric": "MONTH_NET_CASHFLOW",
+  "policyVersion": "V7_20260921"
 }
 ```
 
@@ -44,9 +50,9 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
 {
   "profileType": "MAX_REVENUE",
   "reserveRatio": null,
-  "basis": "BASELINE_REVENUE",
-  "targetMetric": "MONTH_END_CASH_BALANCE",
-  "policyVersion": "V6_20260908"
+  "basis": "BASELINE_NET_CASHFLOW",
+  "targetMetric": "MONTH_NET_CASHFLOW",
+  "policyVersion": "V7_20260921"
 }
 ```
 
@@ -59,14 +65,16 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
 | operatingPolicy | object 또는 null | 위 객체의 저장 Snapshot. 기본 예상은 null |
 | goalEvaluation.monthly | array | 기준월 포함 12개. 일반 month별 결과와 키/순서 동일 |
 | monthly[].month | YYYY-MM | 예측 월 |
-| monthly[].baselineRevenue | int64 | 목표선 분모 |
-| monthly[].storeReserveWish | int64 | 해당 실행에서 확인한 사업장 희망 잔액 |
-| monthly[].targetBalance | int64 | max(storeReserveWish, baselineRevenue × ratio), MAX_REVENUE의 비율 항은 0 |
+| monthly[].baselineRevenue | int64 | 목표선 분모(**V6**). V7에서는 표시용으로만 남는다 |
+| monthly[].baselineNetCashflow | int64 | **V7 신설** — 목표선 분모. 자동 배치 카드를 뺀 그 달 순현금흐름. **음수 가능** |
+| monthly[].storeReserveWish | int64 | 해당 실행에서 확인한 사업장 희망 잔액. **V7의 유보 목표에는 섞지 않는다** |
+| monthly[].targetBalance | int64 | **V6**: max(storeReserveWish, baselineRevenue × ratio). **V7**: 아래 §3-1 참조. MAX_REVENUE의 비율 항은 0 |
 | monthly[].endingBalance | int64 | 계획 월말 현금 잔액 |
-| monthly[].shortfall | int64 | max(0, targetBalance - endingBalance) |
+| monthly[].netCashflow | int64 | **V7 신설** — 계획 반영 후 그 달 순현금흐름. V7의 미달 판정 대상 |
+| monthly[].shortfall | int64 | **V6**: max(0, targetBalance − endingBalance). **V7**: max(0, targetBalance − netCashflow) |
 | goalEvaluation.shortfallMonthCount | integer | shortfall > 0인 월 수 |
 | goalEvaluation.totalShortfall | int64 | 월별 shortfall 합계. 실제 대출 필요액/최대 부족액과 다름 |
-| goalEvaluation.minimumGoalMargin | int64 | min(endingBalance - targetBalance). 최저 잔액에서 평균 목표를 빼지 않음 |
+| goalEvaluation.minimumGoalMargin | int64 | **V6**: min(endingBalance − targetBalance). **V7**: min(netCashflow − targetBalance). 최저 잔액에서 평균 목표를 빼지 않음 |
 | goalEvaluation.totalRevenue | int64 | 12개월 계획 매출 합계. 대출/자기자금 입금 제외 |
 | goalEvaluation.totalOperatingResult | int64 | 모델에 포함된 운영손익 합계. 회계 순이익 보장 아님 |
 | goalEvaluation.hardConstraintsSatisfied | boolean 또는 null | 모든 명시 Hard Constraint 평가 결과. 데이터 부족 시 null |
@@ -75,6 +83,30 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
 | goalEvaluation.limitations | array<string> | 일별 자료가 없는 구간, 가정 한계 등 |
 
 12개월 밖 날짜를 임의 채우지 않는다. 일별 부족일/30일 진단은 기존 위험 해상도 계약을 따른다. `TARGET_SHORTFALL`은 목표 미달이지 Cash Gap/하드 제약 실패가 아니다.
+
+### 3-1. V7 유보 목표 계산식 (KEEP_RESERVE)
+
+```
+baselineNetCashflow[m] >= 0  →  targetBalance[m] = baselineNetCashflow[m] × reserveRatio
+baselineNetCashflow[m] <  0  →  targetBalance[m] = baselineNetCashflow[m]      (비율을 곱하지 않는다)
+```
+
+**음수 달에 비율을 곱하지 않는 이유.** 기준 순현금 −200만에 0.30을 곱하면 −60만이 되어 목표선이
+아래로 내려간다 — "적자를 60만 더 내도 된다"는 뜻이 되어 부호가 뒤집힌다. 기준값 자체를 목표로
+두면 **적자를 유지하면 달성, 더 키우면 미달**이 된다.
+
+| 기준 순현금 | 목표 | 카드 지출 | 실제 순현금 | shortfall |
+| --- | --- | --- | --- | --- |
+| +500만 | +150만 | −300만 | +200만 | 0 |
+| +500만 | +150만 | −400만 | +100만 | 50만 |
+| −200만 | −200만 | 0 | −200만 | 0 |
+| −200만 | −200만 | −100만 | −300만 | 100만 |
+
+매출을 올리는 나비효과(`SALES_RATE`)가 붙으면 실제 순현금이 기준보다 좋아져 적자 달에도
+`shortfall = 0`이 될 수 있다 — **"비수기에는 돈 쓰는 카드 말고 돈 버는 카드를 놓아라"**가 별도
+규칙 없이 이 식에서 나온다.
+
+`MAX_REVENUE`는 비율 항이 없어 `targetBalance = 0`이다(V6의 `storeReserveWish` 자리를 비운다).
 
 ## 4. 일정·효과 저장과 재현
 

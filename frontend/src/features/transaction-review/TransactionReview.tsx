@@ -34,6 +34,10 @@ const shortDate = (value: string | null) =>
         .replace(/[.\s]+$/, '')
         .replace(/\.\s*/g, '.')
     : '—'
+/* 거래처가 비어도 제공자 적요는 대부분 있다 (TX-01). 이름을 지어내지 않고
+   counterparty -> description -> memo 순으로 있는 것을 쓴다. */
+const counterpartyOf = (row: Transaction) =>
+  row.counterparty ?? row.description ?? row.memo ?? '거래처 정보 없음'
 const won = (value: number) => value.toLocaleString('ko-KR')
 const signedWon = (direction: 'IN' | 'OUT', amount: number) =>
   `${direction === 'IN' ? '+' : '-'}${won(amount)}원`
@@ -87,7 +91,7 @@ type Group = {
 function groupRows(rows: Transaction[]): Group[] {
   const groups = new Map<string, Group>()
   for (const row of rows) {
-    const label = row.counterparty ?? row.memo ?? '거래처 정보 없음'
+    const label = counterpartyOf(row)
     const key = `${label}|${row.category}`
     const found = groups.get(key)
     if (found) {
@@ -341,7 +345,7 @@ function ScopedTransactionReview({
                   {unclassified.map((row) => (
                     <div className="tr-priority-row" key={row.eventId}>
                       <span className="tr-priority-copy">
-                        <strong>{row.counterparty ?? row.memo ?? '거래처 정보 없음'}</strong>
+                        <strong>{counterpartyOf(row)}</strong>
                         <small>
                           {transactionTime(row.occurredAt ?? row.expectedAt)} ·{' '}
                           {sourceTypeLabel(row.sourceType)} · {eventTypeLabel(row.eventType)}

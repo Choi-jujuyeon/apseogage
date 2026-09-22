@@ -1,6 +1,6 @@
 # 거래·분류 API
 
-> ID 접두사: `TX` · 등록 10건 · 기준 버전: v1.5
+> ID 접두사: `TX` · 등록 11건 · 기준 버전: v1.5
 
 거래 조회와 분류 규칙 계약을 관리한다. 공통 인증·오류·날짜·금액 규칙은 [API 공통 규약](../common.md)을 따른다.
 
@@ -10,7 +10,7 @@
 
 > **`TransactionCategory` 의 정본은 `financial.cash_flow_event.category` 컬럼 주석**(`V1__init_financial.sql`)이며 출처는 기획서 §21이다. `docs/ERD.sql` 도 같다.
 >
-> 12개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
+> 14개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `DEBT_PRINCIPAL` · `FINANCE_INCOME` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
 >
 > **`RENT` 은 분류가 아니라 `event_type` 이다.** 축을 섞으면 항상 0인 필드가 생긴다.
 >
@@ -30,6 +30,7 @@
 | `TX-08` | 예정 현금흐름 수정 | `PATCH` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
 | `TX-09` | 예정 현금흐름 삭제 | `DELETE` | `/businesses/{businessId}/stores/{storeId}/planned-cashflows/{plannedId}` | `REVIEW` | 김민서 |
 | `TX-10` | 이벤트 감사 추적 조회 | `GET` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/audit` | `REVIEW` | 김민서 |
+| `TX-11` | 일반 거래 분류 제안 | `POST` | `/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-suggestion` | `READY (2026-09-21 사용자 승인 범위)` | 320 후속 |
 
 ## 저장 계약 — CashFlowEvent 생성 규칙
 
@@ -105,7 +106,7 @@ Import 트랜잭션 밖에 두는 이유는 셋이다 — 이미 쌓인 원본�
 | `flow_status` | `OBSERVED` | 이미 일어난 사건이다 |
 | `affects_cash_balance` | **`false`** | BR-001 — 매출 발생 정보이며 계좌 현금 유입이 아니다 |
 | `occurred_at` | `sales_date` 의 KST 자정 | 집계 행은 발생 시각을 주지 않는다. 파생값이며 `event_metadata.derivedOccurredAt` 이 그 사실을 남긴다. 임의 기본값 |
-| `category` · `classification_source` · `review_status` | 계좌 경로와 같다 | 변환은 분류하지 않는다 |
+| `category` · `classification_source` · `review_status` | `SALES` · `RULE` · `NEEDS_REVIEW` | 2026-09-21 / 320 승인: POS 출처 규칙. confidence=1, user_confirmed=false. 기존 이벤트 갱신 없음 |
 
 `OBSERVED` 와 `affects_cash_balance = false` 가 같이 붙는다. "일어났는가" 와 "현금인가" 는
 다른 축이고, 섞으면 POS 매출을 둘 데가 없어진다. 현금이 되는 것은 정산 입금이며
@@ -316,7 +317,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | --- | --- | --- | --- | --- | --- |
 | from / to | 조회 기간 (최대 24개월) | String | 최근 3개월 | X | `2026-08-01` |
 | direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | 전체 | X | `OUT` |
-| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
+| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `DEBT_PRINCIPAL` \| `FINANCE_INCOME` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
 | status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | 전체 | X | `OBSERVED` |
 | classification | 분류 확정 상태. `UNCLASSIFIED` \| `NEEDS_REVIEW` \| `CONFIRMED` | String(ENUM) | 전체 | X | `UNCLASSIFIED` |
 | excluded | 분석 제외 거래 포함 | boolean | false | X | false |
@@ -351,11 +352,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | expectedAt | 예정일 (예정 건만) | String | X | `null` |
 | category | 분류. TransactionCategory | String(ENUM) | O | `FIXED_OPEX` |
 | counterparty | 거래 상대방 (마스킹 적용) | String | X | `김○○` |
-| memo | 적요 | String | X | `이체` |
+| memo | 사용자 메모 | String | X | `이체` |
+| description | 제공자 거래 적요. **마스킹하지 않는다** — 2026-09-21 결정. 계좌 거래의 절반이 `counterparty`·`memo` 가 모두 비어 화면이 금액만 보여주고 있었다. 적요에는 값이 있다 (`대출원금 상환`). 실계좌는 입금자 이름이 올 수 있어 실서비스 전 재검토 대상이다 (NFR-027) | String | X | `대출원금 상환` |
 | sourceType | 출처. `BANK` \| `POS` \| `SETTLEMENT_FILE` \| `LOAN` \| `USER` \| `SCENARIO` | String(ENUM) | O | `BANK` |
 | sourceId | 원본 식별자. 제공자가 준 원본 거래 ID 이며 우리가 발급한 공개 식별자가 아니다. `{접두어}_{ULID}` 형식을 따르지 않는다. **원본 이벤트가 있을 때만 값이 있다** (5절) | String | X | `"88213"` |
 | recurringPatternId | 연결된 반복 패턴 | String | X | `rp_01JC9` |
-| confidence | 분류 신뢰도. 0.85 이상 자동 적용, 0.60~0.85 검토 필요, 0.60 미만 UNKNOWN. 0.0~1.0 | number | X | 0.91 |
+| confidence | 분류 신뢰도. AI 제안은 0.60 미만 UNKNOWN, 그 이상도 사용자 확인 전 확정하지 않음. 0.0~1.0 | number | X | 0.91 |
 | classificationSource | 분류 출처. 사용자 확정이 Rule·AI보다 우선. `USER_INPUT` \| `MERCHANT_RULE` \| `AI_INTERPRETED` \| `FINANCIAL_DATA` \| `UNCLASSIFIED` | String(ENUM) | O | `MERCHANT_RULE` |
 | needsReview | 검토 필요 표시 | boolean | O | false |
 | excluded | 분석 제외 여부 | boolean | O | false |
@@ -379,6 +381,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
       "category": "FIXED_OPEX",
       "counterparty": "김○○",
       "memo": "이체",
+      "description": "대출원금 상환",
       "sourceType": "BANK",
       "sourceId": "88213",
       "recurringPatternId": "rp_01JC9",
@@ -1382,3 +1385,24 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId
 - [ ]  그 둘이 빈 객체 `{}` 로 나오지 않는가
 - [ ]  감사 축 컬럼이 생기기 전 버전의 `snapshots[]` 감사 축이 NULL 인가
 - [ ]  **같은 사업장 다른 매장의 거래가 `404`** 인가 (§1 경로의 `storeId` 가 범위 조건이다)
+
+
+## [TX-11] 일반 거래 분류 제안 — 2026-09-21 승인
+
+S15P21A308-320 / AI-007 · FR-NORM-008·009·011·013. 사용자 승인 범위는
+[후속 Spec](../../specs/2026-09-21-general-transaction-classification-320.md)을 따른다.
+
+`POST /businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-suggestion`
+본문 없음. 인증/사업장·매장 권한 필수. 원장·Twin을 변경하지 않는 명시적 단건 요청이며 자동 재시도하지 않는다.
+대상은 같은 매장의 제외되지 않은 OBSERVED BANK_TRANSACTION/POS_SALE이다.
+
+```json
+{"transactionId":"cfe_example","category":"SALES","confidence":1,"source":"MERCHANT_RULE","reason":"POS 매출 원본에 따른 매출 분류입니다. 계좌 입금과는 별개입니다.","needsConfirmation":true}
+```
+
+- category: TX-01 12종. confidence: 0..1. source: MERCHANT_RULE/AI_INTERPRETED/UNCLASSIFIED/USER_INPUT.
+- reason: 비어 있지 않은 500자 이하 설명. needsConfirmation: 항상 true. 제안 선택은 저장이 아니며 TX-02로 사용자가 확정한다.
+- 정보 부족/0.60 미만은 UNKNOWN/UNCLASSIFIED/0. 0.60~0.85는 낮은 신뢰도 안내. 신규 POS 정규화는 SALES/RULE로 시작하되 사용자 확정은 false.
+- 기존 사용자 분류를 우선 반환한다. 과거 UNKNOWN POS는 이 요청으로 제안만 받으며 일괄 변경하지 않는다.
+- 404 TRANSACTION_NOT_FOUND/RESOURCE_NOT_FOUND: 대상 없음/범위 밖. 409 CLASSIFICATION_SCOPE_CHANGED: AI 대기 중 근거 변경.
+- 502 AI_SCHEMA_ERROR, 503 AI_UNAVAILABLE, 429 AI_RATE_LIMITED: 오류 안내 후 수동 분류 가능. 가짜 성공·빈 제안으로 숨기지 않는다.

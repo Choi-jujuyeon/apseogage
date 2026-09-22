@@ -17,7 +17,7 @@ class RankSumEnumeratorTest {
 	void singleCardSingleMonth() {
 		var ranked = Map.of("card_a", List.of(YearMonth.of(2026, 9)));
 
-		var combos = RankSumEnumerator.enumerate(ranked).toList();
+		var combos = collect(ranked);
 
 		assertThat(combos).hasSize(1);
 		assertThat(combos.get(0)).containsEntry("card_a", YearMonth.of(2026, 9));
@@ -30,7 +30,7 @@ class RankSumEnumeratorTest {
 				"card_a", List.of(YearMonth.of(2026, 1), YearMonth.of(2026, 2), YearMonth.of(2026, 3)),
 				"card_b", List.of(YearMonth.of(2026, 6), YearMonth.of(2026, 7)));
 
-		var combos = RankSumEnumerator.enumerate(ranked).toList();
+		var combos = collect(ranked);
 
 		assertThat(combos).hasSize(3 * 2);
 	}
@@ -42,30 +42,31 @@ class RankSumEnumeratorTest {
 				"locked", List.of(YearMonth.of(2026, 5)),
 				"free", List.of(YearMonth.of(2026, 1), YearMonth.of(2026, 2), YearMonth.of(2026, 3)));
 
-		var combos = RankSumEnumerator.enumerate(ranked).toList();
+		var combos = collect(ranked);
 
 		assertThat(combos).hasSize(3);
 		assertThat(combos).allMatch(c -> c.get("locked").equals(YearMonth.of(2026, 5)));
 	}
 
 	@Test
-	@DisplayName("층 순서와 층 내부 정렬이 정확히 랭크합 오름차순 · 카드ID·월 오름차순이다")
+	@DisplayName("층 순서는 랭크합 오름차순, 층 내부는 랭크 사전식이다")
 	void enumeratesInExactRankSumThenCardIdThenMonthOrder() {
 		var ranked = Map.of(
 				"card_a", List.of(YearMonth.of(2026, 11), YearMonth.of(2026, 9)),
 				"card_b", List.of(YearMonth.of(2026, 10), YearMonth.of(2026, 2)));
 
-		var combos = RankSumEnumerator.enumerate(ranked).toList();
+		var combos = collect(ranked);
 
-		// layer0(sum=0): {a=11,b=10}
-		// layer1(sum=1): {a=11,b=2}, {a=9,b=10}  -- cardId asc(a<b) 비교 기준, a=9 < a=11 이므로 뒤 조합이 앞
-		// layer2(sum=2): {a=9,b=2}
+		// layer0(rankSum=0): (0,0) = {a=11,b=10}
+		// layer1(rankSum=1): (0,1) = {a=11,b=2}  ->  (1,0) = {a=9,b=10}
+		// layer2(rankSum=2): (1,1) = {a=9,b=2}
 		assertThat(combos).hasSize(4);
 		assertThat(combos.get(0)).isEqualTo(Map.of("card_a", YearMonth.of(2026, 11), "card_b", YearMonth.of(2026, 10)));
+		// 층 안에서는 랭크 번호가 작은 쪽이 앞이다 — 실제 월 값이 아니라 랭크로 비교한다.
+		// card_a 가 1등(랭크0)을 유지한 조합이, card_a 가 2등(랭크1)으로 양보한 조합보다 앞선다.
+		assertThat(combos.get(1)).isEqualTo(Map.of("card_a", YearMonth.of(2026, 11), "card_b", YearMonth.of(2026, 2)));
+		assertThat(combos.get(2)).isEqualTo(Map.of("card_a", YearMonth.of(2026, 9), "card_b", YearMonth.of(2026, 10)));
 		assertThat(combos.get(3)).isEqualTo(Map.of("card_a", YearMonth.of(2026, 9), "card_b", YearMonth.of(2026, 2)));
-		// layer1 의 두 조합은 card_a 값으로 먼저 비교되어 a=9 쪽이 앞선다
-		assertThat(combos.get(1)).isEqualTo(Map.of("card_a", YearMonth.of(2026, 9), "card_b", YearMonth.of(2026, 10)));
-		assertThat(combos.get(2)).isEqualTo(Map.of("card_a", YearMonth.of(2026, 11), "card_b", YearMonth.of(2026, 2)));
 	}
 
 	@Test
@@ -76,8 +77,8 @@ class RankSumEnumeratorTest {
 				"card_b", List.of(YearMonth.of(2026, 6), YearMonth.of(2026, 7), YearMonth.of(2026, 8)),
 				"card_c", List.of(YearMonth.of(2026, 4)));
 
-		var first = RankSumEnumerator.enumerate(ranked).toList();
-		var second = RankSumEnumerator.enumerate(ranked).toList();
+		var first = collect(ranked);
+		var second = collect(ranked);
 
 		assertThat(first).isEqualTo(second);
 		assertThat(first).hasSize(9);
@@ -88,13 +89,23 @@ class RankSumEnumeratorTest {
 	void rejectsEmptyMonthList() {
 		var ranked = Map.of("card_a", List.<YearMonth>of());
 
-		assertThatThrownBy(() -> RankSumEnumerator.enumerate(ranked).toList())
+		assertThatThrownBy(() -> collect(ranked))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
 	@DisplayName("입력이 비어 있으면 빈 스트림을 반환한다")
 	void emptyInputYieldsEmptyStream() {
-		assertThat(RankSumEnumerator.enumerate(Map.of()).toList()).isEmpty();
+		assertThat(collect(Map.of())).isEmpty();
+	}
+
+	/** 테스트 편의 — 콜백으로 밀려오는 조합을 순서대로 모은다. 프로덕션은 모으지 않는다. */
+	private static java.util.List<Map<String, YearMonth>> collect(Map<String, List<YearMonth>> ranked) {
+		var out = new java.util.ArrayList<Map<String, YearMonth>>();
+		RankSumEnumerator.forEach(ranked, combo -> {
+			out.add(combo);
+			return true;
+		});
+		return out;
 	}
 }

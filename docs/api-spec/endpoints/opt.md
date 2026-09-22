@@ -128,8 +128,17 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | 422 | `NO_SEARCHABLE_VARIABLE` · 모든 카드가 잠겨 탐색 변수 없음 |
 | 503 | `SIMULATION_INTAKE_UNAVAILABLE` · 접수 commit을 확인하지 못함. `jobId`를 반환하지 않는다 |
 
-`SEARCH_SPACE_TOO_LARGE`·`NO_SEARCHABLE_VARIABLE`은 **접수 단계**에서 탐색을 시작할 수 없는 경우다.
-탐색을 실행했으나 Hard Constraint를 만족하는 후보가 하나도 없는 경우는 **실패가 아니다.** Job은 `SUCCEEDED`로 끝나고 OPT-02가 `feasible: false`와 `conflicts`·`minimumRelaxations`·평가 후보 수를 반환한다 (FR-OPT-010, FR-OPT-002). 이 경우 프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다. 동기 배치 API의 `422 NO_VALID_PLACEMENT`는 이 비동기 결과를 대체하지 않는다.
+위 표는 `DEPRECATED` 시점(2026-09-14)의 계약을 보존한 것이다. **후속 계약은 [CARD-06](card.md)이며 세 줄이 다르다** (2026-09-21, Spec `2026-09-18-optimization-search-capacity`).
+
+| 이 표 | CARD-06의 현재 계약 |
+| --- | --- |
+| `409 OPTIMIZATION_ALREADY_RUNNING` | **없다.** 실행 중인 탐색이 있어도 거절하지 않고 `202 QUEUED`로 받는다. "사업장당 `RUNNING` 하나"(INF-004)는 워커 선점에서 지킨다 |
+| `422 SEARCH_SPACE_TOO_LARGE` · 조합 상한 초과 | **없다.** 넘으면 줄여서 탐색하고, 줄여도 못 미치면 그대로 탐색해 `BEST_SO_FAR`를 낸다(`FR-OPT-003`). 조합 수를 `long`으로 셀 수 없는 최대 부하(카드 20장 × 12개월 = `12²⁰`)도 거부하지 않는다 |
+| 동기 배치 API의 `422 NO_VALID_PLACEMENT` | **없다.** 동기 탐색 경로 자체가 사라졌다 |
+
+`NO_SEARCHABLE_VARIABLE`(모든 카드가 잠겨 탐색 변수가 없음)만 여전히 **접수 단계**의 거부다.
+
+탐색을 실행했으나 Hard Constraint를 만족하는 후보가 하나도 없는 경우는 **실패가 아니다.** Job은 `SUCCEEDED`로 끝나고 OPT-02가 `feasible: false`와 `conflicts`·`minimumRelaxations`·평가 후보 수를 반환한다 (FR-OPT-010, FR-OPT-002). 이 경우 프론트는 재시도 버튼이 아니라 제약 완화 안내를 보여준다.
 
 ---
 
@@ -280,7 +289,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
 | plans[].planId | Plan ID | String | O | `pln_1` |
 | plans[].perspective | 관점. `KEEP_RESERVE` \| `MAX_REVENUE`. **운영 유형 enum과 같은 값이다** (2026-09-14 OQ-043 — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종을 대체) | String(ENUM) | O | `KEEP_RESERVE` |
 | plans[].duplicateAcrossProfiles | 두 운영 유형의 1등이 같은 배치라 하나로 합쳤는지. `true`면 화면에 "두 유형 추천이 같습니다"를 표시한다 (`FR-OPT-008`) | boolean | O | false |
-| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035) | String | O | `현금 부족 없이 월말 목표 미달이 가장 작음` |
+| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035). 지키기형 문구는 정책 기준을 따라간다 — `V7_20260921`은 `월 순현금 유보 목표`, `V6_20260908`은 `월말 목표` | String | O | `현금 부족 없이 월 순현금 유보 목표 미달이 가장 작음 (미달 1개월, 합계 408000원)` |
 | plans[].rank | 해당 관점 안에서의 순위. 추천안은 항상 1 | number | O | 1 |
 | plans[].title | 표시명 | String | O | `안정성 우선` |
 | plans[].changes | 변경 내역 | Array | O | `[{}]` |

@@ -1,13 +1,21 @@
 import type { components } from '@/shared/api'
 import type { ApprovedAssumptions } from './assumptions'
+import { transactionCategories, type TransactionCategory } from '@/features/transaction-review/model'
 
 export interface TwinScope {
   userId: string
   businessId: string
   storeId: string
 }
-export type Twin = Omit<components['schemas']['TwinViewResponse'], 'assumptions'> & {
+export type DiagnosticCategory = { category: TransactionCategory; monthlyAverage: number; transactionCount: number }
+// Additive 481 response fields; absence remains compatible with older servers/snapshots.
+export type TwinDiagnostic = components['schemas']['TwinDiagnostic'] & {
+  monthlyAverageNetCashFlow?: number | null
+  monthlyAverageCashOutByCategory?: DiagnosticCategory[] | null
+}
+export type Twin = Omit<components['schemas']['TwinViewResponse'], 'assumptions' | 'diagnostic'> & {
   assumptions?: ApprovedAssumptions | null
+  diagnostic?: TwinDiagnostic
 }
 export type FrozenHeldCardEvidence = { evidenceKey: string; sourceId: string; kind: 'TRANSACTION' | 'BILL'; amount: number; date: string; status: string; billed: boolean; paymentStatus: string }
 export type FrozenDataProvenance = { kinds: string[]; testDataBased: boolean; datasets: { datasetVersion: string; manifestHash: string }[] }
@@ -26,6 +34,7 @@ export const twinScopeKey = (scope: TwinScope) =>
   JSON.stringify([scope.userId, scope.businessId, scope.storeId])
 export const money = (value: number | null | undefined) =>
   value == null ? '자료 부족' : `${value.toLocaleString('ko-KR')}원`
+export const monthLabel = (month: string) => `${Number(month.slice(5))}월`
 export function validVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
@@ -67,6 +76,18 @@ export function checkedTwin(value: Twin, scope: TwinScope, version?: number): Tw
   ])
   for (const row of [...d.analyzedMonths, ...d.completedComparisonMonths])
     amounts(row, ['cashIn', 'cashOut', 'netCashFlow'])
+  if (d.monthlyAverageNetCashFlow !== undefined) requireMoney(d.monthlyAverageNetCashFlow)
+  if (d.monthlyAverageCashOutByCategory != null) {
+    if (!Array.isArray(d.monthlyAverageCashOutByCategory)) throw new Error('비용 집계를 확인할 수 없어요.')
+    const seen = new Set<string>()
+    for (const row of d.monthlyAverageCashOutByCategory) {
+      if (!row || !transactionCategories.includes(row.category) || seen.has(row.category) ||
+          !Number.isSafeInteger(row.monthlyAverage) || row.monthlyAverage < 0 ||
+          !Number.isSafeInteger(row.transactionCount) || row.transactionCount < 0)
+        throw new Error('비용 집계를 확인할 수 없어요.')
+      seen.add(row.category)
+    }
+  }
   return value
 }
 export function checkedBaseline(value: Baseline, scope: TwinScope, version: number): Baseline {

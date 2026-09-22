@@ -40,7 +40,13 @@ public final class BaselineAssembler {
             var included = new ArrayList<String>();
             var excluded = new ArrayList<String>();
             long variable = 0, fixed = 0;
+            // "계산할 수 있는가" 와 "전부 아는가" 를 나눠 둔다.
+            // 합칠 항목이 하나라도 있으면 금액은 보여주되, 출처가 완전성을 진술하지 않았거나
+            // 버려진 항목이 있으면 dataStatus 를 INCOMPLETE 로 남겨 화면이 경고할 수 있게 한다.
+            // 비용이 적게 잡힐수록 순현금흐름이 좋게 나온다 — 위험을 감추는 방향이라
+            // 숫자와 불완전 표시를 반드시 함께 내보낸다 (FR-TWIN-008).
             boolean costsComplete = input.costCoverage() == Coverage.AVAILABLE && input.revenueCoverage() == Coverage.AVAILABLE;
+            boolean anyUsableCost = false;
             for (var component : input.costComponents()) {
                 if (component.effectiveFrom().isAfter(month.atEndOfMonth())
                         || component.effectiveTo() != null && component.effectiveTo().isBefore(month.atDay(1))) continue;
@@ -57,10 +63,13 @@ public final class BaselineAssembler {
                 if (!("USER_APPROVED".equals(component.source()) || "CONFIRMED_RECURRING".equals(component.source()))) {
                     costsComplete = false; continue;
                 }
+                anyUsableCost = true;
                 if (component.driver() == Driver.REVENUE) variable = Math.addExact(variable, won(BigDecimal.valueOf(sale.revenue()).multiply(component.rate())));
                 else fixed = Math.addExact(fixed, component.amount());
             }
-            Long cost = costsComplete ? Math.addExact(variable, fixed) : null;
+            // 항목이 0건이면 null 이다. 0원 을 쓰면 "비용이 없다" 는 거짓이 된다.
+            Long cost = anyUsableCost ? Math.addExact(variable, fixed) : null;
+            Long netCashFlow = cost == null || sale.revenue() == 0L && cost == 0L ? null : Math.subtractExact(sale.revenue(), cost);
             long remainingIn = 0, remainingOut = 0;
             for (var flow : cash.values()) {
                 if (flow.reconciliation() != Reconciliation.UNMATCHED || !flow.pendingAt(input.asOf())
@@ -76,7 +85,7 @@ public final class BaselineAssembler {
             }
             var status = new DataStatus(input.revenueCoverage(), costsComplete ? Coverage.AVAILABLE : Coverage.INCOMPLETE,
                     cashComplete ? Coverage.AVAILABLE : Coverage.INCOMPLETE);
-            months.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, cashIn, cashOut,
+            months.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, netCashFlow, cashIn, cashOut,
                     cashComplete ? remainingIn : null, cashComplete ? remainingOut : null, status, revenue.confidence(), included));
             denominator.add(new OperatingExpense(month.toString(), cost, status.cost(), included, excluded));
             profitability.add(new Profitability(month.toString(), costsComplete ? variable : null,
@@ -92,8 +101,11 @@ public final class BaselineAssembler {
         for (int i = 11; i >= 0; i--) analyzed.add(actualMonth(input, base.minusMonths(i)));
         for (int i = 12; i >= 1; i--) completed.add(actualMonth(input, base.minusMonths(i)));
         long sumIn = 0, sumOut = 0; int count = 0, transactions = 0, unclassified = 0;
-        for (var month : analyzed) {
-            if (!month.month().equals(base.toString()) && month.dataStatus() == Coverage.AVAILABLE) {
+        // 평균은 completed(= base-12 .. base-1) 로 낸다. analyzed 는 끝이 이번 달이라
+        // 거기서 이번 달을 빼면 11개월만 남는다. 12개월 평균이 필요하므로 완결된 12칸을 쓴다.
+        // analyzed 는 화면의 "분석 기간" 표시용으로 그대로 둔다 (계약이 둘을 구분한다).
+        for (var month : completed) {
+            if (month.dataStatus() == Coverage.AVAILABLE) {
                 sumIn = Math.addExact(sumIn, month.cashIn()); sumOut = Math.addExact(sumOut, month.cashOut()); count++;
             }
         }
@@ -101,7 +113,11 @@ public final class BaselineAssembler {
         for (var row : input.actualCash()) {
             if (row.occurredAt().isBefore(start) || row.occurredAt().isAfter(input.asOf())) continue;
             transactions = Math.incrementExact(transactions);
-            if (row.category() == null || "UNCLASSIFIED".equals(row.category())) unclassified = Math.incrementExact(unclassified);
+            // 저장되는 미분류 값은 'UNKNOWN' 이다. 'UNCLASSIFIED' 만 보면 한 건도 세지 않아
+            // 미분류가 225건인데 화면이 "확인할 거래 0건" 을 띄운다 (2026-09-21 운영 실측).
+            // TransactionListReader · AnomalyEvidenceReader 와 같은 기준을 쓴다.
+            if (row.category() == null || "UNKNOWN".equals(row.category())
+                    || "UNCLASSIFIED".equals(row.category())) unclassified = Math.incrementExact(unclassified);
         }
         var current = analyzed.getLast();
         return new Diagnostic(start, input.asOf(), transactions, input.recurringPatternCount(), unclassified,

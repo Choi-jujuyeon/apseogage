@@ -28,7 +28,6 @@ import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
 import com.ssafy.apseogage.simulation.engine.domain.TwelveMonthSummary;
 import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutor;
-import com.ssafy.apseogage.simulation.optimization.application.SearchSpaceReducer;
 import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
 import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
@@ -137,8 +136,7 @@ public class SimulationJobWorker {
 	private final String workerId;
 	private final JdbcTemplate jdbc;
 	private final int causeAttributionMaxCards;
-	private final SearchSpaceReducer searchSpaceReducer;
-	private final long optimizationNTarget;
+	private final long optimizationNMax;
 	private final long optimizationNFloor;
 	/** BE-041 — ACTIVE 자동 재평가의 위험도 변화 발행. 결과 저장과 같은 트랜잭션에서 부른다. */
 	private final ScenarioRiskChangePublisher riskChangePublisher;
@@ -158,11 +156,7 @@ public class SimulationJobWorker {
 			// BE-025, Spec 2026-09-11-baseline-plan-comparison §예외상황 5 — leave-one-out 은
 			// 카드 N 장에 N+2 회 엔진을 돈다. BE-025-1 로 카드 전개가 붙어 이제 실제로 도달한다.
 			@Value("${apseogage.simulation.cause-attribution.max-cards:50}") int causeAttributionMaxCards,
-			// AI-003, Spec 2026-09-14-ai003-track-b-search-reduction. 빈이 없으면(AI Service
-			// 미연동, apseogage.ai.base-url 미설정) Optional 이 비어 있고 Track A로만 동작한다
-			// (FR-AI-013) — ExplanationNarrator와 같은 패턴.
-			Optional<SearchSpaceReducer> searchSpaceReducer,
-			@Value("${apseogage.optimization.n-target:200}") long optimizationNTarget,
+			@Value("${apseogage.optimization.n-max:1000000}") long optimizationNMax,
 			@Value("${apseogage.optimization.n-floor:20}") long optimizationNFloor,
 			// BE-041, Spec 2026-09-14-be041-active-auto-reevaluation §구현범위 8~9.
 			ScenarioRiskChangePublisher riskChangePublisher,
@@ -186,8 +180,7 @@ public class SimulationJobWorker {
 		this.workerId = workerId;
 		this.jdbc = jdbc;
 		this.causeAttributionMaxCards = causeAttributionMaxCards;
-		this.searchSpaceReducer = searchSpaceReducer.orElse(null);
-		this.optimizationNTarget = optimizationNTarget;
+		this.optimizationNMax = optimizationNMax;
 		this.optimizationNFloor = optimizationNFloor;
 		this.riskChangePublisher = riskChangePublisher;
 		meters.gauge("simulation_jobs_running", running);
@@ -423,11 +416,17 @@ public class SimulationJobWorker {
 			// 정책이 없으면(BASELINE) 목표도 없다 — Twin 정규화가 이미 monthlyGoals=null 로 넘긴 그대로 쓴다.
 			operatingPolicy = resolveOperatingPolicy(job.getScenarioVersionId());
 			MonthlyProjectionInput monthlyInput = projections.monthly();
+			// V7 분모(BE-047) — 이 경로(SIM-01 최종 실행)는 탐색이 없어 "결정 중인 카드"가 없다.
+			// 순수 Twin 을 기준으로 쓴다. V6 이면 MonthlyGoals.of 가 쓰지 않으므로 헛돌리지 않게
+			// 정책이 V7 일 때만 계산한다.
+			List<Money> baselineNetCashflow = operatingPolicy != null && operatingPolicy.isNetCashflowGoal()
+					? OptimizationJobExecutor.computeBaselineNetCashflow(monthlyInput)
+					: null;
 			if (operatingPolicy != null) {
 				// Frozen revenue is independent of cash readiness; unavailable revenue stays null.
 				List<Money> baselineRevenue = projections.baselineRevenue();
 				Money storeReserveWish = monthlyInput.minimumReserve();
-				monthlyGoals = MonthlyGoals.of(operatingPolicy, baselineRevenue, storeReserveWish);
+				monthlyGoals = MonthlyGoals.of(operatingPolicy, baselineRevenue, baselineNetCashflow, storeReserveWish);
 				if (monthlyGoals != null) {
 					monthlyInput = monthlyInput.withMonthlyGoals(monthlyGoals.targetBalance());
 				}
@@ -478,7 +477,8 @@ public class SimulationJobWorker {
 				OptimizationJobExecutor.PlacementEvaluation placement =
 						OptimizationJobExecutor.computePlacement(
 								placedCards, monthlyInput, operatingPolicy,
-								projections.baselineRevenue(), projections.baselineOperatingExpense());
+								projections.baselineRevenue(), baselineNetCashflow,
+								projections.baselineOperatingExpense());
 				// planInput 은 반드시 placement 가 만든 입력이어야 한다 — CauseAttribution 이
 				// cardGroups 의 흐름이 planInput.entries() 에 실제로 있는지 검사한다.
 				planInput = placement.planInput();
@@ -657,10 +657,11 @@ public class SimulationJobWorker {
 	 * 같다 — {@code OptimizationJobExecutor}가 그 공통 부분이다. 이 메서드는 Track B 전용(Job 경유)
 	 * 진입점이다.
 	 *
-	 * <p><b>AI-003 축소 연동</b>(Spec 2026-09-14-ai003-track-b-search-reduction)은 {@link
-	 * #searchSpaceReducer}가 있고 {@code N > }{@link #optimizationNTarget}일 때만 시도한다.
-	 * 미연동·장애·재검증 실패는 전부 {@code reduced=false} 원본 탐색공간 전수 탐색으로
-	 * 흡수한다(FR-AI-013) — Job이 멈추지 않는다.
+	 * <p><b>탐색공간 축소</b>는 {@code N > }{@link #optimizationNMax} 일 때만 돈다. 결정론적
+	 * Backend 계산이고({@code SearchSpaceTrimmer}) 외부 호출이 없다 — 예전에는 AI-I04 에 맡겼는데
+	 * 실측에서 목표 도달에 실패해 2026-09-21 에 걷어냈다(Spec 2026-09-18-optimization-search-capacity
+	 * §6). 줄여도 목표에 못 미치면 <b>거절하지 않고</b> 그대로 전수 탐색한다 — 예산이 다하면
+	 * {@code BEST_SO_FAR} 다(FR-OPT-003, FR-AI-013).
 	 */
 	private String runOptimization(Execution ctx, Instant startedAt) {
 		SimulationJob job = ctx.job;
@@ -683,10 +684,10 @@ public class SimulationJobWorker {
 		} catch (IllegalArgumentException e) {
 			throw new Failure(JobFailure.INVALID_JOB_INPUT, e);
 		}
-		// 여기서 CALCULATING 을 찍지 않는다 — 축소(REDUCING)가 CALCULATING 앞에 와야 한다
-		// (계약 JOB-01, AI-012). 단계는 claim 시 넣은 PREPARING 으로 남아 있다가,
-		// 축소를 타면 REDUCING, 탐색이 시작될 때 CALCULATING 으로 넘어간다 — 그 신호는
-		// N 을 아는 OptimizationJobExecutor 가 준다(REVIEW HIGH-1 정정).
+		// 여기서 CALCULATING 을 찍지 않는다. 단계는 claim 시 넣은 PREPARING 으로 남아 있다가
+		// 탐색이 실제로 시작될 때 CALCULATING 으로 넘어간다 — 그 신호는 축소를 타는지 아는
+		// OptimizationJobExecutor 가 준다(REVIEW HIGH-1 정정). 축소를 타면 준비 구간이 조금
+		// 길어질 뿐 별도 단계로 보이지 않는다(2026-09-21 — REDUCING 진행률 제거).
 		checkpoint(ctx);
 
 		OperatingPolicy policy;
@@ -708,42 +709,36 @@ public class SimulationJobWorker {
 
 		OptimizationJobExecutor.ExecutionResult executed;
 		try {
+			// 탐색에는 Job 마감이 아니라 "저장 유예를 뺀" 마감을 준다. 마감을 그대로 주면
+			// 탐색이 BEST_SO_FAR 를 들고 돌아온 순간 이미 마감이라, 바로 아래 checkpoint 가
+			// JOB_EXECUTION_TIMEOUT 으로 Job 을 죽이고 부분 결과가 통째로 버려진다
+			// (JobWorkerProperties#searchBudgetFor 주석 참조).
+			Instant searchDeadline = ctx.deadline.minus(props.optimizationPersistenceMargin());
 			// One frozen Snapshot supplies both search and subsequent winner/candidate evaluation.
 			executed = OptimizationJobExecutor.runWithReduction(
 					storedCards, projections.monthly(), policy,
 					projections.baselineRevenue(), projections.baselineOperatingExpense(),
-					input.tolerance(), ctx.deadline, clock,
-					searchSpaceReducer, optimizationNTarget, optimizationNFloor,
+					input.tolerance(), searchDeadline, clock,
+					optimizationNMax, optimizationNFloor,
 					cancelSignal(ctx),
-					// AI-012 — 축소 단계를 JOB-01 진행 정보로 옮긴다.
-					// PREPARING → REDUCING(0/3 → n/3) → CALCULATING 순서다. 축소를 안 타면
-					// REDUCING 없이 바로 CALCULATING 이다 — 어느 쪽인지는 N 을 아는 Executor 가
-					// 정한다. 진행 갱신 실패가 실행을 멈추면 안 되므로 전부 여기서 삼킨다 —
-					// 이 값들은 부가 정보이지 계산 결과가 아니다.
-					new SearchSpaceReducer.RoundProgressListener() {
-
-						@Override
-						public void onReductionStarted(int totalRounds) {
-							update(JobStage.REDUCING, ProgressUnit.ROUND, 0, totalRounds);
-						}
-
-						@Override
-						public void onRoundCompleted(int round, int totalRounds, long remainingN) {
-							update(JobStage.REDUCING, ProgressUnit.ROUND, round, totalRounds);
-						}
-
-						@Override
-						public void onSearchStarted() {
-							update(JobStage.CALCULATING, ProgressUnit.CANDIDATE, 0, null);
-						}
-
-						private void update(JobStage stage, ProgressUnit unit, int processed, Integer total) {
-							try {
-								progress(ctx, stage, unit, processed, total);
-							} catch (RuntimeException e) {
-								log.warn("{} 진행률 갱신 실패 — 실행은 계속한다. jobId={}",
-										stage, job.getPublicId(), e);
-							}
+					// 탐색이 시작될 때 PREPARING → CALCULATING 으로 넘긴다. 축소를 탔는지는
+					// N 을 아는 Executor 만 알기 때문에 그쪽이 신호를 준다.
+					//
+					// 축소 단계(REDUCING) 진행률은 내보내지 않는다 (2026-09-21, Spec
+					// 2026-09-18-optimization-search-capacity §결정 ①). Backend 축소가 1초
+					// 미만이라 진행률 바가 화면에 뜰 시간이 없다 — 있어 봐야 깜빡이고 만다.
+					// JobStage.REDUCING·ProgressUnit.ROUND enum 과 DB CHECK 는 남겨 뒀다.
+					// 지우려면 Flyway 마이그레이션이 필요한데 얻는 것이 없고, AI 축소를
+					// 되살리면 그대로 쓴다.
+					//
+					// 진행 갱신 실패가 실행을 멈추면 안 되므로 여기서 삼킨다 — 이 값은 부가
+					// 정보이지 계산 결과가 아니다.
+					() -> {
+						try {
+							progress(ctx, JobStage.CALCULATING, ProgressUnit.CANDIDATE, 0, null);
+						} catch (RuntimeException e) {
+							log.warn("CALCULATING 진행률 갱신 실패 — 실행은 계속한다. jobId={}",
+									job.getPublicId(), e);
 						}
 					});
 		} catch (OptimizationJobExecutor.NoSearchableVariableException e) {
@@ -1249,9 +1244,11 @@ public class SimulationJobWorker {
 			Map<String, Object> m = new LinkedHashMap<>();
 			m.put("month", row.month().toString());
 			m.put("baselineRevenue", row.baselineRevenue() == null ? null : row.baselineRevenue().won());
+			m.put("baselineNetCashflow", row.baselineNetCashflow() == null ? null : row.baselineNetCashflow().won());
 			m.put("storeReserveWish", row.storeReserveWish().won());
 			m.put("targetBalance", row.targetBalance().won());
 			m.put("endingBalance", row.endingBalance().won());
+			m.put("netCashflow", row.netCashflow().won());
 			m.put("shortfall", row.shortfall().won());
 			monthly.add(m);
 		}

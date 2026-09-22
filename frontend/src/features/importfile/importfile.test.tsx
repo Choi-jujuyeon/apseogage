@@ -32,7 +32,7 @@ it('enables import for a selected business from the second list page', async () 
   await waitFor(() => expect(result.current.ready).toBe(true))
   expect(useSelectedBusiness.getState().businessId).toBe('biz_real')
 })
-function server(options: { partial?: boolean; failIntake?: boolean; noValid?: boolean; resultFails?: boolean; noStore?: boolean; failedJob?: boolean; failRetry?: boolean; pos?: boolean; expired?: boolean; missingColumns?: boolean } = {}) {
+function server(options: { partial?: boolean; failIntake?: boolean; noValid?: boolean; resultFails?: boolean; noStore?: boolean; failedJob?: boolean; failRetry?: boolean; pos?: boolean; expired?: boolean; missingColumns?: boolean; duplicate?: boolean } = {}) {
   const requests: { path: string; init?: RequestInit }[] = []
   let failed = false
   let retryFailed = false
@@ -40,6 +40,7 @@ function server(options: { partial?: boolean; failIntake?: boolean; noValid?: bo
     requests.push({ path, init })
     if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_real', primaryStoreId: options.noStore ? null : 'str_real', name: 'real', role: 'OWNER' }] })
     if (path.endsWith('/validate')) {
+      if (options.duplicate) return Response.json({ code: 'DUPLICATE_IMPORT', message: '이미 업로드한 파일입니다.', requestId: 'req_dup', details: [] }, { status: 409 })
       if (options.missingColumns) return Response.json({ code: 'FILE_COLUMN_MISSING', message: '파일에 필요한 항목이 없어요.', requestId: 'req_public', details: [{ field: 'salesDate', reason: '필수 열이 없어요.', value: null }] }, { status: 422 })
       return Response.json({ ...validation, ...(options.pos ? { importType: 'POS_STANDARD', fileName: 'pos.csv' } : {}), ...(options.expired ? { expiresAt: '2000-01-01T00:00:00Z' } : {}), ...(options.partial ? { validRows: 1, errorRows: 1, errors: [{ rowNumber: 2, column: '금액', reason: '금액 오류' }] } : {}), ...(options.noValid ? { validRows: 0 } : {}) })
     }
@@ -199,12 +200,12 @@ it('retains separate recovery records when the same user switches businesses', a
   await waitFor(() => expect(result.current.ready).toBe(true))
   act(() => result.current.add([new File(['a'], 'A.xlsx')]))
   await act(() => result.current.start(result.current.files[0]!.id))
+  // 사업장이 바뀌면 그 사업장의 복구 기록만 남는다 — biz_other 에는 아직 없으므로 빈다.
   act(() => useSelectedBusiness.getState().select('biz_other'))
-  await waitFor(() => expect(result.current.notice).toMatch(/^B/))
+  await waitFor(() => expect(result.current.files).toHaveLength(0))
   act(() => result.current.add([new File(['b'], 'B.xlsx')]))
   await act(() => result.current.start(result.current.files[0]!.id))
   act(() => useSelectedBusiness.getState().select('biz_real'))
-  await waitFor(() => expect(result.current.notice).toMatch(/^A/))
   await waitFor(() => expect(result.current.files[0]?.name).toBe('A.xlsx'))
   await waitFor(() => expect(result.current.files[0]?.status).toBe('saved'))
 })
@@ -253,3 +254,16 @@ it('requires an explicit choice for row errors and retries uncertain intake with
   const keys = requests.filter(r => r.path.endsWith('/imports')).map(r => new Headers(r.init?.headers).get('Idempotency-Key'))
   expect(keys[0]).toBeTruthy(); expect(keys[0]).toBe(keys[1])
 })
+
+
+it('같은 파일을 다시 올려도 막다른 오류로 세우지 않는다', async () => {
+  login(); server({ duplicate: true })
+  const { result } = renderHook(() => useDeliveryImport())
+  await waitFor(() => expect(result.current.ready).toBe(true))
+  act(() => result.current.add([new File(['x'], 'same.xlsx')]))
+  await act(() => result.current.start(result.current.files[0]!.id))
+
+  // 그 행은 앞서 저장돼 있다. 실패로 세우면 다음 단계로 갈 길이 없어진다.
+  expect(result.current.files[0]!.status).toBe('saved')
+  expect(result.current.files[0]!.message).toMatch(/이미 올린 파일이에요/)
+})

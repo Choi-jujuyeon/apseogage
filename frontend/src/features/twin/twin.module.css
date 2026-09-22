@@ -389,6 +389,7 @@
   cursor: pointer;
   flex: 1;
   min-width: 90px;
+  position: relative;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -429,21 +430,108 @@
   color: var(--text-title);
 }
 .bars {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  min-height: 158px;
+  height: 158px;
+  min-width: 780px;
   padding-top: 18px;
-  overflow-x: auto;
 }
 .bar {
+  all: unset;
+  cursor: pointer;
+  position: relative;
   flex: 1;
-  min-width: 62px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 7px;
-  font: var(--fw-regular) 11px/1.4 var(--font-num);
+  font: var(--fw-bold) 11px/1 var(--font-num);
+  color: var(--text-title);
+  font-variant-numeric: tabular-nums;
+}
+.bar > span {
+  white-space: nowrap;
+}
+.chartScroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+.costBars {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  height: 210px;
+  padding-top: 4px;
+}
+.costBar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-body);
+  font: var(--fw-bold) 12px/1.3 var(--font-ui);
+  white-space: nowrap;
+}
+.costBar strong { font: var(--fw-bold) 13px/1 var(--font-num); }
+.costBar small { font: var(--fw-regular) 11px/1.3 var(--font-num); color: var(--text-muted); }
+.costFill { width: 100%; }
+.bar:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.barMark {
+  position: absolute;
+  top: -18px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  color: var(--white);
+  font: var(--fw-bold) 9px/1.4 var(--font-ui);
+}
+.averageLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--ink-300);
+}
+.averageLabel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--text-muted);
+  font: var(--fw-regular) 10px/1 var(--font-ui);
+}
+.months {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-top: 24px;
+}
+.today {
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  white-space: nowrap;
+  background: var(--brand);
+  color: var(--white);
+  font: var(--fw-bold) 10px/1.4 var(--font-ui);
+}
+.today::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 4px);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 4px solid var(--brand);
 }
 .bar i {
   display: block;
@@ -483,4 +571,24 @@
   .metric strong {
     font-size: 20px;
   }
+}
+
+/* Existing report layout stays primary; operational detail is opt-in. */
+.calculationTools {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.calculationDetails {
+  color: var(--text-muted);
+  font: var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui);
+}
+.calculationDetails > summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.calculationTools:empty {
+  display: none;
 }

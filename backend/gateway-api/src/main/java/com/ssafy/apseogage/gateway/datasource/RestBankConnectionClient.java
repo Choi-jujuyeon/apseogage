@@ -92,7 +92,7 @@ public class RestBankConnectionClient {
             return out;
         }
         return fields(n,switch(kind){
-            case START -> "verificationId status verificationMethod bankName accountNumberMasked challengeHint attemptsRemaining expiresAt createdAt";
+            case START -> "verificationId status verificationMethod bankName accountNumberMasked challengeHint challengeCode attemptsRemaining expiresAt createdAt";
             case VERIFY -> "verificationId status bankName accountNumberMasked verifiedAt usableUntil";
             case CONNECT -> "dataSourceId type status adapterMode seedVersion displayName accountNumberMasked nextAction createdAt";
             case RECONNECT -> "dataSourceId type status adapterMode displayName accountNumberMasked nextAction reconnectedAt";

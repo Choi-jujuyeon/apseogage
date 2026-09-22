@@ -78,8 +78,8 @@ class SimulationJobWorkerUserContextTest {
         }
         var worker = new SimulationJobWorker(jobs, null, null, null,
                 new RestTwinSnapshotClient(baseUrl, "synthetic-system-token-0123456789-ab"), null, tx, new ObjectMapper(), Clock.systemUTC(),
-                new JobWorkerProperties(null, null, 3, null, null, null, 1), Runnable::run,
-                heartbeat, new SimpleMeterRegistry(), "test-worker", jdbc, 50, Optional.empty(), 200, 20, null,
+                new JobWorkerProperties(null, null, 3, null, null, null, null, 1), Runnable::run,
+                heartbeat, new SimpleMeterRegistry(), "test-worker", jdbc, 50, 1_000_000, 20, null,
                 Optional.empty());
         worker.dispatch("job_user");
         return jobs;

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
+import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.optimization.domain.AutoPlacementSearch;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.KeepReserveCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
@@ -217,10 +218,10 @@ class JdbcOptimizationRunRepositoryTest {
 		var result = new AutoPlacementSearch.Result(
 				OptimizationResultState.OPTIMAL, 1, 1, 0, candidates, List.of(), true, List.of());
 		var goal = new GoalEvaluation(
-				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L),
-						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_800_000L), Money.of(200_000L))),
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_800_000L), Money.of(2_800_000L), Money.of(200_000L))),
 				1, Money.of(200_000L), Money.of(-200_000L), null, null, true,
-				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of("월말 자료 기반입니다."));
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of("월말 자료 기반입니다."), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
 
 		String publicId = repository.save(
 				simulationJobId, scenarioVersionId, 999L, "1.0.0", result,
@@ -250,10 +251,10 @@ class JdbcOptimizationRunRepositoryTest {
 		var result = new AutoPlacementSearch.Result(
 				OptimizationResultState.OPTIMAL, 1, 1, 0, List.of(candidate), List.of(), true, List.of());
 		var goal = new GoalEvaluation(
-				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L),
-						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_800_000L), Money.of(200_000L))),
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_800_000L), Money.of(2_800_000L), Money.of(200_000L))),
 				1, Money.of(200_000L), Money.of(-200_000L), null, null, true,
-				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of());
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of(), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
 		var persistable = List.of(new AutoPlacementSearch.PersistableCandidate(
 				"c1", "KEEP_RESERVE", 1, false, true, false,
 				"현금 부족 없이 월말 목표 미달이 가장 작음 (미달 1개월, 합계 200000원)", List.of(assignment("card_a", 10)), goal));
@@ -343,15 +344,15 @@ class JdbcOptimizationRunRepositoryTest {
 	@Test
 	void findImprovementSuggestionsReturnsSameProfileNonDuplicateCandidatesInRankOrder() {
 		var goal1 = new GoalEvaluation(
-				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L),
-						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_900_000L), Money.of(100_000L))),
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_900_000L), Money.of(2_900_000L), Money.of(100_000L))),
 				1, Money.of(100_000L), Money.of(-100_000L), null, null, true,
-				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of());
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of(), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
 		var goal2 = new GoalEvaluation(
-				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L),
-						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_500_000L), Money.of(500_000L))),
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_500_000L), Money.of(2_500_000L), Money.of(500_000L))),
 				1, Money.of(500_000L), Money.of(-500_000L), null, null, true,
-				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of());
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of(), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
 		var candidates = List.of(
 				new KeepReserveCandidate("c1", Money.of(100_000L), 1, Money.of(2_900_000L),
 						List.of(assignment("card_a", 10))),
@@ -409,10 +410,10 @@ class JdbcOptimizationRunRepositoryTest {
 	@Test
 	void findImprovementSuggestionsFiltersByPerspectiveAndLimitsCount() {
 		var goal = new GoalEvaluation(
-				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L),
-						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_900_000L), Money.of(100_000L))),
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_900_000L), Money.of(2_900_000L), Money.of(100_000L))),
 				1, Money.of(100_000L), Money.of(-100_000L), null, null, true,
-				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of());
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of(), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
 		var candidates = List.of(new KeepReserveCandidate("c1", Money.of(100_000L), 1, Money.of(2_900_000L),
 				List.of(assignment("card_a", 10))));
 		var result = new AutoPlacementSearch.Result(

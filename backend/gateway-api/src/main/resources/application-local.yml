@@ -23,6 +23,8 @@ apseogage:
     base-url: http://localhost:${NOTIFICATION_PORT:8083}
   auth:
     base-url: http://localhost:${AUTH_PORT:8084}
+  financial:
+    base-url: http://localhost:${FINANCIAL_PORT:8081}
   # 로컬 IDE 에서 simulation-service 를 함께 띄웠을 때의 접수 경로 (OQ-012).
   simulation:
     base-url: http://localhost:${SIMULATION_PORT:8082}

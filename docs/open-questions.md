@@ -2320,3 +2320,52 @@ manifest SHA-256 으로 검증**한다. INF-003 의 "복사본도 SHA-256 을 �
 **반영해야 할 곳(결정 시)**: `frontend/src/pages/ui/simulation.tsx`(`SimType`·`SimPlace`), `frontend/src/pages/ui/simulation-result.tsx`(`SALES_M` 정의), `frontend/src/pages/ui/diagnostics.tsx`, `docs/FRONTEND_PROTOTYPE_CONTRACT.md` FE-010·FE-013 행.
 
 **관련 Spec**: `docs/specs/2026-09-17-sim-when-type-steps-fe013.md` (§제외 범위), `docs/specs/2026-09-17-card-effect-modal-fe011.md` (MR 1)
+
+---
+
+## OQ-058 — `SEARCH_SPACE_TOO_LARGE` 를 접수 시점에 던지는가, 축소 후에 던지는가
+
+**상태**: `RESOLVED` (2026-09-21). **둘 다 아니다 — 상한 자체를 없애 질문이 소멸했다.**
+
+**결론**: `FR-OPT-003`은 "상한을 넘으면 **범위 축소를 적용**하라"이지 거절하라가 아니다. 그래서 접수 시점 상한과 축소 후 상한을 **모두 제거**했다. 줄여도 목표에 못 미치면 그대로 전수 탐색하고, 예산이 다하면 좋은 조합부터 본 만큼으로 `BEST_SO_FAR`를 낸다. 열거가 랭크합 순서로 돌기 때문에 중간에 끊겨도 "각 카드 최선안에서 k칸 이내로 양보한 조합은 전부 봤다"가 성립한다.
+
+애초에 그 상한은 `OutOfMemoryError`를 막으려던 것이었는데, 열거 스트리밍(`RankSumEnumerator.forEach`)과 후보 경계 힙(`AutoPlacementSearch`, 10,000개)으로 **메모리가 상수**가 됐다. 막을 이유가 사라진 자리에 거절만 남으면 `FR-AI-013`(AI 장애에도 경로 유지)까지 깬다.
+
+남는 접수 거부는 **셀 수 없는 입력**(`long` 오버플로) 하나뿐이다 — 축소기에 넘길 `currentN` 자체를 만들 수 없기 때문이다.
+
+**최종 코드 상태** (2026-09-21):
+- `OptimizationJobExecutor.SearchSpaceTooLargeException` — 삭제
+- `JobFailure.SEARCH_SPACE_TOO_LARGE` — 삭제
+- `SimulationJobWorker` 의 해당 `catch` — 삭제
+- `OperatingProfileService` — 오버플로만 `422 SEARCH_SPACE_TOO_LARGE`
+
+**정정한 문서**: `card.md` CARD-06 오류표·검증 항목, `opt.md` OPT-01 §4 (`DEPRECATED` 절이라 당시 계약을 보존하고 후속 계약과의 차이표를 덧붙였다).
+
+**근거 Spec**: `docs/specs/2026-09-18-optimization-search-capacity.md` §5
+
+<details>
+<summary>제기 당시 기록 (2026-09-18)</summary>
+
+**관련 요구사항**: `FR-OPT-003` — "탐색공간이 상한을 넘으면 **범위 축소 요청 또는 안전한 샘플링을 적용**해야 한다. / 무제한 탐색이 발생하지 않는다."
+
+**충돌하는 두 문서** (둘 다 `docs/api-spec/**`, 같은 등급):
+
+| 문서 | 문구 |
+|---|---|
+| `docs/api-spec/endpoints/card.md:1015` | "**축소 후에도** `N`이 상한을 넘어 탐색을 시작할 수 없음" |
+| `docs/api-spec/endpoints/opt.md:131` | "`SEARCH_SPACE_TOO_LARGE`·`NO_SEARCHABLE_VARIABLE`은 **접수 단계**에서 탐색을 시작할 수 없는 경우다" |
+
+**무엇이 문제였나**: 구현(`OperatingProfileService`, `S15P21A308-281`)이 opt.md 쪽을 따라 **접수 시점**에 상한(`n-hard-limit`, 기본 1,000,000)을 검사하고 422로 거절했다. 그런데 Track B(AI-011 LangGraph 탐색공간 축소)는 접수를 통과해야 호출된다. 결과적으로 **상한을 넘는 입력 — 즉 축소가 필요한 바로 그 입력 — 이 축소기에 도달하지 못했다.** AI 축소가 실제로 살아 있는 구간은 `n-target(200) < N ≤ 1,000,000` 뿐이었다.
+
+2026-09-18 실측: 카드 12장(허용월 12개 10장 + 5개 2장) = `12^10 × 5^2 = 1,547,934,105,600` 조합이 접수에서 422로 끊겼다.
+
+**판정 근거**: `FR-OPT-003`(우선순위 2위)이 상한 초과 시 **"축소를 적용하라"**이지 "거절하라"가 아니다. api-spec(5위)보다 상위다. 따라서 card.md 쪽이 맞다. opt.md의 해당 문장은 `OPT-01`(`DEPRECATED`) 절에 있다.
+
+**중간 정리 내용** (2026-09-18 — 3일 뒤 상한 제거로 다시 뒤집혔다):
+- `OperatingProfileService` — 접수 시점 크기 상한 제거. `long` 오버플로(셀 수 없는 입력)만 422로 남긴다.
+- `OptimizationJobExecutor` — 축소를 적용한 **뒤** `n-hard-limit` 판정. 넘으면 `SearchSpaceTooLargeException`.
+- `JobFailure.SEARCH_SPACE_TOO_LARGE` 추가(비재시도) — Worker 시점이라 HTTP 422 를 돌려줄 대상이 없다.
+
+**당시 정해야 했던 것**: `opt.md:131` 문구를 card.md 와 맞출 것인가, 아니면 두 경로(접수/Worker)를 문서에서 명시적으로 구분해 쓸 것인가.
+
+</details>
