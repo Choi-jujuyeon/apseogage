@@ -158,6 +158,9 @@ it('queries and pages inflows independently while keeping the outflow visible', 
   expect(await screen.findByText('급여 거래처')).toBeVisible()
   expect(screen.queryByText('해당 거래가 없습니다.')).not.toBeInTheDocument()
   expect(screen.getByLabelText('비용 성격: 인건비')).toBeVisible()
+  expect(screen.getByText('급여 거래처').parentElement).toContainElement(
+    screen.getByLabelText('비용 성격: 인건비'),
+  )
   const inflow = screen.getByRole('region', { name: '들어오는 돈' })
   await userEvent.click(within(inflow).getByRole('button', { name: /다음/ }))
   expect(await screen.findByText('입금 1')).toBeVisible()

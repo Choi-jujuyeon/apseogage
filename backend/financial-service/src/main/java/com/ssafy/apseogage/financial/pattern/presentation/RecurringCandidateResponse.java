@@ -1,6 +1,5 @@
 package com.ssafy.apseogage.financial.pattern.presentation;
 
-import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.pattern.application.RecurringCandidateView;
 import com.ssafy.apseogage.financial.pattern.domain.ClassificationSource;
 import com.ssafy.apseogage.financial.pattern.domain.Frequency;
@@ -107,18 +106,10 @@ public record RecurringCandidateResponse(
 		return p.getSuggestedCategory() != null ? p.getSuggestedCategory() : RecurringCategory.UNCLASSIFIED;
 	}
 
-	/**
-	 * 상대방. <b>급여성 후보만 가린다.</b>
-	 *
-	 * <p>급여성 반복의 상대방은 수취인, 즉 사람이다 (FR-NORM-007). 이름 원문을 응답에 두지
-	 * 않는다 (CLAUDE.md §9). 임대료·공과금·구독 같은 나머지 분류의 상대방은 정의상
-	 * 사업체라 그대로 둔다 — 가리면 "가○○○" 가 되어 어느 거래처인지 알 수 없다.
-	 *
-	 * <p>확정 분류가 있으면 그것으로 판단한다 — 사용자가 급여로 고쳤으면 그 순간부터 가린다.
-	 */
+	/** 사용자 요청에 따라 거래처명을 원문으로 표시한다 (2026-09-22). */
 	private static String counterpartyOf(RecurringPatternEntity p) {
 		String name = p.getMerchantNameNormalized();
-		return p.effectiveCategory() == RecurringCategory.PAYROLL ? MaskingRules.personName(name) : name;
+		return name;
 	}
 
 	/**

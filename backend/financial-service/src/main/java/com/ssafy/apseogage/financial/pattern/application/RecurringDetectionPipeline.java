@@ -105,7 +105,7 @@ public class RecurringDetectionPipeline {
             if (!unsupported && selected.stream().noneMatch(RecurringDetectionReader.Evidence::userDecided)
                     && applicable.isEmpty() && row.getCategorySource() == ClassificationSource.MERCHANT_RULE
                     && row.getSuggestedCategory() == RecurringCategory.UNCLASSIFIED
-                    && (!row.alternativeCategories().isEmpty() || !ClassificationSafeKeywords.extract(selected.stream()
+                    && (row.getMerchantNameNormalized() != null && !row.getMerchantNameNormalized().isBlank() || !row.alternativeCategories().isEmpty() || !com.ssafy.apseogage.financial.transaction.domain.ClassificationText.retain(selected.stream()
                             .map(e -> e.sample().description()).filter(Objects::nonNull).toList()).isEmpty())) pending.add(row);
         }
         var selected = pending.stream().sorted(Comparator.comparing(RecurringPatternEntity::getUpdatedAt)
