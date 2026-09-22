@@ -12,6 +12,8 @@ import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import type { Baseline } from '@/features/twin/model'
 import { TwinPlanGate } from '@/features/twin/TwinPlanEntry'
 import { PlanDialog } from '@/features/simulation-history/PlanDialog'
+import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
+import { SimulationGuide } from '@/features/simulation-guide/SimulationGuide'
 import { useQuery } from '@tanstack/react-query'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
@@ -91,6 +93,7 @@ function ScopedEditor({
   } | null>(null)
   const [effectEditor, setEffectEditor] = useState<{card: EditorScenario["cards"][number]; etag: string; scenarioId: string; twinVersion: number} | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
   const [inputError, setInputError] = useState<string | null>(null)
   const addKeys = useRef(new Map<string, string>())
   const activeCards = doc?.cards.filter((c) => c.status !== 'INACTIVE') ?? []
@@ -320,7 +323,7 @@ function ScopedEditor({
     content = (
       <p role={frozen.isError ? 'alert' : 'status'}>
         초안이 기준으로 삼은 예상 기간을 확인하고 있어요.
-        {frozen.isError && <button onClick={() => void frozen.refetch()}>다시 시도</button>}
+        {frozen.isError && <Button variant="secondary" size="sm" onClick={() => void frozen.refetch()}>다시 시도</Button>}
       </p>
     )
   else if (view === 'sim-when')
@@ -377,6 +380,8 @@ function ScopedEditor({
         simulationReady={simulationReady}
         scope={scope}
         draft={doc}
+        fallbackMonths={months}
+        amounts={amounts}
         state={state}
         onSchedule={() => onGo('sim-when')}
         onBack={() => onGo('sim-type')}
@@ -399,17 +404,29 @@ function ScopedEditor({
           style={{
             display: 'flex',
             justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
             font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)',
             color: 'var(--text-muted)',
           }}
         >
           <span>{doc.name} · 저장된 초안</span>
-          <button type="button" disabled={state.busy} onClick={() => setConfirmDiscard(true)}>
+          <div style={{ display: 'flex', gap: 8 }}>
+          <Button variant="ghost" size="sm" onClick={() => setGuideOpen(true)}>사용법 보기</Button>
+          <Button variant="ghost" size="sm" disabled={state.busy} onClick={() => setConfirmDiscard(true)}>
             새 계획
-          </button>
+          </Button>
+          </div>
         </div>
       )}
       {content}
+      {guideOpen && <PrototypeDialog label="시뮬레이션 사용법" onClose={() => setGuideOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(25, 22, 20, 0.4)', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+        <div style={{ background: 'var(--white)', borderRadius: 'var(--radius-xl)', padding: 24, boxSizing: 'border-box', width: 'min(960px, calc(100vw - 48px))', maxHeight: 'calc(100dvh - 48px)', overflowY: 'auto' }}>
+          <PrototypeDialogTitle style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }}>시뮬레이션 사용법</PrototypeDialogTitle>
+          <SimulationGuide review onClose={() => setGuideOpen(false)} />
+        </div>
+      </PrototypeDialog>}
       {effectEditor && <LiveCardEffects
         key={effectEditor.card.cardId}
         card={effectEditor.card}
@@ -418,17 +435,16 @@ function ScopedEditor({
         onReload={() => {setEffectEditor(null); void state.retry()}}
         onSave={effects => state.save((_latest, signal) => scenarioEditorApi.patchCard(scope, effectEditor.scenarioId, effectEditor.card.cardId, effectEditor.etag, {effects}, signal))}
       />}      {(state.error || inputError) && (
-        <div role="alert">
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: 16, border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', background: 'var(--white)', font: 'var(--fw-medium) var(--fs-sm)/1.6 var(--font-ui)' }}>
           {inputError || state.error}
-          <button
-            type="button"
+          <Button variant="secondary" size="sm"
             onClick={() => {
               setInputError(null)
               void state.retry()
             }}
           >
             저장된 초안 다시 확인
-          </button>
+          </Button>
         </div>
       )}
       {confirmDiscard && (
@@ -438,8 +454,8 @@ function ScopedEditor({
           title="초안 버리기"
           description="편집 중인 초안을 버리고 새 계획을 시작할까요?"
         >
-          <button onClick={() => setConfirmDiscard(false)}>계속 편집</button>
-          <button
+          <Button variant="secondary" onClick={() => setConfirmDiscard(false)}>계속 편집</Button>
+          <Button
             disabled={state.busy}
             onClick={async () => {
               if (await state.discard(true)) {
@@ -450,7 +466,7 @@ function ScopedEditor({
             }}
           >
             초안 버리기
-          </button>
+          </Button>
         </PlanDialog>
       )}
     </div>
@@ -463,15 +479,20 @@ function LivePlacement({
   onEditEffects,
   onBack,
   simulationReady,
+  fallbackMonths,
+  amounts,
 }: {
   state: ReturnType<typeof useLiveScenario>
   onSchedule: () => void
   scope: TwinScope
   simulationReady: boolean
+  fallbackMonths: string[]
+  amounts: Record<string, number>
   onEditEffects: (cardId: string) => void
   draft: EditorScenario
   onBack: () => void
 }) {
+  const Button = prototypeWindow.DS.Button
   const [pendingPlacement, setPendingPlacement] = useState<{layout: PlacementLayout; cardIds: string[]} | null>(null)
   const [placementError, setPlacementError] = useState<string | null>(null)
   const query = useQuery({
@@ -513,7 +534,7 @@ function LivePlacement({
       {({ start, blocked, panel, result }) => {
         const preview = simulationReady && !query.isError ? query.data : undefined
         const cards = draft.cards.filter((card) => card.status !== 'INACTIVE')
-        const months = preview?.monthly.map((row) => row.month) ?? []
+        const months = preview?.monthly.map((row) => row.month) ?? fallbackMonths
         const scheduleReady = cards.every(
           (card) =>
             card.runDurationMonths != null &&
@@ -533,11 +554,11 @@ function LivePlacement({
                     : !scheduleReady
                       ? '카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.'
                       : '저장된 계획의 미리보기예요.'}
-              {query.isError && <button onClick={() => void query.refetch()}>다시 시도</button>}
+              {query.isError && <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>다시 시도</Button>}
             </div>
             {panel}
             {result}
-            {recommendations.busy && <div role="status">{recommendations.message}{recommendations.cancel && <button onClick={() => void recommendations.cancel?.()}>추천 계산 취소</button>}</div>}
+            {recommendations.busy && <div role="status">{recommendations.message}{recommendations.cancel && <Button variant="secondary" size="sm" onClick={() => void recommendations.cancel?.()}>추천 계산 취소</Button>}</div>}
             {recommendations.error && <p role="alert">{recommendations.error}</p>}
             {recommendations.result && <PlanDialog open busy={state.busy} onClose={recommendations.close} title="추천 배치 확인" description="확인 후 반영하기를 눌러야 현재 계획이 바뀌어요.">
               <p>{recommendations.result.resultState === 'INFEASIBLE' ? '현금 부족 없이 실행할 수 있는 배치를 찾지 못했어요. 카드 금액·허용 월·고정 조건을 확인해 주세요.' : recommendations.result.resultState === 'OPTIMAL' ? '허용 범위 전체를 확인한 추천이에요.' : recommendations.result.resultState === 'BEST_IN_REDUCED' ? '탐색 범위를 줄여 찾은 안이에요. 전체 최적을 보장하지 않아요.' : '제한 시간까지 확인한 안이에요. 살펴보지 못한 배치가 있어요.'}</p>
@@ -552,39 +573,29 @@ function LivePlacement({
               </>}
               {recommendations.result.feasible && !recommendations.chosen?.approval && <p>이 결과에는 선택한 유형의 승인 정보가 없어요. 현재 초안에서 다시 추천을 확인해 주세요.</p>}
               {state.error && <p role="alert">{state.error}</p>}
-              <button disabled={state.busy} onClick={recommendations.close}>현재 배치 유지</button>
-              {recommendations.result.feasible && recommendations.chosen?.approval && <button disabled={state.busy || !!state.error} onClick={async()=>{
+              <Button variant="secondary" disabled={state.busy} onClick={recommendations.close}>현재 배치 유지</Button>
+              {recommendations.result.feasible && recommendations.chosen?.approval && <Button disabled={state.busy || !!state.error} onClick={async()=>{
                 const approval=recommendations.chosen!.approval!
                 const ok=await state.save((current,signal)=>{
                   if(current.scenarioVersion!==approval.source.scenarioVersion || current.twinVersion!==approval.source.twinVersion)throw Error('추천 기준이 바뀌었어요.')
                   return scenarioEditorApi.timeline(scope,current.scenarioId,{...approval,expectedScenarioVersion:approval.source.scenarioVersion},signal)
                 })
                 if(ok){recommendations.close();setPendingPlacement(null)}
-              }}>이 추천 반영하기</button>}
+              }}>이 추천 반영하기</Button>}
             </PlanDialog>}
           </>
         )
-        if (!preview || !scheduleReady)
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-              <prototypeWindow.SimStepBar at={3} />
-              <prototypeWindow.DS.Button onClick={onBack}>이전</prototypeWindow.DS.Button>
-              {status}
-              {cards.map(card => <button key={card.cardId} onClick={() => onEditEffects(card.cardId)}>{card.title} 효과 편집</button>)}
-              <prototypeWindow.DS.Button disabled>이 배치로 계산하기</prototypeWindow.DS.Button>
-            </div>
-          )
         const plans = Object.fromEntries(
           cards.map((card) => [
             card.cardId,
             {
-              starts: card.executionMonths.map((month) => months.indexOf(month)),
-              len: card.runDurationMonths!,
+              starts: card.executionMonths.map((month) => months.indexOf(month)).filter(index => index >= 0),
+              len: card.runDurationMonths ?? 1,
             },
           ]),
         )
         const spans = Object.fromEntries(
-          cards.map((card) => [
+          cards.filter(card => plans[card.cardId]!.starts.length > 0 && card.runDurationMonths != null && card.runDurationMonths > 0).map((card) => [
             card.cardId,
             [
               plans[card.cardId]!.starts[0]!,
@@ -594,11 +605,15 @@ function LivePlacement({
         )
         return (
           <prototypeWindow.SimPlace
-            key={draft.scenarioId + ':' + draft.scenarioVersion}
+            key={draft.scenarioId + ':' + draft.scenarioVersion + ':' + months.join(',')}
             picked={cards.map((card) => card.cardId)}
             plans={plans}
             spans={spans}
             live={{
+              previewReady: !!preview,
+              scheduleReady,
+              months,
+              amounts,
               busy: state.busy || query.isFetching || recommendations.busy,
               onRecommend: recommendations.request,
               error: state.error,
@@ -623,8 +638,8 @@ function LivePlacement({
                   else setPlacementError('일부 카드가 먼저 저장됐을 수 있어요. 초안을 다시 확인해도 나머지 배치 입력은 유지돼요.')
                 } catch (error) { setPlacementError(error instanceof Error ? error.message : '배치를 확인해 주세요.') }
               },
-              monthly: preview.monthly,
-              goals: preview.goalEvaluation?.monthly,
+              monthly: preview?.monthly ?? [],
+              goals: preview?.goalEvaluation?.monthly,
               labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
               onEditEffects,
               effectBands: Object.fromEntries(cards.map(card => [card.cardId,storedEffectBands(card, months)])),
@@ -639,7 +654,7 @@ function LivePlacement({
             onNext={start}
             executionStatus={<>{status}{placementError && <p role="alert">{placementError}</p>}</>}
             executionBlocked={
-              blocked || state.busy || recommendations.busy || !!state.error || query.isFetching || !simulationReady || cards.some((card) => card.status !== 'READY')
+              blocked || !preview || !scheduleReady || state.busy || recommendations.busy || !!state.error || query.isFetching || !simulationReady || cards.some((card) => card.status !== 'READY')
             }
           />
         )

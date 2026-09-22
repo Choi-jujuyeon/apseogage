@@ -311,7 +311,8 @@ it('reads an existing draft but does not request preview or execute while readin
   vi.stubGlobal('fetch', fetcher)
   open('sim-place', false)
   expect(await screen.findByText('실제 계획 · 저장된 초안')).toBeVisible()
-  expect(screen.getByRole('button', { name: '이 배치로 계산하기' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  expect(screen.getByText('AI 추천 배치')).toBeVisible()
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/preview'))).toBe(false)
 })
 
@@ -358,10 +359,66 @@ it('shows no sample curve or cards while the actual placement preview is unavail
   )
   open('sim-place')
   expect(await screen.findByText('지금 계획을 계산하는 중이에요.')).toBeVisible()
-  expect(screen.getByRole('button', { name: '이 배치로 계산하기' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  expect(screen.getByText('AI 추천 배치')).toBeVisible()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByText('직원 채용')).not.toBeInTheDocument()
   expect(screen.queryByText('매장 리모델링')).not.toBeInTheDocument()
+})
+
+it.each(['loading', 'error', 'missing-schedule'])('keeps the placement shell and saved card values for %s', async (condition) => {
+  const card = {
+    cardId: 'saved_ad', title: '저장한 광고', kind: 'DECISION', actionType: 'ADVERTISING',
+    status: 'INCOMPLETE', locked: false, scheduleMode: 'USER_SELECTED', allowedMonths: [],
+    executionMonths: condition === 'missing-schedule' ? [] : ['2026-10'],
+    runDurationMonths: condition === 'missing-schedule' ? null : 1,
+    effects: [{ effectId: 'direct_ad', effectRole: 'DIRECT', effectType: 'ONE_TIME_EXPENSE',
+      enabled: true, inputMode: 'DIRECT', value: 765432, valueUnit: 'KRW', direction: 'INCREASE',
+      amountBasis: 'TOTAL', confirmedByUser: true }],
+  }
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/preview')) {
+      if (condition === 'loading') return new Promise<Response>(() => {})
+      if (condition === 'error') return Response.json({ code: 'INCOMPLETE_CARD_EXISTS' }, { status: 422 })
+      return Response.json({ resultKind: 'PREVIEW', previewStatus: 'READY', inputVersion: 1, scenarioVersion: 1, twinVersion: 3,
+        monthly: Array.from({ length: 12 }, (_, i) => ({ month: `${2026 + Math.floor((9 + i) / 12)}-${String((9 + i) % 12 + 1).padStart(2, '0')}`, endingBalance: 500000, netCashFlow: 0 })) })
+    }
+    if (url.includes('?status=DRAFT')) return Response.json({ content: [empty], page: { totalElements: 1, totalPages: 1 } })
+    return Response.json({ ...empty, cards: [card] }, { headers: { ETag: '"1"' } })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  open('sim-place')
+  await screen.findByText('AI 추천 배치')
+  if (condition === 'error') await screen.findByText('미리보기를 계산하지 못했어요.')
+  if (condition === 'missing-schedule') await screen.findByText('카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.')
+  expect(screen.getAllByText('저장한 광고').length).toBeGreaterThan(0)
+  expect(screen.getByText('-76.5432만원')).toBeVisible()
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /1년 매출이 가장 많아지게/ })).toBeDisabled()
+  expect(screen.queryByText('매장 리모델링')).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/simulations'))).toBe(false)
+})
+
+it('reopens the guide without losing local card input or saving the draft', async () => {
+  const writes = vi.fn()
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (init?.method && init.method !== 'GET') writes()
+    if (url.includes('/card-presets')) return Response.json({ content: [preset], page: { number: 0, size: 100, totalElements: 1, totalPages: 1 } })
+    if (url.includes('?status=DRAFT')) return Response.json({ content: [empty], page: { totalElements: 1, totalPages: 1 } })
+    return Response.json(empty, { headers: { ETag: '"1"' } })
+  }))
+  open()
+  await userEvent.click(await screen.findByTitle('금액 고치기'))
+  await userEvent.type(screen.getByRole('textbox', { name: '서버 직원 채용 금액 (만원)' }), '123.45{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: '사용법 보기' }))
+  expect(screen.getByRole('dialog', { name: '시뮬레이션 사용법' })).toBeVisible()
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('123.45')
+  expect(writes).not.toHaveBeenCalled()
 })
 
 it('resumes separate stored cards from the same preset with names and amounts across back/forward navigation', async () => {
@@ -459,6 +516,7 @@ it('persists every execution occurrence and reloads the matching preview version
   }))
   open('sim-place')
   const first=await screen.findByRole('button',{name:/광고 이동 배치 1회차/})
+  await waitFor(() => expect(first).toBeEnabled())
   first.focus(); await userEvent.keyboard('{ArrowRight}')
   await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
   await waitFor(()=>expect(previews).toContain(2))
@@ -485,7 +543,7 @@ it('keeps the unsaved second placement after a partial save and explicit reload'
     return Response.json({...empty,cards,scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
   }))
   open('sim-place')
-  for(const i of [1,2]){const target=await screen.findByRole('button',{name:new RegExp('광고 '+i+' 배치 1회차')});target.focus();await userEvent.keyboard('{ArrowRight}')}
+  for(const i of [1,2]){const target=await screen.findByRole('button',{name:new RegExp('광고 '+i+' 배치 1회차')});await waitFor(()=>expect(target).toBeEnabled());target.focus();await userEvent.keyboard('{ArrowRight}')}
   await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
   await screen.findByText(/일부 카드가 먼저 저장/)
   fail=false

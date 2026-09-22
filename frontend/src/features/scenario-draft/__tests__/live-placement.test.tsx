@@ -1,4 +1,5 @@
-import { cleanup, screen } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderPrototype } from '@/app/prototype/renderPrototype'
 import userEvent from '@testing-library/user-event'
@@ -9,6 +10,42 @@ const monthly = Array.from({ length: 12 }, (_, i) => ({
   netCashFlow: 10000,
 }))
 afterEach(cleanup)
+it('keeps the placement scaffold without inventing a schedule or balance when preview is unavailable', async () => {
+  const edit = vi.fn()
+  const save = vi.fn()
+  const recommend = vi.fn()
+  renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{}} plans={{card_live:{starts:[],len:1}}}
+    live={{monthly:[],months:monthly.map(row=>row.month),previewReady:false,scheduleReady:false,
+      labels:{card_live:'확인할 광고'},locks:{},onSave:save,onRecommend:recommend,onEditEffects:edit}} />)
+  expect(screen.getByText('달마다 통장에 남는 돈')).toBeVisible()
+  expect(screen.getByText('아직 예상 잔액을 표시할 수 없어요')).toBeVisible()
+  expect(screen.getByText('1년 배치')).toBeVisible()
+  expect(screen.getByText('실행 월을 정해주세요')).toBeVisible()
+  expect(screen.queryByRole('button',{name:/확인할 광고 배치/})).not.toBeInTheDocument()
+  expect(screen.queryByText('월별 금액 표 보기')).not.toBeInTheDocument()
+  expect(screen.getByRole('button',{name:/결과 보기/})).toBeDisabled()
+  expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeDisabled()
+  expect(screen.getByRole('button',{name:/지키기형.*추천 확인/})).toBeDisabled()
+  await userEvent.click(screen.getByRole('button',{name:'확인할 광고 효과 편집'}))
+  expect(edit).toHaveBeenCalledWith('card_live')
+  expect(save).not.toHaveBeenCalled()
+  expect(recommend).not.toHaveBeenCalled()
+})
+it('shows the arriving preview in the existing placement scaffold', async () => {
+  function Harness() {
+    const [ready,setReady] = useState(false)
+    return <><button onClick={()=>setReady(true)}>계산 응답 도착</button>
+      <prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[1,2]}} plans={{card_live:{starts:[1],len:2}}}
+        live={{monthly:ready ? monthly : [],months:monthly.map(row=>row.month),previewReady:ready,scheduleReady:true,
+          labels:{card_live:'확인할 광고'},locks:{}}} /></>
+  }
+  renderPrototype(<Harness />)
+  expect(screen.getByText('아직 예상 잔액을 표시할 수 없어요')).toBeVisible()
+  await userEvent.click(screen.getByRole('button',{name:'계산 응답 도착'}))
+  expect(screen.queryByText('아직 예상 잔액을 표시할 수 없어요')).not.toBeInTheDocument()
+  expect(within(screen.getByRole('region',{name:'월별 예상 잔액 그래프 스크롤'})).getByText('123.45')).toBeVisible()
+  expect(screen.getByText('월별 금액 표 보기')).toBeVisible()
+})
 it('allows live movement and undo but requires saving before calculation', async () => {
   const save = vi.fn()
   renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[1,2]}}
