@@ -108,7 +108,7 @@ public class TwinViewService {
     }
     private static Map<String,Object> common(Frozen f) {
         var result=map("twinVersion",f.header().versionNo(),"asOf",f.header().asOf(),"baseDate",date(f.header().asOf()),
-                "availability","INCOMPLETE","simulationReady",false,"limitations",limitations(f.projection()));
+                "availability","INCOMPLETE","simulationReady",simulationReady(f.projection()),"limitations",limitations(f.projection()));
         result.put("readiness",f.approved()==null?map("monthly",false,"daily",false,"limitations",limitations(f.projection())):f.approved().readiness());
         if(f.approved()!=null) {
             result.put("assumptionVersion",f.approved().assumptionVersion());
@@ -116,6 +116,26 @@ public class TwinViewService {
         }
         return result;
     }
+    /**
+     * 새 시뮬레이션을 시작할 수 있는가.
+     *
+     * <p>직전까지 {@code false} 가 박혀 있어 어떤 자료를 넣어도 버튼이 열리지
+     * 않았다. 화면은 twin·baseline 의 {@code simulationReady} 를 둘 다 보는데
+     * 둘 다 이 메서드에서 나온다.
+     *
+     * <p>기준은 <b>예상 비용과 순현금흐름이 계산된 달이 하나라도 있는가</b> 다.
+     * 12개월 전부를 요구하지 않는다 — 반복 비용이 달 중간에 시작하면 첫 달은
+     * 집계에서 빠지며(일할 정책 미승인), 그 한 달 때문에 나머지 11개월로 할 수 있는
+     * 시뮬레이션을 막을 이유가 없다.
+     *
+     * <p>전부 비어 있으면 {@code false} 다. 그때는 진짜로 계산할 것이 없다.
+     */
+    private static boolean simulationReady(BaselineProjection p) {
+        var monthly = p.monthlyBaseline();
+        return monthly != null && monthly.stream()
+                .anyMatch(m -> m.cost() != null && m.netCashFlow() != null);
+    }
+
     private static List<String> limitations(BaselineProjection p) {
         var result=new LinkedHashSet<>(p.forecastBasis().limitations());
         result.add("COMPLETE_ENGINE_RESULT_UNAVAILABLE");result.add("SETTLEMENT_PATTERN_UNAVAILABLE");result.add("ASSUMPTIONS_UNAVAILABLE");
