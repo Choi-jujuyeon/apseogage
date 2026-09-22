@@ -1436,7 +1436,7 @@ const LFASSET = A;
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
     const baseStep = CONNECT_STEPS[step];
-    const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 돈이 오가는 계좌를 선택해 소유 확인 후 잔액과 거래내역을 수집해요.' }
+    const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 계좌를 선택해 소유 확인과 연결을 마쳐요. 거래내역은 마지막 분석하기에서 가져와요.' }
       : baseStep;
     const [fetching, setFetching] = React.useState(false);
     /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
@@ -1526,7 +1526,7 @@ const LFASSET = A;
       return () => controller.abort();
     }, [live, businessId, cardUserId, cardAccessToken, step, cardReload]);
     /*
-      카드 한 장을 연결하고 거래를 수집한다. 성공하면 수집 건수를, manage 모드면 null 을 준다.
+      카드 한 장의 연결만 완료한다. 거래 수집은 마지막 분석하기에서 실행한다.
       실패는 그대로 throw 한다 — 부른 쪽이 한 장짜리인지 여러 장짜리인지에 따라 다르게 다룬다.
 
       멱등키는 카드마다 따로다. 여러 장을 이어 연결할 때 한 벌을 돌려쓰면 두 번째 카드가
@@ -1544,39 +1544,8 @@ const LFASSET = A;
         manage.onClose('카드 연결을 확인했어요. 연결한 카드의 자세히 보기에서 지금 받기를 눌러 거래를 수집해 주세요.');
         return null;
       }
-      if (intent.retrySync) {
-        intent.syncKey = crypto.randomUUID();
-        intent.retrySync = false;
-      }
-      const accepted = await heldCardApi.sync(businessId, sourceId, intent.syncKey);
-      if (!isCurrent()) return null;
-      // Intake/replay reports only acceptance fields, even when its status is terminal.
-      let job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
-      if (!isCurrent()) return null;
-      /*
-        고정 1초로 두면 서버가 200ms 에 끝내도 1초를 기다린다. 처음엔 촘촘히 묻고
-        길어지면 간격을 늘린다 — 20번을 다 써도 총 대기는 예전과 비슷하게 유지된다.
-      */
-      const CARD_POLL_MS = [250, 400, 700, 1_200, 2_000];
-      for (let i = 0; i < 20 && ['QUEUED', 'RUNNING'].includes(job.status); i++) {
-        await new Promise(resolve => setTimeout(resolve, CARD_POLL_MS[Math.min(i, CARD_POLL_MS.length - 1)]));
-        if (!isCurrent()) return null;
-        job = await heldCardApi.syncJob(businessId, accepted.jobId, new AbortController().signal);
-        if (!isCurrent()) return null;
-      }
-      if (!isCurrent()) return null;
-      if (job.status === 'SUCCEEDED' && job.partial) {
-        const notice = seedPartialNotice(job, seedCards);
-        if (notice) { setCardPartial(notice); return job.processedCount; }
-        intent.retrySync = true;
-        throw new Error(`카드 거래가 일부만 수집됐어요 (${job.processedCount}건). 수집 상태를 확인하고 다시 수집해 주세요.`);
-      }
-      if (['FAILED', 'CANCELLED'].includes(job.status)) {
-        intent.retrySync = true;
-        throw new Error('카드 거래 수집이 실패했어요. 수집 상태를 확인하고 다시 수집해 주세요.');
-      }
-      if (job.status !== 'SUCCEEDED') throw new Error('카드 거래 수집이 아직 진행 중이에요. 잠시 후 다시 상태를 확인해 주세요.');
-      return job.processedCount;
+      // Onboarding only connects. Collection starts from the final analysis action.
+      return 0;
     };
     /** 사업장·계정이 그대로인 동안만 결과를 반영한다. 늦게 온 응답이 새 화면을 덮지 않게. */
     const scopeGuard = () => {
@@ -1624,7 +1593,7 @@ const LFASSET = A;
         setCardCollected(collected);
         setAutoCards(cards.length - failed.length);
         if (failed.length) {
-          setCardError(`카드 ${failed.length}장을 수집하지 못했어요 (${failed.join(' · ')}). 마이페이지에서 다시 수집해 주세요.`);
+          setCardError(`카드 ${failed.length}장을 연결하지 못했어요 (${failed.join(' · ')}). 카드 단계에서 다시 연결해 주세요.`);
           return false;
         }
         return true;
@@ -1651,11 +1620,11 @@ const LFASSET = A;
         : ['POS 매출 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
       picked.length
         ? ['계좌 ' + picked.length + '개', (lead?.bank || '') + ' ' + (lead?.no || '') + (picked.length > 1 ? ' 외 ' + (picked.length - 1) + '개' : ''),
-           live ? collectedRows.toLocaleString('ko-KR') + '건 수집' + (partialAcct ? ' · 일부 기간만 확보' : '') : '잔액 · 거래내역', true]
+           live ? '연결 완료 · 분석 시 거래 수집' : '잔액 · 거래내역', true]
         : ['계좌 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
       pickedCards.length
         ? ['카드 ' + pickedCards.length + '장', pickedCards[0].issuer + ' ' + pickedCards[0].no + (pickedCards.length > 1 ? ' 외 ' + (pickedCards.length - 1) + '장' : ''),
-           live && cardCollected !== null ? cardCollected.toLocaleString('ko-KR') + '건 수집' + (cardPartial ? ' · 일부 자료만 확보' : '') : '결제 내역 · 주차별 청구서', true]
+           live ? '연결 완료 · 분석 시 거래 수집' : '결제 내역 · 주차별 청구서', true]
         : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
       files.length
         ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '),
@@ -2186,8 +2155,8 @@ const LFASSET = A;
                 마이페이지(manage)는 이미 모달 안이라 덮개를 겹치지 않는다.
               */}
               {live && cardBusy && !manage && cur.cardPick
-                ? <Waiting label="카드 거래를 가져오고 있어요" phase="card" /> : null}
-              {cur.acctPick && live ? <BankAccounts reconnectSourceId={manage?.sourceId} collectingCards={!manage && cardBusy} onDone={connected => {
+                ? <Waiting label="카드 연결을 확인하고 있어요" tips={["카드 연결을 확인하고 있어요.", "거래 수집과 AI 분류는 마지막 분석하기에서 시작해요."]} /> : null}
+              {cur.acctPick && live ? <BankAccounts deferCollection={!manage} reconnectSourceId={manage?.sourceId} collectingCards={!manage && cardBusy} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
                 /*
                   계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
@@ -2305,8 +2274,8 @@ const LFASSET = A;
                   }
                   go();
                 }}>{fetching ? '불러오는 중…'
-                  : cardBusy ? (manage ? '카드 연결을 확인하는 중…' : '카드 거래를 수집하는 중…')
-                  : cur.cardPick && Object.values(cardIntent.current).some(i => i.retrySync) ? '카드 거래 다시 수집하기'
+                  : cardBusy ? (manage ? '카드 연결을 확인하는 중…' : '카드 연결을 확인하는 중…')
+                  : cur.cardPick && Object.values(cardIntent.current).some(i => i.retrySync) ? '카드 연결 다시 시도'
                   : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
@@ -2327,7 +2296,7 @@ const LFASSET = A;
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
                 <span style={{ font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>연결할 항목을 확인해 주세요</span>
                 <span style={{ font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {live ? '계좌의 실제 수집 결과를 확인해 주세요. 제공되지 않은 기간은 채우지 않으며 분석은 다음 단계에서 시작해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
+                  {live ? '연결한 자료를 확인해 주세요. 분석하기를 누르면 거래 수집부터 AI 분류·분석까지 한 번에 진행해요.' : '실제 연결 시 제공되는 과거 자료를 최대 3년까지 불러와요. 지금은 선택한 항목과 분석 과정을 미리 볼 수 있어요.'}
                 </span>
                 {/* 무엇을 했는지 한 줄로 먼저 말한다 — 네 줄을 다 읽어야 알 수 있으면 요약이 아니다. */}
                 <span style={{ font: 'var(--fw-bold) 14px/1.6 var(--font-ui)', color: 'var(--text-title)' }}>
@@ -2353,7 +2322,7 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <button type="button" style={authPrimary(false)} onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '저장된 자료 분석하기' : '분석 화면 미리보기'}</button>
+              <button type="button" style={authPrimary(false)} onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '분석하기' : '분석 화면 미리보기'}</button>
               <AuthBackLink onClick={() => setStep(0)}>연결 대상 수정</AuthBackLink>
             </div>
           )}

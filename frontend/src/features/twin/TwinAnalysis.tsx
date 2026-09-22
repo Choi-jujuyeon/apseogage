@@ -1,3 +1,5 @@
+import { collectBeforeAnalysis } from './collectBeforeAnalysis'
+import { Waiting } from '@/features/bank-connection/BankAccounts'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api'
@@ -10,7 +12,7 @@ import { versionCursor } from './selection'
 import { useTwinScope } from './useTwin'
 
 interface Props {
-  startFor?: { userId: string; businessId: string }
+  startFor?: { userId: string; businessId: string; collectionRequestId?: string }
   onDone?: (version: number) => void
   onConnections?: () => void
   onReview?: () => void
@@ -32,7 +34,26 @@ export function TwinAnalysis(props: Props) {
         )}
       </div>
     )
+  if (props.startFor?.collectionRequestId && props.startFor.userId === scope.userId && props.startFor.businessId === scope.businessId)
+    return <CollectedAnalysis key={twinScopeKey(scope)+props.startFor.collectionRequestId} scope={scope} {...props} />
   return <ConnectedAnalysis key={twinScopeKey(scope)} scope={scope} {...props} />
+}
+function CollectedAnalysis(props: Props & { scope: TwinScope }) {
+  const [done,setDone]=useState(false)
+  const [error,setError]=useState('')
+  const [attempt,setAttempt]=useState(0)
+  const [label,setLabel]=useState('연결한 거래 자료를 확인하고 있어요')
+  useEffect(()=>{
+    const controller=new AbortController()
+    setError('')
+    void collectBeforeAnalysis(props.scope.businessId,props.startFor!.collectionRequestId!,controller.signal,setLabel)
+      .then(()=>{if(!controller.signal.aborted)setDone(true)})
+      .catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'거래를 가져오지 못했어요.')})
+    return ()=>controller.abort()
+  },[props.scope.businessId,props.startFor?.collectionRequestId,attempt])
+  if(done)return <ConnectedAnalysis {...props}/>
+  if(error)return <div className={styles.panel}><h2>거래 수집을 마치지 못했어요</h2><p role="alert">{error}</p><p>완료한 항목은 유지하고 남은 거래를 다시 가져와요.</p><button className={styles.button} onClick={()=>setAttempt(v=>v+1)}>수집 다시 시도</button><button className={styles.button} onClick={props.onConnections}>연결 상태 확인</button></div>
+  return <Waiting label={label} onLeave={props.onConnections} tips={['계좌·카드 등 연결한 자료의 거래를 가져와요.','수집이 끝나면 AI 분류와 분석이 이어져요.']} />
 }
 function ConnectedAnalysis({
   scope,
