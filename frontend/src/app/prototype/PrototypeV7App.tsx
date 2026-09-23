@@ -287,7 +287,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         )
       },
       saved: {
-        render: () => <><PrototypeHistory live={live} onNew={requestNew} />{live && readiness.data && !readiness.error && !readiness.loading && !canCreate && <p>새 시뮬레이션 만들기에서 필요한 가정을 확인할 수 있어요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
+        render: () => <PrototypeHistory live={live} onNew={requestNew} />
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />
@@ -321,7 +321,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     };
     const [route, setView] = React.useState(fromHash);
     const view = route.split('?')[0];
-    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan', 'aichat'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {

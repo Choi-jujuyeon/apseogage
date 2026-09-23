@@ -105,6 +105,7 @@ function ScopedEditor({
     twinVersion: number
   } | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
+  const [preparing, setPreparing] = useState(false)
   const addKeys = useRef(new Map<string, string>())
   const activeCards = doc?.cards.filter((c) => c.status !== 'INACTIVE') ?? []
   const picked = input?.picked ?? activeCards.map((c) => c.cardId)
@@ -147,6 +148,10 @@ function ScopedEditor({
     if (simulationReady && (await state.begin())) onGo('sim-pick')
   }
   const createCustom = async (body: ReturnType<typeof customCardInput>, key: string) => {
+    if (!simulationReady) {
+      setPreparing(true)
+      return null
+    }
     let created: EditorCard | null = null
     const ok = await state.save(async (initial, signal) => {
       const response = await scenarioEditorApi.addCard(
@@ -162,7 +167,7 @@ function ScopedEditor({
       const latest = await scenarioEditorApi.detail(scope, initial.scenarioId, signal)
       created = latest.cards.find((card) => card.cardId === cardId) ?? null
       if (!created) throw Error('저장된 카드를 확인하지 못했어요.')
-    })
+    }, true)
     return ok ? created : null
   }
   const saveCards = async (
@@ -171,16 +176,20 @@ function ScopedEditor({
     presets: PublicCardPreset[],
   ) => {
     setInputError(null)
-    if (!doc) return
+    setInput({ picked: selection, amounts: values })
+    if (!simulationReady) {
+      setPreparing(true)
+      return
+    }
     try {
-      const commands = selection.map((id) => {
-        const existing = doc.cards.find((c) => c.presetId === id || c.cardId === id)
-        const preset = presets.find((p) => p.presetId === id)
-        if (existing) return { existing, value: values[id] }
-        if (!preset) throw Error('카드 기준을 확인해 주세요.')
-        return { body: cardCreateInput(preset, values[id]) }
-      })
       const ok = await state.save(async (initial, signal) => {
+        const commands = selection.map((id) => {
+          const existing = initial.cards.find((c) => c.presetId === id || c.cardId === id)
+          const preset = presets.find((p) => p.presetId === id)
+          if (existing) return { existing, value: values[id] }
+          if (!preset) throw Error('카드 기준을 확인해 주세요.')
+          return { body: cardCreateInput(preset, values[id]) }
+        })
         let latest = initial
         for (const command of commands) {
           if ('body' in command) {
@@ -238,7 +247,7 @@ function ScopedEditor({
           )
           latest = await scenarioEditorApi.detail(scope, latest.scenarioId, signal)
         }
-      })
+      }, true)
       if (ok) {
         setInput(null)
         onGo('sim-when')
@@ -307,14 +316,29 @@ function ScopedEditor({
   }
   const Button = prototypeWindow.DS.Button
   let content
-  if (state.loading) content = <p role="status">저장된 초안을 불러오는 중이에요.</p>
-  else if (!simulationReady && (!doc || view === 'sim-intro'))
+  if (view === 'sim-intro')
+    content = <prototypeWindow.SimIntro onNext={() => onGo('sim-pick')} onSkip={() => onGo('sim-pick')} />
+  else if (view === 'sim-pick' && !state.loading && !(preparing && !simulationReady))
+    content = (
+      <prototypeWindow.SimPick
+        persistenceEnabled
+        onCreateCustom={createCustom}
+        existingCards={doc?.cards ?? []}
+        saving={state.busy || state.loading}
+        recommendationContext={doc ? { businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion } : null}
+        classifier={twinVersion ? createCard10Classifier({ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc?.twinVersion ?? twinVersion }) : undefined}
+        picked={picked}
+        amounts={amounts}
+        onDraftChange={(p: string[], a: Record<string, number>) => setInput({ picked: p, amounts: a })}
+        onNext={saveCards}
+        onBack={() => onGo('sim-intro')}
+      />
+    )
+  else if (state.loading) content = <p role="status">저장된 초안을 불러오는 중이에요.</p>
+  else if (!simulationReady && (!doc || preparing))
     content = <TwinPlanGate>{null}</TwinPlanGate>
   else if (!doc)
-    content =
-      view === 'sim-intro' ? (
-        <prototypeWindow.SimIntro onNext={start} onSkip={start} />
-      ) : (
+    content = (
         <div>
           <p>선택한 가게에 편집 중인 계획이 없어요.</p>
           <Button onClick={start} disabled={state.busy || !!state.error}>
@@ -322,29 +346,6 @@ function ScopedEditor({
           </Button>
         </div>
       )
-  else if (view === 'sim-intro')
-    content = (
-      <prototypeWindow.SimIntro onNext={() => onGo('sim-pick')} onSkip={() => onGo('sim-pick')} />
-    )
-  else if (view === 'sim-pick')
-    content = (
-      <prototypeWindow.SimPick
-        key={doc.scenarioId}
-        persistenceEnabled
-        onCreateCustom={createCustom}
-        existingCards={doc.cards}
-        saving={state.busy}
-        recommendationContext={{ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion }}
-        classifier={createCard10Classifier({ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion })}
-        picked={picked}
-        amounts={amounts}
-        onDraftChange={(p: string[], a: Record<string, number>) =>
-          setInput({ picked: p, amounts: a })
-        }
-        onNext={saveCards}
-        onBack={() => onGo('sim-intro')}
-      />
-    )
   else if (view === 'sim-when' && !months.length)
     content = (
       <p role={frozen.isError ? 'alert' : 'status'}>

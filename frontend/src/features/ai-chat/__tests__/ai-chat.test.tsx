@@ -432,7 +432,7 @@ it.each(['상권 진단', '동네 평균과 비교'])(
   },
 )
 
-it('renders successive questions and answers in order in an unrestricted transcript', async () => {
+it('keeps successive answers in a scrollable transcript above the composer with one retention notice', async () => {
   let index = 0
   setup((path) =>
     Response.json(path.endsWith('/context') ? context : { ...answer, answer: '답변 ' + ++index }),
@@ -444,7 +444,9 @@ it('renders successive questions and answers in order in an unrestricted transcr
   const log = screen.getByRole('log', { name: 'AI 대화' })
   expect(log.textContent).toMatch(/첫 질문[\s\S]*답변 1[\s\S]*다음 질문[\s\S]*답변 2/)
   expect(log.style.maxHeight).toBe('')
-  expect(log.style.overflowY).toBe('')
+  expect(log.style.overflowY).toBe('auto')
+  expect(screen.getAllByText(context.retentionNotice)).toHaveLength(1)
+  expect(screen.queryByText(/AI에게는 계좌번호 없이 요약만 전달해요/)).not.toBeInTheDocument()
   const question = screen.getByText('첫 질문').parentElement!.parentElement!
   expect(question).toHaveStyle({ justifyContent: 'flex-end', flexShrink: '0' })
 })

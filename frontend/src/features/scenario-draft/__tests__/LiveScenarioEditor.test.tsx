@@ -97,6 +97,20 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   }
   return renderPrototype(<Harness />)
 }
+it.each([true, false])('opens card selection from the guide without creating a draft (ready=%s)', async (ready) => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('/card-presets')) return Response.json({ content: [preset], page: { number: 0, size: 100, totalElements: 1, totalPages: 1 } })
+    if (url.includes('?status=DRAFT')) return Response.json({ content: [], page: { totalElements: 0, totalPages: 0 } })
+    return Response.json({})
+  })
+  vi.stubGlobal('fetch', fetcher)
+  open('sim-intro', ready)
+  await userEvent.click(await screen.findByRole('button', { name: /시뮬레이션 시작하기/ }))
+  expect(await screen.findByText('서버 직원 채용')).toBeVisible()
+  expect(screen.queryByRole('button', { name: '계획 시작' })).not.toBeInTheDocument()
+  expect(fetcher.mock.calls.some(call => (call as unknown as [unknown, RequestInit])[1]?.method === 'POST')).toBe(false)
+})
 it('creates, restores and continues with a custom card through the public API', async () => {
   let document: any = structuredClone(empty)
   const requests: RequestInit[] = []
@@ -146,13 +160,18 @@ it('creates, restores and continues with a custom card through the public API', 
   await screen.findByRole('button', { name: '2026-10 시작' })
   expect(requests).toHaveLength(1)
 })
-it('resumes live cards and saves confirmed amount before showing dated schedule; no preview money defaults', async () => {
+it.each([true, false])('saves confirmed cards before showing dated schedule (existing draft=%s)', async (hasDraft) => {
   let document: unknown = empty
   const requests: RequestInit[] = []
+  const creates: RequestInit[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      if (url.endsWith('/scenarios') && init?.method === 'POST') {
+        creates.push(init)
+        return Response.json({ scenarioId: 'scn_1' })
+      }
       if (url.includes('/card-presets'))
         return Response.json({
           content: [preset],
@@ -181,8 +200,8 @@ it('resumes live cards and saves confirmed amount before showing dated schedule;
       }
       if (url.includes('?status=DRAFT'))
         return Response.json({
-          content: [{ scenarioId: 'scn_1' }],
-          page: { totalElements: 1, totalPages: 1 },
+          content: hasDraft ? [{ scenarioId: 'scn_1' }] : [],
+          page: { totalElements: hasDraft ? 1 : 0, totalPages: hasDraft ? 1 : 0 },
         })
       return Response.json(document, { headers: { ETag: '"2"' } })
     }),
@@ -201,6 +220,7 @@ it('resumes live cards and saves confirmed amount before showing dated schedule;
     expect(screen.getByRole('button', { name: '2026-10 시작' })).toBeInTheDocument(),
   )
   expect(requests).toHaveLength(1)
+  expect(creates).toHaveLength(hasDraft ? 0 : 1)
   expect(JSON.parse(String(requests[0]?.body)).effects[0].value).toBe(15000)
   expect(screen.getByRole('button', { name: /카드 배치하러 가기/ })).toBeDisabled()
 })
