@@ -1,3 +1,5 @@
+import { collectBeforeAnalysis } from './collectBeforeAnalysis'
+import { Waiting } from '@/features/bank-connection/BankAccounts'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api'
@@ -10,6 +12,7 @@ import { versionCursor } from './selection'
 import { useTwinScope } from './useTwin'
 
 interface Props {
+  startFor?: { userId: string; businessId: string; collectionRequestId?: string }
   onDone?: (version: number) => void
   onConnections?: () => void
   onReview?: () => void
@@ -31,19 +34,42 @@ export function TwinAnalysis(props: Props) {
         )}
       </div>
     )
+  if (props.startFor?.collectionRequestId && props.startFor.userId === scope.userId && props.startFor.businessId === scope.businessId)
+    return <CollectedAnalysis key={twinScopeKey(scope)+props.startFor.collectionRequestId} scope={scope} {...props} />
   return <ConnectedAnalysis key={twinScopeKey(scope)} scope={scope} {...props} />
+}
+function CollectedAnalysis(props: Props & { scope: TwinScope }) {
+  const [done,setDone]=useState(false)
+  const [error,setError]=useState('')
+  const [attempt,setAttempt]=useState(0)
+  const [label,setLabel]=useState('연결한 거래 자료를 확인하고 있어요')
+  useEffect(()=>{
+    const controller=new AbortController()
+    setError('')
+    void collectBeforeAnalysis(props.scope.businessId,props.startFor!.collectionRequestId!,controller.signal,setLabel)
+      .then(()=>{if(!controller.signal.aborted)setDone(true)})
+      .catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'거래를 가져오지 못했어요.')})
+    return ()=>controller.abort()
+  },[props.scope.businessId,props.startFor?.collectionRequestId,attempt])
+  if(done)return <ConnectedAnalysis {...props}/>
+  if(error)return <div className={styles.panel}><h2>거래 수집을 마치지 못했어요</h2><p role="alert">{error}</p><p>완료한 항목은 유지하고 남은 거래를 다시 가져와요.</p><button className={styles.button} onClick={()=>setAttempt(v=>v+1)}>수집 다시 시도</button><button className={styles.button} onClick={props.onConnections}>연결 상태 확인</button></div>
+  return <Waiting label={label} onLeave={props.onConnections} tips={['계좌·카드 등 연결한 자료의 거래를 가져와요.','수집이 끝나면 AI 분류와 분석이 이어져요.']} />
 }
 function ConnectedAnalysis({
   scope,
   onDone,
   onConnections,
   onReview,
+  startFor,
 }: Props & { scope: TwinScope }) {
   const jobScope = buildScope(scope)
   const state = useJobStatus({ scope: jobScope, adapter: twinJobAdapter, restoreLatest: true })
   const controller = useRef<AbortController | null>(null)
   const lock = useRef(false)
   const [selectedVersion, setSelectedVersion] = useState<number>()
+  const requested = startFor?.userId === scope.userId && startFor.businessId === scope.businessId
+  const requestedOnce = useRef(false)
+  const [requestAdopted, setRequestAdopted] = useState(false)
   useEffect(() => () => controller.current?.abort(), [])
   const intake = useMutation({
     retry: false,
@@ -73,6 +99,7 @@ function ConnectedAnalysis({
       const job = projectJob(await twinApi.job(scope, accepted.jobId, signal), jobScope)
       signal.throwIfAborted()
       state.adopt(job)
+      setRequestAdopted(true)
       sessionStorage.removeItem(keyName)
       sessionStorage.removeItem(reasonName)
     },
@@ -80,6 +107,18 @@ function ConnectedAnalysis({
       lock.current = false
     },
   })
+  // Only the explicit final collection button supplies startFor. Opening #sync never starts work.
+  useEffect(() => {
+    if (!requested || requestedOnce.current || state.loading || state.readError || lock.current) return
+    requestedOnce.current = true
+    if (state.job && ['QUEUED', 'RUNNING'].includes(state.job.status)) {
+      setRequestAdopted(true)
+      return
+    }
+    lock.current = true
+    intake.mutate()
+  }, [requested, state.loading, state.readError, state.job, intake])
+  const awaitingRequestedJob = requested && !requestAdopted
   const code = intake.error instanceof ApiError ? intake.error.body.code : undefined
   const needsReview = code === 'UNCONFIRMED_CANDIDATES_EXIST'
   const alreadyRunning = code === 'TWIN_BUILD_ALREADY_RUNNING'
@@ -96,7 +135,7 @@ function ConnectedAnalysis({
     <div>
       <SyncView
         manual
-        state={state}
+        state={awaitingRequestedJob ? { ...state, job: null, loading: state.loading || intake.isPending } : state}
         onConnections={onConnections}
         onDone={(result) => {
           const version = Number(result.id)
@@ -105,7 +144,8 @@ function ConnectedAnalysis({
           onDone?.(version)
         }}
       />
-      {(!state.job || state.job.status === 'SUCCEEDED') && (
+      {/* 끝난 분석은 바로 결과로 넘어간다. 그 길목에 버튼을 세우지 않는다. */}
+      {(awaitingRequestedJob || !state.job || (state.job.status === 'SUCCEEDED' && !onDone)) && (
         <div className={styles.panel}>
           <button
             className={styles.button}
@@ -123,7 +163,7 @@ function ConnectedAnalysis({
               }
             }}
           >
-            {state.job ? '현재 자료로 새 분석 시작' : '분석 시작'}
+            {intake.isPending ? '분석 요청 중…' : state.job ? '현재 자료로 새 분석 시작' : '분석 시작'}
           </button>
           {intake.isError && <p role="alert">{message}</p>}
           {needsReview && (

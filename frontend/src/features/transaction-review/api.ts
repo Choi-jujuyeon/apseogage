@@ -51,6 +51,9 @@ const transactionPage = z.object({
       category,
       counterparty: z.string().nullable(),
       memo: z.string().nullable(),
+      // 게이트웨이가 존재를 강제하므로 클라이언트까지 필수로 둘 이유가 없다.
+      // 롤링 배포 중 옛 응답이 오면 목록 전체가 파싱 실패로 죽는다.
+      description: z.string().nullable().optional(),
       sourceType: z.string(),
       sourceId: z.string().nullable(),
       recurringPatternId: z.string().nullable(),

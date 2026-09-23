@@ -19,7 +19,12 @@ export const DELIVERY_IMPORT_CONFIG: ImportFileConfig = {
   accepts: name => /\.xlsx$/i.test(name) && !/배민|배달의민족|baemin|요기요|yogiyo/i.test(name),
   appLabel: name => /배민|배달의민족|baemin/i.test(name) ? '배달의민족' : /요기요|yogiyo/i.test(name) ? '요기요' : '쿠팡이츠',
   unsupportedMessage: '현재 쿠팡이츠 XLSX 양식만 저장할 수 있어요. 이 파일은 지원하지 않아요.',
-  scopeNotice: name => `${name} · 쿠팡이츠 XLSX 명세를 저장해요. 현금흐름에는 반영하지 않아요.`,
+  /*
+    저장할 수 있는 상태에서는 아무 말도 하지 않는다. 무엇을 저장하는지는 단계 설명이,
+    현금흐름 미반영은 저장 후 문구(SAVED_MESSAGE)가 이미 말한다 (FR-DATA-009).
+    저장할 수 없을 때의 notice 는 그대로라 경고 모달은 계속 뜬다.
+  */
+  scopeNotice: () => '',
   savedMessage: SAVED_MESSAGE,
 }
 export const POS_STANDARD_IMPORT_CONFIG: ImportFileConfig = {
@@ -182,7 +187,16 @@ export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG
       update(s, id, { status: 'polling', message: '파일을 저장하는 중이에요.', jobId: accepted.jobId })
       await watch(s, id, accepted.jobId, signal)
     } catch (error) {
-      if (!signal.aborted) update(s, id, { status: 'error', message: message(error), details: details(error) })
+      if (signal.aborted) return
+      /*
+        같은 파일을 다시 올린 것은 실패가 아니라 이미 끝난 일이다. 그 행은 전에 저장돼
+        있으므로(FR-DATA-011), 막다른 오류로 세우면 다음 단계로 갈 길이 없어진다.
+      */
+      if (error instanceof ApiError && error.body.code === 'DUPLICATE_IMPORT') {
+        update(s, id, { status: 'saved', message: '이미 올린 파일이에요. 먼저 저장한 내용을 그대로 씁니다.' })
+        return
+      }
+      update(s, id, { status: 'error', message: message(error), details: details(error) })
     } finally { if (controllers.current.get(id) === controller) controllers.current.delete(id) }
   }
   useEffect(() => {

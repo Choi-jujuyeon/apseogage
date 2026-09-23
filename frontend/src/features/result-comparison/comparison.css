@@ -207,8 +207,8 @@
   position: absolute;
   top: 0;
   bottom: 24px;
-  left: 5%;
-  right: 1%;
+  left: 0;
+  right: 0;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
 }
@@ -224,10 +224,79 @@
   background: #17151406;
 }
 .rc-month-buttons [aria-pressed='true'] {
-  background: #17151409;
+  background: #17151412;
   box-shadow:
-    inset 1px 0 #17151430,
-    inset -1px 0 #17151430;
+    inset 1px 0 #171514,
+    inset -1px 0 #171514;
+}
+.rc-chart-low {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 9px;
+  color: white;
+  background: var(--df-brand);
+  font: 700 10px/1.5 var(--font-ui);
+  white-space: nowrap;
+}
+.rc-month-buttons button:first-child .rc-chart-low {
+  left: 0;
+  transform: none;
+}
+.rc-month-buttons button:last-child .rc-chart-low {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+.rc-toolbar-compact .rc-legends {
+  gap: 18px;
+}
+.rc-toolbar-compact .rc-legend {
+  align-items: center;
+  font-size: 12px;
+  color: var(--df-muted);
+}
+.rc-toolbar-compact .rc-legend i {
+  width: 16px;
+  margin-top: 0;
+}
+.rc-toolbar-compact .rc-legend b {
+  color: var(--df-brand);
+}
+.rc-chart-note {
+  font-size: 12px;
+  color: var(--df-muted);
+}
+.rc-live-table {
+  width: 100%;
+  min-width: 660px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.rc-live-table th,
+.rc-live-table td {
+  padding: 11px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--df-line);
+  font-variant-numeric: tabular-nums;
+}
+.rc-live-table th:first-child {
+  text-align: left;
+}
+.rc-live-table thead th {
+  font-size: 11px;
+  color: var(--df-muted);
+  border-bottom-color: var(--df-ink);
+}
+.rc-live-table .is-selected {
+  background: var(--ivory-100, #f0ede7);
+}
+.rc-live-table button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  padding: 5px;
 }
 .rc-month-buttons button:focus-visible {
   outline-offset: -3px;

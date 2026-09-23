@@ -50,10 +50,170 @@ export interface AssumptionDraft {
   taxReserve: string
 }
 const text = (v: number | null | undefined) => (v == null ? '' : String(v))
-export function createDraft(baseDate: string, saved?: ApprovedAssumptions | null): AssumptionDraft {
+
+/**
+ * 정산 근거 한 건 (REC-01 응답의 행).
+ *
+ * `settlement-review` 의 `Settlement` 이 이 모양을 그대로 만족한다. 그 타입을 직접 끌어오지
+ * 않는 것은 제안 계산을 **순수 함수**로 두기 위해서다 — 네트워크·스토어 없이 테스트한다.
+ */
+export interface SettlementEvidence {
+  platform: string
+  grossSalesAmount: number
+  feeAmount: number
+  salesDate: string
+  expectedSettlementDate: string
+}
+
+export interface ProposalSources {
+  recurringOutflows?: S['Recurring'][] | null
+  settlements?: SettlementEvidence[] | null
+}
+
+export interface DraftProposal {
+  costs: CostDraft[]
+  receipts: ReceiptDraft[]
+}
+
+/**
+ * 비율을 부동소수로 계산하지 않는다.
+ *
+ * `30000 / 1200000` 을 `Number` 로 하면 `0.025` 가 `0.024999999999999998` 로 저장될 수 있다.
+ * 금액은 원 단위 정수이므로 `BigInt` 로 자릿수를 밀어 나눈 뒤 십진 문자열로 되돌린다.
+ * 나누어떨어지지 않는 비율은 이 자리에서 끊는다 — 제안값이고 사용자가 고칠 수 있다.
+ */
+const PLACES = 12
+const SCALE = 10n ** BigInt(PLACES)
+
+function fromScaled(scaled: bigint): string {
+  const digits = scaled.toString().padStart(PLACES + 1, '0')
+  const whole = digits.slice(0, digits.length - PLACES)
+  const fraction = digits.slice(digits.length - PLACES).replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : whole
+}
+
+const percentOf = (part: bigint, whole: bigint) => (part * 100n * SCALE) / whole
+
+const dayGap = (from: string, to: string) =>
+  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
+
+/** 가장 자주 나온 지연일. 같은 횟수면 짧은 쪽을 쓴다 — 결과가 입력 순서에 흔들리지 않게 한다. */
+function mostFrequent(counts: Map<number, number>): number {
+  let best = 0
+  let seen = -1
+  for (const [value, count] of [...counts].sort((a, b) => a[0] - b[0])) {
+    if (count > seen) {
+      best = value
+      seen = count
+    }
+  }
+  return best
+}
+
+/**
+ * 확정된 반복 지출을 운영 비용 후보로 만든다 (FR-TWIN-009).
+ *
+ * `effectiveFrom` 은 패턴의 값이 아니라 **기준월 1일**이다. 패턴의 날짜는 수집 시작일이지
+ * 비용 발생 시작일이 아니며, 승인 가정은 월 전체를 덮어야 한다 — 월 중간이면 Projector 가
+ * `UNSUPPORTED_PARTIAL_COST_PERIOD` 로 막는다.
+ */
+function proposeCosts(
+  baseDate: string,
+  effectiveFrom: string,
+  effectiveTo: string,
+  rows: S['Recurring'][],
+): CostDraft[] {
+  const today = Number(baseDate.slice(8, 10))
+  return rows.flatMap((row) => {
+    const day = row.frequency?.dayOfMonth
+    if (row.frequency?.type !== 'MONTHLY' || (row.frequency?.intervalValue ?? 1) !== 1) return []
+    if (day == null || row.amount == null || !row.category) return []
+    return [
+      {
+        id: crypto.randomUUID(),
+        category: row.category,
+        driver: 'FIXED' as const,
+        amount: String(row.amount),
+        rate: '',
+        effectiveFrom,
+        effectiveTo,
+        paymentDay: String(day),
+        paymentMonthOffset: '0',
+        // 지급일이 아직 오지 않았으면 `PENDING` 이다. 기준일과 같은 날은 관측을 보지 않고
+        // 단정하지 않는다 — 덜 지급된 쪽으로 두면 Projector 가 되묻는다.
+        currentMonthPayment: day < today ? ('PAID' as const) : ('PENDING' as const),
+        cashTreatment: 'SEPARATE_PAYMENT' as const,
+        replacesRecurringPatternId: row.patternId ?? null,
+      },
+    ]
+  })
+}
+
+/**
+ * 관측된 정산에서 채널별 수수료율·입금 지연일·비중을 역산한다 (FR-REC-002 · FR-REC-004).
+ *
+ * 비중 합계는 정확히 100% 여야 한다 (`Receipt shares must sum to one`). 나누어떨어지지 않는
+ * 자리는 **마지막 채널이 잔여를 흡수**한다.
+ */
+export function proposeSettlementTerms(rows: SettlementEvidence[]): ReceiptDraft[] {
+  const channels = new Map<string, { gross: bigint; fee: bigint; lags: Map<number, number> }>()
+  for (const row of rows) {
+    // 매출이 0원이면 수수료율을 나눌 수 없다. 그 건만 버린다.
+    if (!(row.grossSalesAmount > 0)) continue
+    const channel = channels.get(row.platform) ?? { gross: 0n, fee: 0n, lags: new Map() }
+    channel.gross += BigInt(row.grossSalesAmount)
+    channel.fee += BigInt(row.feeAmount)
+    const lag = dayGap(row.salesDate, row.expectedSettlementDate)
+    if (Number.isFinite(lag) && lag >= 0) channel.lags.set(lag, (channel.lags.get(lag) ?? 0) + 1)
+    channels.set(row.platform, channel)
+  }
+  const entries = [...channels.values()]
+  if (entries.length === 0) return []
+  const total = entries.reduce((sum, c) => sum + c.gross, 0n)
+  let assigned = 0n
+  return entries.map((channel, index) => {
+    const last = index === entries.length - 1
+    const share = last ? 100n * SCALE - assigned : percentOf(channel.gross, total)
+    assigned += share
+    return {
+      id: crypto.randomUUID(),
+      share: fromScaled(share),
+      delayDays: String(mostFrequent(channel.lags)),
+      feeRate: fromScaled(percentOf(channel.fee, channel.gross)),
+    }
+  })
+}
+
+/**
+ * 시스템이 이미 관측·확정한 값을 확인 폼의 후보로 만든다.
+ *
+ * 폼이 빈칸으로 열리면 사용자가 관문을 통과시키려고 0을 넣는다 — 2026-09-22 운영에서
+ * 정산 수수료 0% · 입금 0일이 그렇게 저장됐다 (실제 값은 2.5% · 2일).
+ * **제안이지 승인이 아니다.** 확인 토글은 그대로 사용자가 누른다.
+ */
+export function proposeAssumptions(baseDate: string, sources: ProposalSources): DraftProposal {
+  const { effectiveFrom, effectiveTo } = approvalPeriod(baseDate)
+  return {
+    costs: proposeCosts(baseDate, effectiveFrom, effectiveTo, sources.recurringOutflows ?? []),
+    receipts: proposeSettlementTerms(sources.settlements ?? []),
+  }
+}
+
+/** 승인 기간은 기준월 1일부터 12개월이다. Projector 가 그 범위를 요구한다. */
+function approvalPeriod(baseDate: string): { effectiveFrom: string; effectiveTo: string } {
   const [year, month] = baseDate.split('-').map(Number)
-  const effectiveFrom = `${baseDate.slice(0, 7)}-01`
-  const effectiveTo = new Date(Date.UTC(year!, month! + 11, 0)).toISOString().slice(0, 10)
+  return {
+    effectiveFrom: `${baseDate.slice(0, 7)}-01`,
+    effectiveTo: new Date(Date.UTC(year!, month! + 11, 0)).toISOString().slice(0, 10),
+  }
+}
+
+export function createDraft(
+  baseDate: string,
+  saved?: ApprovedAssumptions | null,
+  proposal?: DraftProposal | null,
+): AssumptionDraft {
+  const { effectiveFrom, effectiveTo } = approvalPeriod(baseDate)
   return {
     effectiveFrom: saved?.effectiveFrom ?? effectiveFrom,
     effectiveTo: saved?.effectiveTo ?? effectiveTo,
@@ -65,6 +225,7 @@ export function createDraft(baseDate: string, saved?: ApprovedAssumptions | null
     closedDates: saved?.revenue.confirmedClosedDates.join(', ') ?? '',
     remainingRevenue: text(saved?.revenue.currentDay?.remainingRevenue),
     currentDayDate: saved?.revenue.currentDay?.date ?? baseDate,
+    // 저장된 값이 있으면 그것을 쓴다. 사용자가 고친 값을 제안이 덮으면 안 된다.
     costs:
       saved?.costs.map((c) => ({
         ...c,
@@ -72,14 +233,18 @@ export function createDraft(baseDate: string, saved?: ApprovedAssumptions | null
         rate: percentageText(c.rate),
         paymentDay: text(c.paymentDay),
         paymentMonthOffset: text(c.paymentMonthOffset),
-      })) ?? [],
+      })) ??
+      proposal?.costs ??
+      [],
     receipts:
       saved?.receipts.map((r) => ({
         ...r,
         share: percentageText(r.share),
         feeRate: percentageText(r.feeRate),
         delayDays: text(r.delayDays),
-      })) ?? [],
+      })) ??
+      proposal?.receipts ??
+      [],
     payments: saved?.otherPayments.map((p) => ({ ...p, amount: text(p.amount) })) ?? [],
     confirmations: saved
       ? { ...saved.confirmations }

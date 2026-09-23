@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SyncStatus } from '../SyncStatus'
+import { SyncStatus, SyncView } from '../SyncStatus'
 import type { JobAdapter, JobBinding, JobSnapshot } from '../model'
 import { checkedJob, JobReadError } from '../model'
 
@@ -147,7 +147,8 @@ describe('Sync status connected display', () => {
     pending.resolve(snapshot({ status: 'SUCCEEDED', result: { kind: 'TWIN', id: 'twin-a' } }))
     await tick(6500)
     expect(read).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('heading', { name: '가게 정보 분석을 마쳤어요' })).toBeInTheDocument()
+    // 끝난 화면은 제목을 두지 않는다. 100% 진행바가 그 상태를 말한다.
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '100%')
   })
   it('화면을 떠난 뒤 늦은 재시도 응답이 복원 정보를 덮어쓰지 않는다', async () => {
     const pending = deferred<{ job: JobSnapshot; retryOfJobId: string }>()
@@ -277,16 +278,16 @@ describe('Sync status connected display', () => {
     async (status) => {
       const { adapter } = setup({ restore: async () => snapshot({ status }) })
       await tick(10000)
-      expect(
-        screen.getByRole('heading', {
-          name:
-            status === 'CANCELLED'
-              ? '분석이 취소됐어요'
-              : status === 'SUCCEEDED'
-                ? '가게 정보 분석을 마쳤어요'
-                : '분석을 마치지 못했어요',
-        }),
-      ).toBeInTheDocument()
+      // 성공은 제목 없이 100% 로, 나머지는 제목으로 확인한다.
+      if (status === 'SUCCEEDED') {
+        expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '100%')
+      } else {
+        expect(
+          screen.getByRole('heading', {
+            name: status === 'CANCELLED' ? '분석이 취소됐어요' : '분석을 마치지 못했어요',
+          }),
+        ).toBeInTheDocument()
+      }
       expect(adapter.read).not.toHaveBeenCalled()
       expect(screen.queryByRole('button', { name: '분석 다시 시도' })).not.toBeInTheDocument()
     },
@@ -300,8 +301,9 @@ describe('Sync status connected display', () => {
       },
       { onDone },
     )
+    // 확인된 TWIN 참조가 있으면 누를 것 없이 결과로 보낸다.
     await tick()
-    fireEvent.click(screen.getByRole('button', { name: '분석 결과 보기' }))
+    await tick(2500)
     expect(onDone).toHaveBeenCalledWith({ kind: 'TWIN', id: 'twin-a' })
   })
   it.each([null, { kind: 'SIMULATION_RESULT', id: 'result-a' }, { kind: 'TWIN', id: '' }])(
@@ -353,7 +355,8 @@ describe('Sync status connected display', () => {
     pending.resolve({ job: snapshot({ jobId: 'job-b', status: 'QUEUED' }), retryOfJobId: 'job-a' })
     await tick(2100)
     expect(adapter.read).toHaveBeenLastCalledWith(scope, 'job-b', expect.any(AbortSignal))
-    expect(screen.getByRole('heading', { name: '가게 정보 분석을 마쳤어요' })).toBeInTheDocument()
+    // 끝난 화면은 제목을 두지 않는다. 100% 진행바가 그 상태를 말한다.
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '100%')
   })
   it('새로고침 후에는 저장된 식별자의 작업을 조회하고 새 Job을 만들지 않는다', async () => {
     const first = setup()
@@ -404,4 +407,11 @@ describe('Sync status connected display', () => {
       '다시 분석 요청이 전달됐는지 확인하지 못했어요',
     )
   })
+})
+
+it.each(['QUEUED', 'FAILED', 'CANCELLED'] as const)('does not render %s as completed progress', (status) => {
+  render(<SyncView state={{job: snapshot({status, steps: []})} as never} />)
+  expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow', '100')
+  expect(screen.getByRole('progressbar').querySelectorAll('[data-lit]')).toHaveLength(0)
+  expect(screen.queryByText('100%')).not.toBeInTheDocument()
 })

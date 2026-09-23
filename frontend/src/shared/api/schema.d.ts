@@ -126,6 +126,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId}/classification-suggestion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["suggest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/scenarios": {
         parameters: {
             query?: never;
@@ -1938,6 +1954,14 @@ export interface components {
             status?: string;
             retryOfJobId?: string;
         };
+        Proposal: {
+            transactionId?: string;
+            category?: string;
+            confidence?: number;
+            source?: string;
+            reason?: string;
+            needsConfirmation?: boolean;
+        };
         CreateRequest: {
             name?: string;
             /** Format: int32 */
@@ -2763,7 +2787,7 @@ export interface components {
         };
         TransactionChangeResult: {
             transactionId: string;
-            category: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            category: ("DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
             /** @enum {string} */
             classificationSource: "AI_INTERPRETED" | "FINANCIAL_DATA" | "MERCHANT_RULE" | "UNCLASSIFIED" | "USER_INPUT";
             excluded: boolean;
@@ -2957,8 +2981,11 @@ export interface components {
             monthlyAverageCashIn?: number | null;
             /** Format: int64 */
             monthlyAverageCashOut?: number | null;
+            /** Format: int64 */
+            monthlyAverageNetCashFlow?: number | null;
             /** Format: int32 */
             eligibleMonthCount?: number;
+            monthlyAverageCashOutByCategory?: components["schemas"]["TwinDiagnosticCategoryAmount"][] | null;
             /** Format: int64 */
             currentCashBalance?: number | null;
             cashBalanceCoverage?: string;
@@ -2971,6 +2998,13 @@ export interface components {
             analyzedMonths?: components["schemas"]["ActualMonth"][];
             completedComparisonMonths?: components["schemas"]["ActualMonth"][];
             availability?: components["schemas"]["DiagnosticAvailability"];
+        };
+        TwinDiagnosticCategoryAmount: {
+            category?: string;
+            /** Format: int64 */
+            monthlyAverage?: number;
+            /** Format: int32 */
+            transactionCount?: number;
         };
         TwinViewResponse: {
             businessId?: string;
@@ -3092,9 +3126,10 @@ export interface components {
             occurredAt: string | null;
             expectedAt: string | null;
             /** @enum {string} */
-            category: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
+            category: "DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
             counterparty: string | null;
             memo: string | null;
+            description: string;
             /** @enum {string} */
             sourceType: "BANK" | "LOAN" | "POS" | "SCENARIO" | "SETTLEMENT_FILE" | "USER";
             sourceId: string | null;
@@ -3153,7 +3188,7 @@ export interface components {
             occurredAt: string | null;
             /** Format: int64 */
             amount: number;
-            category: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            category: ("DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
         };
         AiExplanationBasis: {
             /** Format: int64 */
@@ -3321,7 +3356,7 @@ export interface components {
         TransactionRule: {
             ruleId: string;
             counterpartyPattern: string | null;
-            category: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            category: ("DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
             excluded: boolean;
             excludeReason: ("INTERNAL_TRANSFER" | "OTHER" | "PERSONAL") | null;
             /** Format: int64 */
@@ -3373,6 +3408,9 @@ export interface components {
             status?: string;
             billed?: boolean;
             paymentStatus?: string;
+            provenance?: string;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         ModelValidation: {
             model?: string;
@@ -3651,6 +3689,8 @@ export interface components {
         HeldCardCandidates: {
             cards?: components["schemas"]["HeldCardCandidate"][];
             provenance?: string;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         Gap: {
             from?: string;
@@ -3723,6 +3763,8 @@ export interface components {
             provenance?: string;
             coverageStatus?: string;
             analysisApplied?: boolean;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         HeldCardBill: {
             month?: string;
@@ -3747,6 +3789,8 @@ export interface components {
             provenance?: string;
             coverageStatus?: string;
             analysisApplied?: boolean;
+            datasetVersion?: string | null;
+            manifestHash?: string | null;
         };
         NotificationAlert: {
             alertId: string;
@@ -4442,7 +4486,7 @@ export interface components {
             amount: number;
             /** Format: date */
             plannedAt: string;
-            category?: ("FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
+            category?: ("DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX") | null;
             description?: string | null;
             recurrence?: components["schemas"]["PlannedCashFlowRequestRecurrence"] | null;
         };
@@ -4455,7 +4499,7 @@ export interface components {
             /** Format: date */
             plannedAt: string;
             /** @enum {string} */
-            category: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
+            category: "DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
             description?: string | null;
             /** @enum {string} */
             flowStatus: "PLANNED";
@@ -4469,7 +4513,7 @@ export interface components {
         /** @description category, excluded, oneTime 중 하나 필수. oneTime null/생략은 기존 값 유지, true/false는 THIS_ONLY만 허용. excluded=true는 excludeReason 필수. SAME_MERCHANT는 최신 TX-05 scopeToken 필수. */
         TransactionChangeRequest: {
             /** @enum {string} */
-            category?: "FACILITY" | "FINANCE_COST" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
+            category?: "DEBT_PRINCIPAL" | "FACILITY" | "FINANCE_COST" | "FINANCE_INCOME" | "FIXED_OPEX" | "INTERNAL_TRANSFER" | "MATERIAL_COST" | "OWNER_INJECTION" | "OWNER_WITHDRAWAL" | "PAYROLL" | "SALES" | "TAX_ETC" | "UNKNOWN" | "VARIABLE_OPEX";
             excluded?: boolean;
             oneTime?: boolean | null;
             /** @enum {string} */
@@ -4894,6 +4938,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TwinAcceptanceResponse"];
+                };
+            };
+        };
+    };
+    suggest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
                 };
             };
         };

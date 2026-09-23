@@ -2773,17 +2773,24 @@ COMMENT ON TABLE financial.provider_business_identity IS 'REVIEW; Gateway 검증
 -- Held-card evidence never creates cash_flow_event or bank coverage.
 CREATE TABLE financial.held_card_selection (
  token_hash VARCHAR(64) PRIMARY KEY, user_id BIGINT NOT NULL, business_id BIGINT NOT NULL,
- store_id BIGINT NOT NULL, binding_public_id VARCHAR(40) NOT NULL, binding_created_at TIMESTAMPTZ NOT NULL,
+ store_id BIGINT NOT NULL, binding_public_id VARCHAR(40), binding_created_at TIMESTAMPTZ,
+ provider VARCHAR(50) NOT NULL DEFAULT 'SSAFY_FINANCE', seed_version VARCHAR(30), manifest_hash VARCHAR(64),
  card_token VARCHAR(43) NOT NULL, expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ,
- created_at TIMESTAMPTZ NOT NULL
+ created_at TIMESTAMPTZ NOT NULL,
+ CONSTRAINT held_card_selection_identity_check CHECK (
+  (provider='SSAFY_FINANCE' AND binding_public_id IS NOT NULL AND binding_created_at IS NOT NULL AND seed_version IS NULL AND manifest_hash IS NULL)
+  OR (provider='MOCK' AND binding_public_id IS NULL AND binding_created_at IS NULL AND seed_version IS NOT NULL AND manifest_hash IS NOT NULL AND manifest_hash ~ '^[0-9a-f]{64}$'))
 );
 CREATE TABLE financial.held_card_link (
  data_source_id BIGINT PRIMARY KEY REFERENCES financial.data_source(data_source_id),
  business_id BIGINT NOT NULL, provider VARCHAR(50) NOT NULL, card_token VARCHAR(43) NOT NULL,
- binding_public_id VARCHAR(40) NOT NULL, binding_created_at TIMESTAMPTZ NOT NULL,
+ binding_public_id VARCHAR(40), binding_created_at TIMESTAMPTZ,
  issuer_name VARCHAR(200) NOT NULL, card_name VARCHAR(200) NOT NULL, number_masked VARCHAR(50) NOT NULL,
  withdrawal_account_token VARCHAR(43), withdrawal_weekday INT NOT NULL CHECK(withdrawal_weekday BETWEEN 1 AND 7),
- provenance VARCHAR(30) NOT NULL DEFAULT 'EDUCATIONAL_PROVIDER' CHECK(provenance='EDUCATIONAL_PROVIDER'),
+ provenance VARCHAR(30) NOT NULL DEFAULT 'EDUCATIONAL_PROVIDER', dataset_version VARCHAR(30), manifest_hash VARCHAR(64),
+ CONSTRAINT held_card_link_provenance_check CHECK (
+  (provider='SSAFY_FINANCE' AND provenance='EDUCATIONAL_PROVIDER' AND binding_public_id IS NOT NULL AND binding_created_at IS NOT NULL AND dataset_version IS NULL AND manifest_hash IS NULL)
+  OR (provider='MOCK' AND provenance='TEST_FIXTURE' AND binding_public_id IS NULL AND binding_created_at IS NULL AND dataset_version IS NOT NULL AND manifest_hash IS NOT NULL AND manifest_hash ~ '^[0-9a-f]{64}$')),
  coverage_status VARCHAR(20) NOT NULL DEFAULT 'UNKNOWN' CHECK(coverage_status='UNKNOWN'),
  requested_from DATE, requested_to DATE,
  UNIQUE(business_id,provider,card_token)
@@ -2930,3 +2937,7 @@ CREATE TABLE financial.data_source_request_receipt (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (business_id, operation, idempotency_key)
 );
+
+-- Financial V35: owner display policy; historical snapshots are unchanged.
+COMMENT ON COLUMN financial.financial_twin_cash_flow.display_name IS
+  'Counterparty name frozen at capture for authorized owner month detail; historical masked or absent values are preserved';

@@ -19,7 +19,7 @@ public final class TransactionResponses {
     public record Summary(long totalIn, long totalOut, long unclassifiedCount) { }
     @JsonInclude(JsonInclude.Include.ALWAYS) @Schema(name="TransactionItem")
     public record Item(String eventId, String eventType, String direction, long amount, String status,
-        String occurredAt, String expectedAt, String category, String counterparty, String memo,
+        String occurredAt, String expectedAt, String category, String counterparty, String memo, String description,
         String sourceType, String sourceId, String recurringPatternId, BigDecimal confidence,
         String classificationSource, boolean needsReview, boolean excluded, Long twinVersion, boolean oneTime) { }
     @Schema(name="TransactionRulePage")

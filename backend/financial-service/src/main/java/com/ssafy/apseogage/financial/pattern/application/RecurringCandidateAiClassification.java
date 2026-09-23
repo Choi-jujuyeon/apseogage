@@ -3,7 +3,6 @@ package com.ssafy.apseogage.financial.pattern.application;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
 import com.ssafy.apseogage.financial.pattern.domain.ClassificationSource;
-import com.ssafy.apseogage.financial.pattern.domain.ClassificationSafeKeywords;
 import com.ssafy.apseogage.financial.pattern.domain.DetectedCandidate;
 import com.ssafy.apseogage.financial.pattern.domain.RecurringCategory;
 import com.ssafy.apseogage.financial.pattern.infrastructure.RecurringPatternEntity;
@@ -45,6 +44,11 @@ public class RecurringCandidateAiClassification {
 	}
 
 	public RecurringPatternEntity classify(long businessId, Long storeId, String candidateId) {
+        return classify(businessId, storeId, candidateId, () -> {});
+    }
+
+    public RecurringPatternEntity classify(long businessId, Long storeId, String candidateId, Runnable checkpoint) {
+        checkpoint.run();
 		RecurringPatternEntity snapshot = findVisible(businessId, storeId, candidateId);
 		if (snapshot.isEvidenceChanged()) throw new BusinessException(ErrorCode.CANDIDATE_ALREADY_PROCESSED);
 		if (snapshot.getCategorySource() == ClassificationSource.AI_INTERPRETED) return snapshot;
@@ -61,6 +65,7 @@ public class RecurringCandidateAiClassification {
 		validate(suggestion);
 
 		return transactions.execute(status -> {
+			checkpoint.run();
 			evidenceChange.lockBusiness(businessId);
 			var currentEvidence = evidence.classificationState(snapshot);
 			RecurringPatternEntity current = patterns.findByPublicIdForUpdate(candidateId, businessId)
@@ -97,8 +102,8 @@ public class RecurringCandidateAiClassification {
 						? "MIXED" : "STABLE";
 		return new TransactionClassificationGateway.Context(row.getDirection(), row.getFrequency(),
 				countBand, amountPattern, row.alternativeCategories().stream().filter(ALLOWED::contains).distinct().toList(),
-				ClassificationSafeKeywords.extract(evidence.classificationDescriptions(
-						row.getRecurringPatternId(), row.getBusinessId(), row.getStoreId())));
+				com.ssafy.apseogage.financial.transaction.domain.ClassificationText.retain(evidence.classificationDescriptions(
+						row.getRecurringPatternId(), row.getBusinessId(), row.getStoreId())), row.getMerchantNameNormalized());
 	}
 
 	private static void validate(TransactionClassificationGateway.Suggestion suggestion) {

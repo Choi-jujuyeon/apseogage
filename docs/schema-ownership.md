@@ -131,7 +131,7 @@ Financial의 신규 FIN-I20은 자기 스키마의 실제 연결·버전 상태�
 2026-09-17 승인 후속: Financial V22의 `twin_approved_assumption`(5열)·`twin_assumption_request`(6열)는
 버전별 승인 세트/서버 승인자·시각과 최초 멱등 응답을 소유한다. `twin_build_job`에 최소 유지 잔액·
 계산 사용자·requestId 3열을 추가하고 동결 현금 행의 `source_public_id` 1열은 과거 null을 보존한다.
-V23은 마스킹한 `display_name`과 상세 정렬 인덱스를 추가하며 현재 원본으로 과거 이름을 채우지 않는다.
+V23은 동결 `display_name`과 상세 정렬 인덱스를 추가했다. 2026-09-22 사용자 승인 이후 새 캡처는 본인 월별 상세용 원명을 보존한다. 기존 마스킹 값과 누락 값은 유지하고 현재 원본으로 과거 이름을 채우지 않는다. V35는 컬럼 설명만 이 정책에 맞추며 데이터 백필은 없다.
 baseline은 schema1 읽기를 유지하며 schema2 승인 입력을 구분한다. Simulation V25의
 `baseline_calculation`(16열)은 버전별 상태·lease·불변 입력/결과를 소유한다. 타 서비스 FK/DB 직접
 조회와 Gateway DB 의존성을 추가하지 않는다. 실제 적용 테이블 수·검증은
@@ -175,8 +175,8 @@ V17·V18로 이동했다. 종전 작업 브랜치 V15·V16을 이미 적용한 D
 | `financial.twin_assumption_request` | 6 |
 | `financial.data_source` | 25 |
 | `financial.provider_business_identity` | 3 |
-| `financial.held_card_selection` | 10 |
-| `financial.held_card_link` | 15 |
+| `financial.held_card_selection` | 13 |
+| `financial.held_card_link` | 17 |
 | `financial.held_card_transaction` | 8 |
 | `financial.held_card_bill` | 7 |
 | `financial.held_card_evidence_revision` | 7 |
@@ -305,7 +305,9 @@ SSAFY userKey는 Financial 소유 Redis에 사업장 공개 ID별로 1시간 캐
 
 ## 2026-09-18 · 보유 카드 저장 (REVIEW)
 
-Financial V28은 held_card_selection/link/transaction/bill/evidence_revision/request_receipt 여섯 테이블을 추가한다. 현재 ERD 집계는 Financial45개·전체96개다. 전체 Financial migration의 CREATE TABLE 누적은49개(히스토리 제외)이며 ERD와 기존 차이를 합치지 않는다. FK는 financial 안에서만 참조한다. 원문 PAN/CVC/userKey는 저장하지 않으며 후보 원문은 SHA256으로만 저장한다. source_record의 namespaced 외부 키는 원본 식별이고 revision의 projection_hash는 허용된 투영 필드의 SHA256이다. 제공자 원문 해시가 아니다. 실제 PostgreSQL migration 검증은 Docker Desktop 시작 실패로 보류되었고 공유 DB에 적용하지 않았다.
+Financial V28은 held_card_selection/link/transaction/bill/evidence_revision/request_receipt 여섯 테이블을 추가한다. 현재 ERD 집계는 Financial45개·전체96개다. 전체 Financial migration의 CREATE TABLE 누적은49개(히스토리 제외)이며 ERD와 기존 차이를 합치지 않는다. FK는 financial 안에서만 참조한다. 원문 PAN/CVC/userKey는 저장하지 않으며 후보 원문은 SHA256으로만 저장한다. source_record의 namespaced 외부 키는 원본 식별이고 revision의 projection_hash는 허용된 투영 필드의 SHA256이다. 제공자 원문 해시가 아니다.
+
+2026-09-22 로컬 V36은 테이블 추가 없이 selection의 provider/seed_version/manifest_hash와 link의 dataset_version/manifest_hash를 추가한다. MOCK/TEST_FIXTURE는 버전·해시 필수 및 외부 binding null, REAL/EDUCATIONAL_PROVIDER는 binding 필수 및 합성 메타데이터 null을 CHECK로 분리한다. 실제 PostgreSQL에서 기존 V1~V36 적용·연결/수집 테스트를 실행했다. 공유 DB에는 적용하지 않았다.
 
 2026-09-21 BE-006 V34: Financial 소유 data_source.loan_snapshot_fetched_at과 loan_account.is_current로
 성공 전체 목록의 현재성을 관리한다. 누락 대출 이력·과거 Twin은 보존하며 테이블·소유권·FK는 바뀌지 않는다.

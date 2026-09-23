@@ -169,15 +169,18 @@ class InternalCardPresetControllerTest {
 		var dto = JSON.readValue(raw, com.ssafy.apseogage.simulation.card.presentation.CardPresetResponse.class);
 		JsonNode content = JSON.readTree(nonNull.writeValueAsString(dto)).path("content");
 		assertThat(dto.content()).extracting(item -> item.presetId())
-				.contains("join-delivery-app", "buy-coffee-machine", "renegotiate-rent");
+				.contains("settlement-delay", "buy-coffee-machine", "renegotiate-rent");
 		for (JsonNode item : content) {
 			assertThat(item.path("directInputSchema").has("defaultValue")).isTrue();
 			assertThat(item.path("directInputSchema").get("defaultValue").isNull()).isTrue();
-			if (item.path("presetId").asString().equals("join-delivery-app")) {
+			// 아직 매핑이 합의되지 않은 카드에서도 직렬화가 값을 지어내지 않는다.
+			// join-delivery-app 은 2026-09-22 에 입력 기준이 확정됐다
+			// (Spec docs/specs/2026-09-22-card-input-and-preview.md §C).
+			if (item.path("presetId").asString().equals("settlement-delay")) {
 				JsonNode direct = item.path("directInputSchema");
-				assertThat(direct.path("effectType").asString()).isEqualTo("UNRESOLVED");
-				assertThat(direct.path("amountBasis").asString()).isEqualTo("UNRESOLVED");
-				assertThat(direct.get("min").isNull()).isTrue();
+				assertThat(direct.path("effectType").asString()).isEqualTo("SETTLEMENT_DELAY");
+				assertThat(direct.path("amountBasis").asString()).isEqualTo("PER_EXECUTION");
+				// 원 단위가 아니라 상한이 없다. 0 으로 채우지 않는다.
 				assertThat(direct.get("max").isNull()).isTrue();
 			}
 			if (item.path("presetId").asString().equals("buy-coffee-machine"))

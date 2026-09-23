@@ -4,7 +4,7 @@ import { useSession } from '@/features/auth/session'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { twinApi } from './api'
 import { twinScopeKey, type TwinScope, type Twin, type Baseline } from './model'
-import { versionCursor } from './selection'
+import { clearVersionCursor, versionCursor } from './selection'
 
 // These GETs are not atomic: the worker can finish after the Twin read but before
 // the baseline read. Keep both server representations and reconcile at the same
@@ -140,6 +140,20 @@ export function useTwin(enabled = true) {
       queryKey: ['twin', scope.userId, scope.businessId, scope.storeId],
     })
   }
+  /**
+   * 고정을 놓고 최신으로 돌아간다.
+   *
+   * 고정이 풀리면 `queryKey` 의 버전이 `'current'` 가 되어 `twins/current` 를 읽는다 —
+   * 새 요청 경로를 만들지 않는다.
+   */
+  const viewLatestVersion = () => {
+    if (!scope) return
+    clearVersionCursor(scope)
+    rerender((n) => n + 1)
+    void client.invalidateQueries({
+      queryKey: ['twin', scope.userId, scope.businessId, scope.storeId],
+    })
+  }
   const retryCalculation = async () => {
     if (!scope || !data || (retryController.current && !retryController.current.signal.aborted))
       return
@@ -180,6 +194,16 @@ export function useTwin(enabled = true) {
     retryError,
     retryCalculation,
     selectVersion,
+    viewLatestVersion,
+    /**
+     * 특정 버전에 고정돼 있는가. 고정돼 있지 않으면 `undefined` 다.
+     *
+     * **최신 번호는 알려주지 않는다.** 고정된 동안 `twins/current` 를 부르지 않는 것이
+     * 이 기능의 계약이다 — 분석 결과는 그 버전 그대로 읽혀야 한다
+     * (`twin.test.tsx` 의 "keeps the completed version in memory..." 가 이것을 단정한다).
+     * 최신 번호를 보여주려고 그 요청을 넣으면 동결된 화면이 흔들린다.
+     */
+    pinnedVersion: version,
     loading: context.pending || (!!scope && query.isPending),
     error: context.businesses.error || query.error,
     simulationReady:

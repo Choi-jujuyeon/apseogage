@@ -19,7 +19,8 @@ public class HeldCardController {
         this.selection=selection;this.connection=connection;this.stored=stored;this.identity=identity;
     }
     @GetMapping("/held-cards") public Candidates list(InternalContext c,@RequestHeader(value="X-Business-Public-Id",required=false) String business) {
-        identity.bind(c,business,true);return selection.list(c);
+        if (selection.requiresProviderIdentity()) identity.bind(c,business,true);
+        return selection.list(c);
     }
     @PostMapping("/held-card-connections") public Connection connect(InternalContext c,@RequestHeader("Idempotency-Key") String key,@RequestBody ConnectRequest body) {
         return connection.connect(c,body.selectionToken(),key,null);

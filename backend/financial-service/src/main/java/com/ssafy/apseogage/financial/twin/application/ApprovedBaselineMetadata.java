@@ -29,7 +29,8 @@ final class ApprovedBaselineMetadata {
                 || available > ApprovedBaselineAssumptions.MAX_SAFE_AMOUNT))
             throw new ArithmeticException("Available cash exceeds safe integer range");
         var diagnostic=new Diagnostic(d.analysisStart(),d.analysisEnd(),d.transactionCount(),d.recurringPatternCount(),d.unclassifiedCount(),
-                d.actualCashIn(),d.actualCashOut(),d.actualNetCashFlow(),d.monthlyAverageCashIn(),d.monthlyAverageCashOut(),d.eligibleMonthCount(),
+                d.actualCashIn(),d.actualCashOut(),d.actualNetCashFlow(),d.monthlyAverageCashIn(),d.monthlyAverageCashOut(),
+                d.monthlyAverageNetCashFlow(),d.eligibleMonthCount(),d.monthlyAverageCashOutByCategory(),
                 d.currentCashBalance(),d.cashBalanceCoverage(),fixed,tax,available,d.analyzedMonths(),d.completedComparisonMonths());
         return new BaselineProjection(basis,p.monthlyBaseline(),p.costComponents(),p.baselineOperatingExpenseMonthly(),p.profitabilityMonthly(),diagnostic);
     }

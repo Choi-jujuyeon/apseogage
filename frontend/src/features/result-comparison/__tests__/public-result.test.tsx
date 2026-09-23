@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppProviders } from '@/app/providers'
@@ -146,12 +146,37 @@ const show = () =>
       <PublicResultReport resultId={id} />
     </AppProviders>,
   )
+it('opens the lowest month and restores the selectable monthly table without substituting missing actuals', async () => {
+  stub(async () =>
+    Response.json({
+      ...report,
+      monthlyRisk: { ...report.monthlyRisk, minimumMonthEndBalanceMonth: '2026-11' },
+    }),
+  )
+  show()
+  await screen.findByText('서버가 계산한 최소 유지 잔액 미달')
+  expect(screen.getByRole('button', { name: '2026년 11월 상세 보기' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(screen.queryByRole('table', { name: '월별 비교 수치' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '달마다 숫자로 보기' }))
+  const table = screen.getByRole('table', { name: '월별 비교 수치' })
+  expect(within(table).getAllByText('자료 없음')).toHaveLength(12)
+  await userEvent.click(within(table).getByRole('button', { name: '2027년 1월 선택' }))
+  expect(screen.getByRole('button', { name: '2027년 1월 상세 보기' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await userEvent.click(screen.getByRole('button', { name: '표 접기' }))
+  expect(screen.queryByRole('table', { name: '월별 비교 수치' })).not.toBeInTheDocument()
+})
 it('reads SIM-02 independently of AI failures and renders stored cash metrics without invented observed cash or P&L', async () => {
   const fetcher = stub()
   show()
   expect(await screen.findByText('서버가 계산한 최소 유지 잔액 미달')).toBeVisible()
-  expect(screen.getByText('345,678원')).toBeVisible()
-  expect(screen.getAllByText('456,789원').length).toBeGreaterThan(0)
+  expect(screen.getByTitle('345,678원')).toHaveTextContent('34.5678만원')
+  expect(screen.getByTitle('456,789원')).toHaveTextContent('45.6789만원')
   expect(screen.getByText('계산된 카드 영향')).toBeVisible()
   expect(screen.getByText('-654,321원')).toBeVisible()
   expect(screen.getByText('저장된 개선안')).toBeVisible()
@@ -185,7 +210,7 @@ it('failed revalidation hides prior financial facts and permits an explicit retr
   })
   const retry = await screen.findByRole('button', { name: '계산 결과 다시 불러오기' })
   expect(screen.queryByText('계산된 카드 영향')).not.toBeInTheDocument()
-  expect(screen.queryByText('345,678원')).not.toBeInTheDocument()
+  expect(screen.queryByTitle('345,678원')).not.toBeInTheDocument()
   missing = false
   await userEvent.click(retry)
   expect(await screen.findByText('계산된 카드 영향')).toBeVisible()

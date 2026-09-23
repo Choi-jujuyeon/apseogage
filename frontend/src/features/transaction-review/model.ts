@@ -6,6 +6,8 @@ export const transactionCategories = [
   'VARIABLE_OPEX',
   'FACILITY',
   'FINANCE_COST',
+  'DEBT_PRINCIPAL',
+  'FINANCE_INCOME',
   'TAX_ETC',
   'INTERNAL_TRANSFER',
   'OWNER_INJECTION',
@@ -21,6 +23,8 @@ export const categoryLabels: Record<TransactionCategory, string> = {
   VARIABLE_OPEX: '변동비',
   FACILITY: '시설·장비',
   FINANCE_COST: '금융비용',
+  DEBT_PRINCIPAL: '부채 원금상환',
+  FINANCE_INCOME: '금융수익',
   TAX_ETC: '세금·기타',
   INTERNAL_TRANSFER: '내부이체',
   OWNER_INJECTION: '사장님 입금',
@@ -52,6 +56,8 @@ export type Transaction = {
   category: TransactionCategory
   counterparty: string | null
   memo: string | null
+  /** 제공자 거래 적요. counterparty 가 비어도 이 값은 대부분 있다 (TX-01). */
+  description?: string | null
   sourceType: string
   sourceId: string | null
   recurringPatternId: string | null

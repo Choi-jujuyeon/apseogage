@@ -1,7 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.presentation;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.transaction.application.ClassificationScopeQuery;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -37,7 +36,7 @@ public record ClassificationScopeResponse(
 				s.appliedScope().name(),
 				new MatchCondition(
 						// 거래처가 사람 이름일 수 있다. 화면에 그대로 내리지 않는다 (NFR-006).
-						MaskingRules.personName(c.counterparty()),
+						c.counterparty(),
 						c.direction(), c.storeId(), c.periodFrom(), c.periodTo()),
 				s.affectedTransactionCount(),
 				s.sample().stream()

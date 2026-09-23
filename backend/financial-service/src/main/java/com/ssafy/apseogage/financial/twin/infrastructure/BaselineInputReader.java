@@ -34,7 +34,8 @@ public class BaselineInputReader {
         var heldCards=heldCards(scope,asOf);
         if(heldCards.stream().anyMatch(HeldCardEvidence::unpaid)) limitations.add("HELD_CARD_RECONCILIATION_UNCONFIRMED");
         var origins=origins(pos,days);
-        if(!heldCards.isEmpty()) origins.add(new com.ssafy.apseogage.financial.importfile.domain.ImportProvenance("EDUCATIONAL_PROVIDER",null,null));
+        heldCards.stream().map(h->new com.ssafy.apseogage.financial.importfile.domain.ImportProvenance(
+                h.provenance(),h.datasetVersion(),h.manifestHash())).distinct().forEach(origins::add);
         var assumptions = approved?List.<Assumption>of():assumptions(scope, versionId, asOf);
         var costs = new ArrayList<CostComponent>();
         var recurring = snapshots.recurringFlows(versionId);
@@ -162,8 +163,10 @@ public class BaselineInputReader {
               COALESCE(r.projection->>'amount',r.projection->>'totalAmount')::bigint amount,
               COALESCE(r.projection->>'date',r.projection->>'billingDate')::date evidence_date,
               r.projection->>'status' status,COALESCE((r.projection->>'billed')::boolean,false) billed,
-              COALESCE(r.projection->>'paymentStatus',r.projection->>'status') payment_status
+              COALESCE(r.projection->>'paymentStatus',r.projection->>'status') payment_status,
+              l.provenance,l.dataset_version,l.manifest_hash
             FROM financial.source_record s JOIN financial.data_source d ON d.data_source_id=s.data_source_id
+            JOIN financial.held_card_link l ON l.data_source_id=d.data_source_id AND l.business_id=d.business_id
             JOIN LATERAL (SELECT * FROM financial.held_card_evidence_revision h
               WHERE h.source_record_id=s.source_record_id AND h.data_source_id=s.data_source_id AND h.observed_at<=:asOf
               ORDER BY h.observed_at DESC,h.revision_id DESC LIMIT 1) r ON true
@@ -173,7 +176,8 @@ public class BaselineInputReader {
             ORDER BY r.evidence_public_id
             """).param("business",scope.businessId()).param("store",scope.storeId()).param("asOf",at(asOf))
             .query((rs,n)->new HeldCardEvidence(rs.getString(1),rs.getString(2),"HELD_CARD_BILL".equals(rs.getString(3))?"BILL":"TRANSACTION",
-                rs.getLong(4),rs.getObject(5,LocalDate.class),rs.getString(6),rs.getBoolean(7),rs.getString(8))).list();
+                rs.getLong(4),rs.getObject(5,LocalDate.class),rs.getString(6),rs.getBoolean(7),rs.getString(8),
+                rs.getString(9),rs.getString(10),rs.getString(11))).list();
     }
 
     private List<PosObservation> pos(TwinScope scope, Instant asOf) {

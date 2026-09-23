@@ -12,12 +12,16 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -149,6 +153,55 @@ class RestTwinBasisClientTest {
 	@Nested
 	@DisplayName("실패를 감추지 않는다")
 	class Failures {
+
+		@ParameterizedTest
+		@ValueSource(ints = {404, 409, 500})
+		@DisplayName("최신 기준 재조회도 실패하면 빈 기준으로 통과시키거나 반복하지 않는다")
+		void missingPlanBasisStillRequiresVerifiedLatest(int latestStatus) {
+			var requests = new AtomicInteger();
+			server.createContext("/internal/stores/" + STORE_ID + "/twin-basis", exchange -> {
+				requests.incrementAndGet();
+				int status = exchange.getRequestURI().getQuery() == null ? latestStatus : 404;
+				byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "application/json");
+				exchange.sendResponseHeaders(status, body.length);
+				try (OutputStream output = exchange.getResponseBody()) { output.write(body); }
+			});
+			server.start();
+
+			assertThatThrownBy(() -> new RestTwinBasisClient(baseUrl)
+					.fetch(USER_ID, BUSINESS_ID, STORE_ID, 900L))
+					.isInstanceOf(latestStatus == 500
+							? TwinBasisPort.TwinBasisUnavailableException.class
+							: TwinBasisPort.TwinNotReadyException.class);
+			assertThat(requests.get()).isEqualTo(2);
+		}
+
+		@Test
+		@DisplayName("계획의 과거 Twin 이 없어도 같은 매장의 최신 기준은 확인한다")
+		void missingPlanBasisDoesNotHideLatestTwin() {
+			var requests = new ArrayList<String>();
+			server.createContext("/internal/stores/" + STORE_ID + "/twin-basis", exchange -> {
+				requests.add(exchange.getRequestURI().toString());
+				assertThat(exchange.getRequestHeaders().getFirst("X-Business-Id"))
+						.isEqualTo(String.valueOf(BUSINESS_ID));
+				assertThat(exchange.getRequestHeaders().getFirst("X-Store-Id"))
+						.isEqualTo(String.valueOf(STORE_ID));
+				boolean requested = exchange.getRequestURI().getQuery() != null;
+				byte[] body = (requested ? "{}" : OK_LATEST_ONLY).getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().set("Content-Type", "application/json");
+				exchange.sendResponseHeaders(requested ? 404 : 200, body.length);
+				try (OutputStream output = exchange.getResponseBody()) { output.write(body); }
+			});
+			server.start();
+
+			var basis = new RestTwinBasisClient(baseUrl).fetch(USER_ID, BUSINESS_ID, STORE_ID, 900L);
+
+			assertThat(basis.twinVersion()).isEqualTo(14L);
+			assertThat(basis.requestedVersion()).isNull();
+			assertThat(requests).containsExactly("/internal/stores/30/twin-basis?versionId=900",
+					"/internal/stores/30/twin-basis");
+		}
 
 		@Test
 		@DisplayName("409 는 TwinNotReadyException 이다 — 빈 기준으로 통과시키지 않는다")

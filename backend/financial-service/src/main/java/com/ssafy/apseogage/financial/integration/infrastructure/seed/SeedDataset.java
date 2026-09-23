@@ -111,7 +111,7 @@ public final class SeedDataset {
 						businessId, ProviderCode.MOCK, loan.externalLoanId(), loan.productName(),
 						loan.openingOutstanding(), loan.interestRate(), loan.maturityAt(),
 						loan.repaymentDay(), loan.repaymentAmount(),
-						nextRepaymentAfter(fixture.periodEnd(), loan.repaymentDay()),
+						loan.nextRepaymentAt() != null ? loan.nextRepaymentAt() : nextRepaymentAfter(fixture.periodEnd(), loan.repaymentDay()),
 						loan.repaymentType()))
 				.toList();
 	}

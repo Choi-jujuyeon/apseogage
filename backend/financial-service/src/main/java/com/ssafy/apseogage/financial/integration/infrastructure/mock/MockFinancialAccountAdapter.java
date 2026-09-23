@@ -66,6 +66,13 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 		// 계좌를 지정해 받는다. 계좌가 2개인데 전부 돌려주면 잔액 검증이 어긋난다.
 		List<NormalizedTransaction> transactions =
 				seed.transactions(account.externalAccountId(), from, to);
+		if (seed.fixture().inputSchemaVersion() >= 2 &&
+				(from.isBefore(seed.fixture().periodStart()) || to.isAfter(seed.fixture().periodEnd()))) {
+			var window = transactions.isEmpty() ? CollectionWindow.empty(from, to)
+					: new CollectionWindow(from, to, transactions.getFirst().occurredAt().toLocalDate(),
+						transactions.getLast().occurredAt().toLocalDate(), transactions.size());
+			return TransactionSlice.limitedHistory(transactions, window);
+		}
 
 		if (transactions.isEmpty()) {
 			return TransactionSlice.complete(transactions, CollectionWindow.empty(from, to));

@@ -18,7 +18,7 @@ export function chatFailure(error: unknown): string {
       RESOURCE_NOT_FOUND: '선택한 가게나 매장에 접근할 수 없습니다. 가게 선택을 확인해 주세요.',
       UNAUTHORIZED: '로그인이 필요합니다. 다시 로그인해 주세요.',
       QUESTION_OUT_OF_SCOPE:
-        '거래 실행이나 계획 변경은 여기서 할 수 없습니다. 조회할 내용을 질문해 주세요.',
+        '이 질문은 지원하는 범위를 벗어납니다. 가게 매출·비용, 저장한 계획, 조회 가능한 상권 자료에 대해 질문해 주세요.',
       AI_CAPABILITY_UNAVAILABLE:
         '질문에 필요한 자료를 사용할 수 없습니다. 연결 상태와 질문 범위를 확인해 주세요.',
       AI_RATE_LIMITED: 'AI 질문 사용량이 초과되었습니다. 잠시 후 다시 보내 주세요.',

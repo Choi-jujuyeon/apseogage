@@ -20,7 +20,10 @@ type HeldCardCandidate = {
   numberMasked: string; withdrawalWeekday: number;
   connectedSourceId: string | null; connectionStatus: string | null;
 };
-type HeldCardCandidates = { cards: HeldCardCandidate[]; provenance: 'EDUCATIONAL_PROVIDER' };
+type HeldCardOrigin =
+  | { provenance: 'EDUCATIONAL_PROVIDER'; datasetVersion?: null; manifestHash?: null }
+  | { provenance: 'TEST_FIXTURE'; datasetVersion: string; manifestHash: string };
+type HeldCardCandidates = { cards: HeldCardCandidate[] } & HeldCardOrigin;
 type HeldCardConnectRequest = { selectionToken: string };
 type HeldCardConnection = { dataSourceId: string; type: 'HELD_CARD'; nextAction: 'INITIAL_SYNC' };
 type HeldCardTransaction = {
@@ -33,11 +36,17 @@ type HeldCardBill = {
 };
 type HeldCardPage<T> = {
   dataSourceId: string; items: T[]; page: number; size: number; totalElements: number;
-  provenance: 'EDUCATIONAL_PROVIDER'; coverageStatus: 'UNKNOWN'; analysisApplied: false;
-};
+  coverageStatus: 'UNKNOWN'; analysisApplied: false;
+} & HeldCardOrigin;
 ```
 
-HC-01은 32바이트 난수 base64url 선택 토큰을 발급한다. DB에는 SHA256만 저장하고 유효기간은 10분이다. 사용자·사업장·선택 매장·현재 제공자 식별자 공개 ID/생성 시각에 묶인다. 제공자 카드 HMAC·PAN·CVC·userKey는 공개 응답에 없다. 실제 제공자 모드 미설정/장애는 오류이며 MOCK으로 바꾸지 않는다.
+HC-01은 32바이트 난수 base64url 선택 토큰을 발급한다. DB에는 SHA256만 저장하고 유효기간은 10분이다. 사용자·사업장·선택 매장과 REAL의 제공자 식별자 공개 ID/생성 시각 또는 MOCK의 Seed 버전/Manifest SHA256에 묶인다. 제공자 카드 HMAC·PAN·CVC·userKey는 공개 응답에 없다. REAL 장애는 오류이며 MOCK으로 바꾸지 않는다.
+
+2026-09-22 확장: 명시적 MOCK + Seed `2.0.0`은 2024-09~2026-08 카드 2장의 승인·취소·청구·지급 상태를 제공한다. 외부 금융망 회원이나 자격증명을 만들지 않는다. `TEST_FIXTURE`에는 비어 있지 않은 `datasetVersion`과 소문자 64자리 SHA256 `manifestHash`가 필수다. 기존 REAL 응답은 두 필드를 생략하거나 null로 보낼 수 있다. 목록은 현재 설정, 저장 내역은 연결 당시 출처를 반환한다. 과거 소스 수집은 고정 버전/해시를 재검증하며, 모드가 바뀌거나 해당 버전을 해석할 수 없으면 실패한다.
+
+36개월 INITIAL 요청 중 Seed에 없는 구간은 `SEED_RANGE_UNAVAILABLE` 부분 실패로 남기고 확보한 24개월만 저장한다. `PARTIAL`을 완전 수집으로 표시하지 않으며 무한 재시도로 부족한 기간을 만들어내지 않는다. 월 필터와 페이지 이동은 기존 HC-04/05 쿼리를 사용한다. [시연 절차](../../runbooks/cafe-seed-24months-demo.md).
+
+Twin의 `forecastBasis.heldCardEvidence`에도 각 근거의 `provenance`·`datasetVersion`·`manifestHash`를 복사하고 Gateway가 그대로 투영한다. 합성 근거는 버전/해시 필수이며 기존 메타데이터 없는 교육용 근거는 호환한다. 서버의 현재 Seed 설정이나 재수집 결과로 이미 동결된 근거의 출처를 바꾸지 않는다.
 
 HC-02/03은 `Idempotency-Key` 필수(빈 값 불가, 최대255자)다. 사용자·사업장·동작·키로 영수증을 찾고 매장/source/token hash가 같은 요청이면 만료 후에도 최초 결과를 재생한다. 다른 요청은409이다. 연결 때 현재 목록을 트랜잭션 밖에서 재조회한 뒤 후보와 바인딩을 다시 검사한다. 같은 사업장/제공자/카드는 해제 상태까지 한 source ID를 유지한다. 이미 연결된 동일 매장 카드의 다른 신규 후보는 같은 source를 돌려준다. 해제된 카드는 HC-03에 기존 source ID와 새 후보를 보내야 한다. 매장 이동은 지원하지 않는다.
 

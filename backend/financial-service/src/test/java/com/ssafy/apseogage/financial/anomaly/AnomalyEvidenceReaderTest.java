@@ -63,7 +63,7 @@ class AnomalyEvidenceReaderTest {
         var costs=new ArrayList<OperatingExpense>();
         for(int i=0;i<12;i++) {
             String key=month.plusMonths(i).toString();
-            months.add(new MonthlyBaseline(key,0L,0L,1000000L,0L,1000000L,0L,
+            months.add(new MonthlyBaseline(key,0L,0L,0L,1000000L,0L,1000000L,0L,
                     new DataStatus(Coverage.AVAILABLE,Coverage.AVAILABLE,Coverage.AVAILABLE),"LOW",List.of()));
             costs.add(new OperatingExpense(key,0L,Coverage.AVAILABLE,List.of(),List.of()));
         }

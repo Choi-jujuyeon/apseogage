@@ -4,6 +4,8 @@ import { money, twinScopeKey } from './model'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
 import styles from './twin.module.css'
+import { DiagnosticCostChart } from './DiagnosticCostChart'
+import { categoryLabels } from '@/features/transaction-review/model'
 
 function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
   if (!state.data) return null
@@ -12,7 +14,7 @@ function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
   return <p className={styles.note}>{label}</p>
 }
 
-export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
+export function TwinNotice({ state, compact = false }: { state: ReturnType<typeof useTwin>; compact?: boolean }) {
   if (state.error instanceof ApiError && state.error.status === 404 && state.error.body.code === 'TWIN_NOT_FOUND')
     return (
       <div role="status" className={styles.note}>
@@ -24,7 +26,7 @@ export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
     return (
       <div role="alert" className={styles.note}>
-        분석 자료를 불러오지 못했어요. 로그인과 가게 선택을 확인해 주세요.{' '}
+        {compact ? '분석 자료를 불러오지 못했어요.' : '분석 자료를 불러오지 못했어요. 로그인과 가게 선택을 확인해 주세요.'}{' '}
         <button className={styles.retry} onClick={state.refresh}>
           다시 불러오기
         </button>
@@ -36,7 +38,30 @@ export function TwinNotice({ state }: { state: ReturnType<typeof useTwin> }) {
         분석 자료를 확인하고 있어요.
       </p>
     )
-  if (!state.scope) return <p className={styles.note}>로그인하고 분석할 가게를 선택해 주세요.</p>
+  if (!state.scope && !compact) return <p className={styles.note}>로그인하고 분석할 가게를 선택해 주세요.</p>
+  /**
+   * 낡은 버전에 고정돼 있으면 그 사실을 글로 말한다 (FR-TWIN-003 · FR-TWIN-011).
+   *
+   * 분석 결과를 그 버전으로 보여주려고 박아둔 고정이 그대로 남으면, 최신이 올라간 뒤에도
+   * 그 탭은 계속 낡은 숫자를 보여준다. 2026-09-22 운영에서 Twin 6 에 고정된 채 최신이 8 이
+   * 되어, 가정을 확인해도 화면이 계속 "확인하라" 로 되돌아갔다 —
+   * Spec `docs/specs/2026-09-22-stale-twin-version-recovery.md`.
+   *
+   * **숫자가 틀린 것이 아니라 어느 시점의 숫자인지 말하지 않은 것이 문제였다.**
+   *
+   * 최신 버전 번호는 함께 보여주지 않는다. 고정된 동안 `twins/current` 를 부르지 않는 것이
+   * 이 기능의 계약이라, 번호를 알려면 그 계약을 깨야 한다. **어느 버전을 보고 있는지와
+   * 빠져나올 길**만 있으면 사용자가 갇히지 않는다.
+   */
+  if (state.pinnedVersion !== undefined)
+    return (
+      <p role="status" className={styles.note}>
+        지금은 분석 결과(Twin {state.pinnedVersion}) 기준으로 보고 있어요.{' '}
+        <button className={styles.retry} onClick={state.viewLatestVersion}>
+          최신 기준으로 보기
+        </button>
+      </p>
+    )
   return null
 }
 export function TwinSection({
@@ -45,7 +70,7 @@ export function TwinSection({
   children,
   right,
 }: {
-  title: string
+  title?: string
   note?: string
   children: ReactNode
   right?: ReactNode
@@ -54,7 +79,7 @@ export function TwinSection({
     <section className={styles.section}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
         <div style={{ flex: 1 }}>
-          <h2 className={styles.title}>{title}</h2>
+          {title && <h2 className={styles.title}>{title}</h2>}
           {note && <p className={styles.note}>{note}</p>}
         </div>
         {right}
@@ -134,9 +159,12 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
   const calculation = state.data?.baseline.calculation
   const pending = calculation?.status === 'PENDING' || calculation?.status === 'RUNNING'
   return (
-    <div className={styles.section}>
+    <div className={styles.calculationTools}>
       {state.data && (
         <>
+          <FrozenProvenance state={state} />
+          <details className={styles.calculationDetails}>
+            <summary>계산 상태·자료 범위</summary>
           <p role="status" className={styles.note}>
             {state.calculationReconciling
               ? '계산 결과 확인 중'
@@ -148,7 +176,6 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
                     ? '계산 준비 완료'
                     : '자료·가정 확인 필요'}
           </p>
-          <FrozenProvenance state={state} />
           <p className={styles.note}>
             월별 입력 {state.data.baseline.readiness?.monthly ? '준비됨' : '확인 필요'} · 일별 입력{' '}
             {state.data.baseline.readiness?.daily ? '준비됨' : '확인 필요'} · 관측 품질{' '}
@@ -164,6 +191,7 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
               ))}
             </details>
           )}
+          </details>
           {state.delayed && (
             <p role="status" className={styles.note}>
               계산이 지연되고 있어요. 실패로 확정되지 않았어요.{' '}
@@ -209,8 +237,6 @@ export function TwinCalculationState({ state }: { state: ReturnType<typeof useTw
 }
 export function TwinReport({
   onReview,
-  onSimulate,
-  onDash,
 }: {
   onReview?: () => void
   onSimulate?: () => void
@@ -218,25 +244,24 @@ export function TwinReport({
 }) {
   const state = useTwin()
   const d = state.data?.twin.diagnostic
+  const largest = d?.monthlyAverageCashOutByCategory?.[0]
   return (
     <div className={styles.report}>
       <header className={styles.section}>
         <h1 className={styles.heading}>가게 분석 결과</h1>
-        <p className={styles.note}>
-          저장된 계좌 관측 자료의 요약이에요. 전체 가게 거래가 모두 포함되었다는 뜻은 아니에요.
-        </p>
-        <TwinNotice state={state} />
+        <TwinNotice state={state} compact />
       </header>
+      {state.data && <>
       <div className={styles.averages}>
         {[
           ['월평균 들어오는 돈', d?.monthlyAverageCashIn, 'var(--money-in)'],
           ['월평균 나가는 돈', d?.monthlyAverageCashOut, 'var(--money-out)'],
-          ['월평균 남는 돈', null, 'var(--text-title)'],
+          ['월평균 남는 돈', d && d.monthlyAverageNetCashFlow === undefined ? '집계 미제공' : d?.monthlyAverageNetCashFlow, 'var(--text-title)'],
         ].map(([label, value, color]) => (
           <div key={String(label)} className={styles.metric}>
             <span className={styles.note}>{label}</span>
             <strong style={{ color: String(color) }}>
-              {money(value as number | null | undefined)}
+              {typeof value === 'string' ? value : money(value as number | null | undefined)}
             </strong>
           </div>
         ))}
@@ -244,17 +269,21 @@ export function TwinReport({
       <div className={styles.columns}>
         <TwinSection
           title="돈은 어디에 쓰이나요"
-          note="비용 분류별 집계 자료가 아직 제공되지 않았어요."
+          note={d?.monthlyAverageCashOutByCategory != null && d.monthlyAverageCashOut != null
+            ? `나가는 돈 ${money(d.monthlyAverageCashOut)}을 카테고리로 나눈 월평균이에요.`
+            : '완료된 달의 지출 분류별 집계예요.'}
         >
-          <div className={styles.emptyChart}>
-            <strong>자료 부족</strong>
-            <p className={styles.note}>지출 비중과 가장 큰 지출을 확인할 수 없어요.</p>
-          </div>
+          <DiagnosticCostChart diagnostic={d} />
         </TwinSection>
         <div className={styles.section} style={{ gap: 18 }}>
           <div>
             {[
-              ['가장 큰 지출', '자료 부족', '비용 분류별 집계 미제공'],
+              ['가장 큰 지출', largest ? `${categoryLabels[largest.category]} ${money(largest.monthlyAverage)}`
+                : d?.monthlyAverageCashOutByCategory?.length === 0 && d.monthlyAverageCashOut === 0 ? '없음'
+                : d?.monthlyAverageCashOutByCategory === null ? '자료 부족' : '집계 미제공',
+                largest && d?.monthlyAverageCashIn != null && d.monthlyAverageCashIn > 0
+                  ? `관측 유입의 ${(largest.monthlyAverage / d.monthlyAverageCashIn * 100).toFixed(1)}%`
+                  : '완료된 달의 월평균 기준'],
               [
                 '반복으로 잡힌 항목',
                 d?.recurringPatternCount == null ? '자료 부족' : `${d.recurringPatternCount}개`,
@@ -284,7 +313,7 @@ export function TwinReport({
               확인할 거래 {d?.unclassifiedCount == null ? '확인 전' : `${d.unclassifiedCount}건`}
             </strong>
             <p className={styles.note}>
-              분류와 반복 후보를 확인해 주세요. 확인해도 현금 예상 준비가 완료되는 것은 아니에요.
+              거래 분류를 확인해 주세요.
             </p>
             <button className={styles.button} onClick={onReview} disabled={!onReview}>
               거래 확인하러 가기
@@ -292,23 +321,7 @@ export function TwinReport({
           </div>
         </div>
       </div>
-      <RevenueForecast state={state} />
-      <TwinCalculationState state={state} />
-      <div className={styles.section}>
-        <p className={styles.note}>
-          {state.simulationReady
-            ? '확인한 가정과 계산 결과로 새 시뮬레이션을 시작할 수 있어요.'
-            : '자료 부족 · 비용·정산·지급 일정과 현금 예상이 준비되면 새 시뮬레이션을 시작할 수 있어요.'}
-        </p>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          {onDash && (
-            <button className={styles.button} onClick={onDash}>
-              내 가게 진단 보기
-            </button>
-          )}
-          <SimulationButton ready={state.simulationReady} onClick={onSimulate} />
-        </div>
-      </div>
+      </>}
     </div>
   )
 }

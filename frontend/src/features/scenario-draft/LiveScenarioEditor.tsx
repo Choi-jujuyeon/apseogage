@@ -1,3 +1,4 @@
+import { PlanDialog } from '@/features/simulation-history/PlanDialog'
 import { useRecommendations } from './useRecommendations'
 import { storedEffectBands } from '@/features/card-effect/storedEffects'
 import { LiveCardEffects } from '@/features/card-effect/LiveCardEffects'
@@ -11,10 +12,10 @@ import { twinApi } from '@/features/twin/api'
 import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import type { Baseline } from '@/features/twin/model'
 import { TwinPlanGate } from '@/features/twin/TwinPlanEntry'
-import { PlanDialog } from '@/features/simulation-history/PlanDialog'
 import { useQuery } from '@tanstack/react-query'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
+import { createCard10Classifier } from '@/features/card-library'
 import type { TwinScope } from '@/features/twin/model'
 import { useLiveScenario } from './useLiveScenario'
 import type { customCardInput } from './customCardInput'
@@ -78,25 +79,31 @@ function ScopedEditor({
         ? []
         : (frozen.data?.monthly?.map((row) => row.month!) ?? [])
       : currentMonths
-  const selectedBaseline = doc?.twinVersion === twinVersion
-    ? baseline
-    : frozen.isError ? null : frozen.data
-  const matchedBaseline = selectedBaseline?.twinVersion === doc?.twinVersion
-    ? selectedBaseline : null
+  const selectedBaseline =
+    doc?.twinVersion === twinVersion ? baseline : frozen.isError ? null : frozen.data
+  const matchedBaseline =
+    selectedBaseline?.twinVersion === doc?.twinVersion ? selectedBaseline : null
   const revenue = baselineRevenueManWon(readRippleBasis(matchedBaseline))
   const [input, setInput] = useState<{ picked: string[]; amounts: Record<string, number> } | null>(
     null,
   )
-  const [scheduleInput, setScheduleInput] = useState<{ version: number; plans: DatedPlans; autos: Record<string,boolean>; allowed: Record<string,number[]> } | null>(
-    null,
-  )
+  const [scheduleInput, setScheduleInput] = useState<{
+    version: number
+    plans: DatedPlans
+    autos: Record<string, boolean>
+    allowed: Record<string, number[]>
+  } | null>(null)
   const [policyInput, setPolicyInput] = useState<{
     version: number
     type: string
     percent: number
   } | null>(null)
-  const [effectEditor, setEffectEditor] = useState<{card: EditorScenario["cards"][number]; etag: string; scenarioId: string; twinVersion: number} | null>(null)
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [effectEditor, setEffectEditor] = useState<{
+    card: EditorScenario['cards'][number]
+    etag: string
+    scenarioId: string
+    twinVersion: number
+  } | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
   const addKeys = useRef(new Map<string, string>())
   const activeCards = doc?.cards.filter((c) => c.status !== 'INACTIVE') ?? []
@@ -142,11 +149,18 @@ function ScopedEditor({
   const createCustom = async (body: ReturnType<typeof customCardInput>, key: string) => {
     let created: EditorCard | null = null
     const ok = await state.save(async (initial, signal) => {
-      const response = await scenarioEditorApi.addCard(scope, initial.scenarioId, initial.etag, body, key, signal)
-      const cardId = (response.data as {cardId?: string})?.cardId
+      const response = await scenarioEditorApi.addCard(
+        scope,
+        initial.scenarioId,
+        initial.etag,
+        body,
+        key,
+        signal,
+      )
+      const cardId = (response.data as { cardId?: string })?.cardId
       if (!cardId) throw Error('저장된 카드 식별자를 확인하지 못했어요.')
       const latest = await scenarioEditorApi.detail(scope, initial.scenarioId, signal)
-      created = latest.cards.find(card => card.cardId === cardId) ?? null
+      created = latest.cards.find((card) => card.cardId === cardId) ?? null
       if (!created) throw Error('저장된 카드를 확인하지 못했어요.')
     })
     return ok ? created : null
@@ -185,7 +199,9 @@ function ScopedEditor({
               signal,
             )
           } else if (command.existing) {
-            const parsed = parseManWonInput(command.value == null ? '' : String(Math.abs(command.value)))
+            const parsed = parseManWonInput(
+              command.value == null ? '' : String(Math.abs(command.value)),
+            )
             if (parsed.status !== 'OK') throw Error('금액을 확인해 주세요.')
             const value = parsed.won
             await scenarioEditorApi.patchCard(
@@ -231,7 +247,11 @@ function ScopedEditor({
       setInputError(error instanceof Error ? error.message : '입력값을 확인해 주세요.')
     }
   }
-  const saveMonths = async (nextPlans: DatedPlans, autos: Record<string,boolean>, allowed: Record<string,number[]>) => {
+  const saveMonths = async (
+    nextPlans: DatedPlans,
+    autos: Record<string, boolean>,
+    allowed: Record<string, number[]>,
+  ) => {
     if (!doc) return
     setInputError(null)
     try {
@@ -288,7 +308,8 @@ function ScopedEditor({
   const Button = prototypeWindow.DS.Button
   let content
   if (state.loading) content = <p role="status">저장된 초안을 불러오는 중이에요.</p>
-  else if (!doc && !simulationReady) content = <TwinPlanGate>{null}</TwinPlanGate>
+  else if (!simulationReady && (!doc || view === 'sim-intro'))
+    content = <TwinPlanGate>{null}</TwinPlanGate>
   else if (!doc)
     content =
       view === 'sim-intro' ? (
@@ -313,6 +334,8 @@ function ScopedEditor({
         onCreateCustom={createCustom}
         existingCards={doc.cards}
         saving={state.busy}
+        recommendationContext={{ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion }}
+        classifier={createCard10Classifier({ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion })}
         picked={picked}
         amounts={amounts}
         onDraftChange={(p: string[], a: Record<string, number>) =>
@@ -326,7 +349,11 @@ function ScopedEditor({
     content = (
       <p role={frozen.isError ? 'alert' : 'status'}>
         초안이 기준으로 삼은 예상 기간을 확인하고 있어요.
-        {frozen.isError && <button onClick={() => void frozen.refetch()}>다시 시도</button>}
+        {frozen.isError && (
+          <Button variant="secondary" size="sm" onClick={() => void frozen.refetch()}>
+            다시 시도
+          </Button>
+        )}
       </p>
     )
   else if (view === 'sim-when')
@@ -336,14 +363,37 @@ function ScopedEditor({
         saving={state.busy}
         picked={activeCards.map((c) => c.cardId)}
         plans={plans}
-        autos={scheduleInput?.version === doc.scenarioVersion ? scheduleInput.autos : Object.fromEntries(activeCards.map(c=>[c.cardId,c.scheduleMode==='AUTO_PLACED']))}
-        allowedMonths={scheduleInput?.version === doc.scenarioVersion ? scheduleInput.allowed : Object.fromEntries(activeCards.map(c=>[c.cardId,c.allowedMonths.map(m=>months.indexOf(m)).filter(i=>i>=0)]))}
-        onDraftChange={(_sp: unknown, auto: Record<string,boolean>, pl: DatedPlans, allowed: Record<string,number[]>) =>
-          setScheduleInput({ version: doc.scenarioVersion, plans: pl, autos:auto, allowed })
+        autos={
+          scheduleInput?.version === doc.scenarioVersion
+            ? scheduleInput.autos
+            : Object.fromEntries(
+                activeCards.map((c) => [c.cardId, c.scheduleMode === 'AUTO_PLACED']),
+              )
         }
+        allowedMonths={
+          scheduleInput?.version === doc.scenarioVersion
+            ? scheduleInput.allowed
+            : Object.fromEntries(
+                activeCards.map((c) => [
+                  c.cardId,
+                  c.allowedMonths.map((m) => months.indexOf(m)).filter((i) => i >= 0),
+                ]),
+              )
+        }
+        onDraftChange={(
+          _sp: unknown,
+          auto: Record<string, boolean>,
+          pl: DatedPlans,
+          allowed: Record<string, number[]>,
+        ) => setScheduleInput({ version: doc.scenarioVersion, plans: pl, autos: auto, allowed })}
         liveMonths={months}
         cardLabels={labels}
-        onNext={(_sp: unknown, auto: Record<string,boolean>, pl: DatedPlans, allowed: Record<string,number[]>) => saveMonths(pl,auto,allowed)}
+        onNext={(
+          _sp: unknown,
+          auto: Record<string, boolean>,
+          pl: DatedPlans,
+          allowed: Record<string, number[]>,
+        ) => saveMonths(pl, auto, allowed)}
         onBack={() => onGo('sim-pick')}
       />
     )
@@ -353,7 +403,11 @@ function ScopedEditor({
         live
         liveMonths={months}
         liveRevenue={revenue ?? null}
-        liveReserve={matchedBaseline?.minimumReserveAmount == null ? null : matchedBaseline.minimumReserveAmount / 10000}
+        liveReserve={
+          matchedBaseline?.minimumReserveAmount == null
+            ? null
+            : matchedBaseline.minimumReserveAmount / 10000
+        }
         saving={state.busy}
         value={
           policyInput?.version === doc.scenarioVersion
@@ -379,10 +433,21 @@ function ScopedEditor({
   else
     content = (
       <LivePlacement
-        onEditEffects={id => {const card=doc.cards.find(card => card.cardId===id); if(card)setEffectEditor({card,etag:doc.etag,scenarioId:doc.scenarioId,twinVersion:doc.twinVersion})}}
+        onEditEffects={(id) => {
+          const card = doc.cards.find((card) => card.cardId === id)
+          if (card)
+            setEffectEditor({
+              card,
+              etag: doc.etag,
+              scenarioId: doc.scenarioId,
+              twinVersion: doc.twinVersion,
+            })
+        }}
         simulationReady={simulationReady}
         scope={scope}
         draft={doc}
+        fallbackMonths={months}
+        amounts={amounts}
         state={state}
         onSchedule={() => onGo('sim-when')}
         onBack={() => onGo('sim-type')}
@@ -405,80 +470,101 @@ function ScopedEditor({
           style={{
             display: 'flex',
             justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
             font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)',
             color: 'var(--text-muted)',
           }}
         >
           <span>{doc.name} · 저장된 초안</span>
-          <button type="button" disabled={state.busy} onClick={() => setConfirmDiscard(true)}>
-            새 계획
-          </button>
         </div>
       )}
       {content}
-      {effectEditor && <LiveCardEffects
-        key={effectEditor.card.cardId}
-        card={effectEditor.card}
-        months={months} scope={scope} twinVersion={effectEditor.twinVersion} busy={state.busy}
-        onClose={() => setEffectEditor(null)}
-        onReload={() => {setEffectEditor(null); void state.retry()}}
-        onSave={effects => state.save((_latest, signal) => scenarioEditorApi.patchCard(scope, effectEditor.scenarioId, effectEditor.card.cardId, effectEditor.etag, {effects}, signal))}
-      />}      {(state.error || inputError) && (
-        <div role="alert">
+      {effectEditor && (
+        <LiveCardEffects
+          key={effectEditor.card.cardId}
+          card={effectEditor.card}
+          months={months}
+          scope={scope}
+          twinVersion={effectEditor.twinVersion}
+          busy={state.busy}
+          onClose={() => setEffectEditor(null)}
+          onReload={() => {
+            setEffectEditor(null)
+            void state.retry()
+          }}
+          onSave={(effects) =>
+            state.save((_latest, signal) =>
+              scenarioEditorApi.patchCard(
+                scope,
+                effectEditor.scenarioId,
+                effectEditor.card.cardId,
+                effectEditor.etag,
+                { effects },
+                signal,
+              ),
+            )
+          }
+        />
+      )}{' '}
+      {(state.error || inputError) && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+            padding: 16,
+            border: '1px solid var(--line)',
+            borderRadius: 'var(--radius-md)',
+            background: 'var(--white)',
+            font: 'var(--fw-medium) var(--fs-sm)/1.6 var(--font-ui)',
+          }}
+        >
           {inputError || state.error}
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => {
               setInputError(null)
               void state.retry()
             }}
           >
             저장된 초안 다시 확인
-          </button>
+          </Button>
         </div>
-      )}
-      {confirmDiscard && (
-        <PlanDialog
-          open
-          onClose={() => setConfirmDiscard(false)}
-          title="초안 버리기"
-          description="편집 중인 초안을 버리고 새 계획을 시작할까요?"
-        >
-          <button onClick={() => setConfirmDiscard(false)}>계속 편집</button>
-          <button
-            disabled={state.busy}
-            onClick={async () => {
-              if (await state.discard(true)) {
-                setInput(null)
-                setConfirmDiscard(false)
-                onGo('sim-intro')
-              }
-            }}
-          >
-            초안 버리기
-          </button>
-        </PlanDialog>
       )}
     </div>
   )
 }
 function LivePlacement({
-  state, onSchedule,
+  state,
+  onSchedule,
   scope,
   draft,
   onEditEffects,
   onBack,
   simulationReady,
+  fallbackMonths,
+  amounts,
 }: {
   state: ReturnType<typeof useLiveScenario>
   onSchedule: () => void
   scope: TwinScope
   simulationReady: boolean
+  fallbackMonths: string[]
+  amounts: Record<string, number>
   onEditEffects: (cardId: string) => void
   draft: EditorScenario
   onBack: () => void
 }) {
-  const [pendingPlacement, setPendingPlacement] = useState<{layout: PlacementLayout; cardIds: string[]} | null>(null)
+  const Button = prototypeWindow.DS.Button
+  const [pendingPlacement, setPendingPlacement] = useState<{
+    layout: PlacementLayout
+    cardIds: string[]
+  } | null>(null)
   const [placementError, setPlacementError] = useState<string | null>(null)
   const query = useQuery({
     enabled: simulationReady,
@@ -512,6 +598,8 @@ function LivePlacement({
   return (
     <SimulationExecution
       binding={binding}
+      fullScreen
+      onBack={onBack}
       onOpenResult={(id) => {
         window.location.href = '/scenarios/result?resultId=' + encodeURIComponent(id)
       }}
@@ -519,7 +607,7 @@ function LivePlacement({
       {({ start, blocked, panel, result }) => {
         const preview = simulationReady && !query.isError ? query.data : undefined
         const cards = draft.cards.filter((card) => card.status !== 'INACTIVE')
-        const months = preview?.monthly.map((row) => row.month) ?? []
+        const months = preview?.monthly.map((row) => row.month) ?? fallbackMonths
         const scheduleReady = cards.every(
           (card) =>
             card.runDurationMonths != null &&
@@ -539,101 +627,213 @@ function LivePlacement({
                     : !scheduleReady
                       ? '카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.'
                       : '저장된 계획의 미리보기예요.'}
-              {query.isError && <button onClick={() => void query.refetch()}>다시 시도</button>}
+              {query.isError && (
+                <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
+                  다시 시도
+                </Button>
+              )}
             </div>
             {panel}
             {result}
-            {recommendations.busy && <div role="status">{recommendations.message}{recommendations.cancel && <button onClick={() => void recommendations.cancel?.()}>추천 계산 취소</button>}</div>}
+            {recommendations.busy && (
+              <div role="status">
+                {recommendations.message}
+                {recommendations.cancel && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void recommendations.cancel?.()}
+                  >
+                    추천 계산 취소
+                  </Button>
+                )}
+              </div>
+            )}
             {recommendations.error && <p role="alert">{recommendations.error}</p>}
-            {recommendations.result && <PlanDialog open busy={state.busy} onClose={recommendations.close} title="추천 배치 확인" description="확인 후 반영하기를 눌러야 현재 계획이 바뀌어요.">
-              <p>{recommendations.result.resultState === 'INFEASIBLE' ? '현금 부족 없이 실행할 수 있는 배치를 찾지 못했어요. 카드 금액·허용 월·고정 조건을 확인해 주세요.' : recommendations.result.resultState === 'OPTIMAL' ? '허용 범위 전체를 확인한 추천이에요.' : recommendations.result.resultState === 'BEST_IN_REDUCED' ? '탐색 범위를 줄여 찾은 안이에요. 전체 최적을 보장하지 않아요.' : '제한 시간까지 확인한 안이에요. 살펴보지 못한 배치가 있어요.'}</p>
-              {recommendations.result.conflicts?.map((conflict,i)=><p key={i}>{conflict.reason}</p>)}
-              {recommendations.chosen && <>
-                <strong>{recommendations.chosen.title ?? '선택한 유형의 추천'}</strong>
-                <p>{recommendations.chosen.selectionReason}</p>
-                {recommendations.chosen.duplicateAcrossProfiles && <p>두 유형이 같은 배치를 추천했어요.</p>}
-                {recommendations.chosen.tradeOff && <p>{recommendations.chosen.tradeOff}</p>}
-                <ul>{recommendations.chosen.approval?.moves.map(move=><li key={move.cardId}>{draft.cards.find(c=>c.cardId===move.cardId)?.title ?? move.cardId}: {move.executionMonths.join(', ')} · 회차당 {move.runDurationMonths}개월</li>)}</ul>
-                {recommendations.chosen.actions?.map((text,i)=><p key={i}>{text}</p>)}
-              </>}
-              {recommendations.result.feasible && !recommendations.chosen?.approval && <p>이 결과에는 선택한 유형의 승인 정보가 없어요. 현재 초안에서 다시 추천을 확인해 주세요.</p>}
-              {state.error && <p role="alert">{state.error}</p>}
-              <button disabled={state.busy} onClick={recommendations.close}>현재 배치 유지</button>
-              {recommendations.result.feasible && recommendations.chosen?.approval && <button disabled={state.busy || !!state.error} onClick={async()=>{
-                const approval=recommendations.chosen!.approval!
-                const ok=await state.save((current,signal)=>{
-                  if(current.scenarioVersion!==approval.source.scenarioVersion || current.twinVersion!==approval.source.twinVersion)throw Error('추천 기준이 바뀌었어요.')
-                  return scenarioEditorApi.timeline(scope,current.scenarioId,{...approval,expectedScenarioVersion:approval.source.scenarioVersion},signal)
-                })
-                if(ok){recommendations.close();setPendingPlacement(null)}
-              }}>이 추천 반영하기</button>}
-            </PlanDialog>}
+            {recommendations.result && (
+              <PlanDialog
+                open
+                busy={state.busy}
+                onClose={recommendations.close}
+                title="추천 배치 확인"
+                description="확인 후 반영하기를 눌러야 현재 계획이 바뀌어요."
+              >
+                <p>
+                  {recommendations.result.resultState === 'INFEASIBLE'
+                    ? '현금 부족 없이 실행할 수 있는 배치를 찾지 못했어요. 카드 금액·허용 월·고정 조건을 확인해 주세요.'
+                    : recommendations.result.resultState === 'OPTIMAL'
+                      ? '허용 범위 전체를 확인한 추천이에요.'
+                      : recommendations.result.resultState === 'BEST_IN_REDUCED'
+                        ? '탐색 범위를 줄여 찾은 안이에요. 전체 최적을 보장하지 않아요.'
+                        : '제한 시간까지 확인한 안이에요. 살펴보지 못한 배치가 있어요.'}
+                </p>
+                {recommendations.result.conflicts?.map((conflict, i) => (
+                  <p key={i}>{conflict.reason}</p>
+                ))}
+                {recommendations.chosen && (
+                  <>
+                    <strong>{recommendations.chosen.title ?? '선택한 유형의 추천'}</strong>
+                    <p>{recommendations.chosen.selectionReason}</p>
+                    {recommendations.chosen.duplicateAcrossProfiles && (
+                      <p>두 유형이 같은 배치를 추천했어요.</p>
+                    )}
+                    {recommendations.chosen.tradeOff && <p>{recommendations.chosen.tradeOff}</p>}
+                    <ul>
+                      {recommendations.chosen.approval?.moves.map((move) => (
+                        <li key={move.cardId}>
+                          {draft.cards.find((c) => c.cardId === move.cardId)?.title ?? move.cardId}:{' '}
+                          {move.executionMonths.join(', ')} · 회차당 {move.runDurationMonths}개월
+                        </li>
+                      ))}
+                    </ul>
+                    {recommendations.chosen.actions?.map((text, i) => (
+                      <p key={i}>{text}</p>
+                    ))}
+                  </>
+                )}
+                {recommendations.result.feasible && !recommendations.chosen?.approval && (
+                  <p>
+                    이 결과에는 선택한 유형의 승인 정보가 없어요. 현재 초안에서 다시 추천을 확인해
+                    주세요.
+                  </p>
+                )}
+                {state.error && <p role="alert">{state.error}</p>}
+                <Button variant="secondary" disabled={state.busy} onClick={recommendations.close}>
+                  현재 배치 유지
+                </Button>
+                {recommendations.result.feasible && recommendations.chosen?.approval && (
+                  <Button
+                    disabled={state.busy || !!state.error}
+                    onClick={async () => {
+                      const approval = recommendations.chosen!.approval!
+                      const ok = await state.save((current, signal) => {
+                        if (
+                          current.scenarioVersion !== approval.source.scenarioVersion ||
+                          current.twinVersion !== approval.source.twinVersion
+                        )
+                          throw Error('추천 기준이 바뀌었어요.')
+                        return scenarioEditorApi.timeline(
+                          scope,
+                          current.scenarioId,
+                          { ...approval, expectedScenarioVersion: approval.source.scenarioVersion },
+                          signal,
+                        )
+                      })
+                      if (ok) {
+                        recommendations.close()
+                        setPendingPlacement(null)
+                      }
+                    }}
+                  >
+                    이 추천 반영하기
+                  </Button>
+                )}
+              </PlanDialog>
+            )}
           </>
         )
-        if (!preview || !scheduleReady)
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-              <prototypeWindow.SimStepBar at={3} />
-              <prototypeWindow.DS.Button onClick={onBack}>이전</prototypeWindow.DS.Button>
-              {status}
-              {cards.map(card => <button key={card.cardId} onClick={() => onEditEffects(card.cardId)}>{card.title} 효과 편집</button>)}
-              <prototypeWindow.DS.Button disabled>이 배치로 계산하기</prototypeWindow.DS.Button>
-            </div>
-          )
         const plans = Object.fromEntries(
           cards.map((card) => [
             card.cardId,
             {
-              starts: card.executionMonths.map((month) => months.indexOf(month)),
-              len: card.runDurationMonths!,
+              starts: card.executionMonths
+                .map((month) => months.indexOf(month))
+                .filter((index) => index >= 0),
+              len: card.runDurationMonths ?? 1,
             },
           ]),
         )
         const spans = Object.fromEntries(
-          cards.map((card) => [
-            card.cardId,
-            [
-              plans[card.cardId]!.starts[0]!,
-              plans[card.cardId]!.starts[0]! + card.runDurationMonths! - 1,
-            ],
-          ]),
+          cards
+            .filter(
+              (card) =>
+                plans[card.cardId]!.starts.length > 0 &&
+                card.runDurationMonths != null &&
+                card.runDurationMonths > 0,
+            )
+            .map((card) => [
+              card.cardId,
+              [
+                plans[card.cardId]!.starts[0]!,
+                plans[card.cardId]!.starts[0]! + card.runDurationMonths! - 1,
+              ],
+            ]),
         )
         return (
           <prototypeWindow.SimPlace
-            key={draft.scenarioId + ':' + draft.scenarioVersion}
+            key={draft.scenarioId + ':' + draft.scenarioVersion + ':' + months.join(',')}
             picked={cards.map((card) => card.cardId)}
             plans={plans}
             spans={spans}
             live={{
+              previewReady: !!preview,
+              scheduleReady,
+              months,
+              amounts,
               busy: state.busy || query.isFetching || recommendations.busy,
               onRecommend: recommendations.request,
               error: state.error,
               onSchedule,
-              editedLayout: pendingPlacement ? {
-                span: {...spans, ...Object.fromEntries(pendingPlacement.cardIds.filter(id => spans[id]).map(id => [id,pendingPlacement.layout.span[id]]))},
-                locks: {...Object.fromEntries(cards.map(card => [card.cardId,card.locked])), ...Object.fromEntries(pendingPlacement.cardIds.filter(id => spans[id]).map(id => [id,pendingPlacement.layout.locks[id]]))},
-              } : null,
+              editedLayout: pendingPlacement
+                ? {
+                    span: {
+                      ...spans,
+                      ...Object.fromEntries(
+                        pendingPlacement.cardIds
+                          .filter((id) => spans[id])
+                          .map((id) => [id, pendingPlacement.layout.span[id]]),
+                      ),
+                    },
+                    locks: {
+                      ...Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
+                      ...Object.fromEntries(
+                        pendingPlacement.cardIds
+                          .filter((id) => spans[id])
+                          .map((id) => [id, pendingPlacement.layout.locks[id]]),
+                      ),
+                    },
+                  }
+                : null,
               onSave: async (layout: PlacementLayout) => {
                 setPlacementError(null)
                 try {
                   const commands = placementChanges(draft, months, layout)
-                  setPendingPlacement({layout,cardIds:commands.map(command => command.cardId)})
+                  setPendingPlacement({
+                    layout,
+                    cardIds: commands.map((command) => command.cardId),
+                  })
                   const saved = await state.save(async (initial, signal) => {
                     let latest = initial
                     for (const command of commands) {
-                      await scenarioEditorApi.patchCard(scope, latest.scenarioId, command.cardId, latest.etag, command.body, signal)
+                      await scenarioEditorApi.patchCard(
+                        scope,
+                        latest.scenarioId,
+                        command.cardId,
+                        latest.etag,
+                        command.body,
+                        signal,
+                      )
                       latest = await scenarioEditorApi.detail(scope, latest.scenarioId, signal)
                     }
                   })
                   if (saved) setPendingPlacement(null)
-                  else setPlacementError('일부 카드가 먼저 저장됐을 수 있어요. 초안을 다시 확인해도 나머지 배치 입력은 유지돼요.')
-                } catch (error) { setPlacementError(error instanceof Error ? error.message : '배치를 확인해 주세요.') }
+                  else
+                    setPlacementError(
+                      '일부 카드가 먼저 저장됐을 수 있어요. 초안을 다시 확인해도 나머지 배치 입력은 유지돼요.',
+                    )
+                } catch (error) {
+                  setPlacementError(
+                    error instanceof Error ? error.message : '배치를 확인해 주세요.',
+                  )
+                }
               },
-              monthly: preview.monthly,
-              goals: preview.goalEvaluation?.monthly,
+              monthly: preview?.monthly ?? [],
+              goals: preview?.goalEvaluation?.monthly,
               labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
               onEditEffects,
-              effectBands: Object.fromEntries(cards.map(card => [card.cardId,storedEffectBands(card, months)])),
+              effectBands: Object.fromEntries(
+                cards.map((card) => [card.cardId, storedEffectBands(card, months)]),
+              ),
               locks: Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
             }}
             type={
@@ -643,9 +843,22 @@ function LivePlacement({
             draftName={draft.name}
             onBack={onBack}
             onNext={start}
-            executionStatus={<>{status}{placementError && <p role="alert">{placementError}</p>}</>}
+            executionStatus={
+              <>
+                {status}
+                {placementError && <p role="alert">{placementError}</p>}
+              </>
+            }
             executionBlocked={
-              blocked || state.busy || recommendations.busy || !!state.error || query.isFetching || !simulationReady || cards.some((card) => card.status !== 'READY')
+              blocked ||
+              !preview ||
+              !scheduleReady ||
+              state.busy ||
+              recommendations.busy ||
+              !!state.error ||
+              query.isFetching ||
+              !simulationReady ||
+              cards.some((card) => card.status !== 'READY')
             }
           />
         )

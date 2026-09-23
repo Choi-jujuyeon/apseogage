@@ -1,0 +1,72 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useTwin } from './useTwin'
+import { TwinDiagnosticFlow, TwinDiagnosticSummary } from './TwinDiagnostics'
+import { TwinReport } from './TwinReport'
+import { DiagnosticCostChart } from './DiagnosticCostChart'
+vi.mock('./useTwin', () => ({ useTwin: vi.fn() }))
+vi.mock('@/features/diagnostic-summary/DiagnosticSummary', () => ({
+  DiagnosticSummary: ({ month }: { month?: string }) => <div>월별 설명 {month}</div>,
+}))
+afterEach(cleanup)
+it('does not claim completed months are absent when only legacy category evidence is missing', () => {
+  render(<DiagnosticCostChart diagnostic={{ monthlyAverageCashOut: 500, monthlyAverageCashOutByCategory: null }} />)
+  expect(screen.getByText('저장된 분석에서 비용 분류의 집계 근거를 확인할 수 없어요.')).toBeVisible()
+  expect(screen.queryByText('비용 구성을 계산할 완료 월이 없어요.')).not.toBeInTheDocument()
+})
+it('removes the assumptions toolbar from the store analysis result too', () => {
+  state()
+  render(<TwinReport onReview={vi.fn()} />)
+  expect(screen.getByRole('heading', { name: '가게 분석 결과' })).toBeVisible()
+  expect(screen.queryByText(/가정 확인·수정|계산 상태·자료 범위|확인된 자료 출처/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '거래 확인하러 가기' })).toBeEnabled()
+})
+function state() {
+  vi.mocked(useTwin).mockReturnValue({
+    data: {
+      twin: {
+        baseDate: '2026-09-22',
+        diagnostic: {
+          analysisStart: '2025-10-01',
+          analysisEnd: '2026-09-22',
+          actualCashIn: 900,
+          analyzedMonths: [
+            { month: '2026-08', cashIn: 1000, cashOut: 400, netCashFlow: 600 },
+            { month: '2026-09', cashIn: 900, cashOut: 200, netCashFlow: 700 },
+          ],
+        },
+      },
+      baseline: {},
+    },
+  } as unknown as ReturnType<typeof useTwin>)
+}
+it('uses the observed period total instead of the current month in the annual report', () => {
+  state()
+  render(<TwinDiagnosticSummary onFlow={vi.fn()} />)
+  expect(screen.getByText('최근 1년 현금흐름 요약')).toBeVisible()
+  expect(screen.getByText('1,900원')).toBeVisible()
+  expect(screen.getByText('600원')).toBeVisible()
+  expect(screen.getByText('1,300원')).toBeVisible()
+  expect(screen.queryByText(/월별 설명|가정 확인·수정|계산 상태·자료 범위/)).not.toBeInTheDocument()
+})
+it('keeps monthly explanations with the selected money-flow month and removes the forecast toolbar', () => {
+  state()
+  render(<QueryClientProvider client={new QueryClient()}><TwinDiagnosticFlow /></QueryClientProvider>)
+  expect(screen.getByText('월별 설명 2026-09')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '2026-08 선택' }))
+  expect(screen.getByText('월별 설명 2026-08')).toBeVisible()
+  expect(
+    screen.queryByText(/12개월 예상 매출과 자료 범위|가정 확인·수정|계산 상태·자료 범위/),
+  ).not.toBeInTheDocument()
+})
+it('offers a retry without the removed error paragraph or fabricated totals', () => {
+  const refresh = vi.fn()
+  vi.mocked(useTwin).mockReturnValue({ error: new Error(), refresh } as unknown as ReturnType<
+    typeof useTwin
+  >)
+  render(<TwinDiagnosticSummary onFlow={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: '분석 다시 확인' }))
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(screen.queryByText(/분석 자료를 불러오지 못했어요|자료 부족/)).not.toBeInTheDocument()
+})

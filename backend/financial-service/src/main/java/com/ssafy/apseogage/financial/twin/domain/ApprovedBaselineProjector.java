@@ -104,7 +104,12 @@ public final class ApprovedBaselineProjector {
             Coverage costStatus = cost == null ? Coverage.INCOMPLETE : Coverage.AVAILABLE;
             Coverage cashStatus = ready ? Coverage.AVAILABLE : Coverage.INCOMPLETE;
             var status = new DataStatus(input.revenueCoverage(), costStatus, cashStatus);
-            monthly.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, ready ? add(actualIn, remainingIn) : null,
+            // 승인 경로도 같은 정의를 쓴다 — 예상 매출 − 예상 비용. 비용을 모르면 null 이다.
+            // 순현금흐름은 음수일 수 있다 — 적자 달이 이 서비스의 정상 입력이다. sub() 는 money()
+            // 를 타서 0 이상만 허용하므로, 비용이 매출보다 큰 달마다 Twin 생성 자체가 터졌다.
+            // 바로 아래 operatingResult·contributionMargin 이 쓰는 signed() 와 같은 기준으로 맞춘다.
+            Long netCashFlow = cost == null ? null : signed(Math.subtractExact(sale.revenue(), cost));
+            monthly.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, netCashFlow, ready ? add(actualIn, remainingIn) : null,
                     ready ? add(actualOut, remainingOut) : null, ready ? remainingIn : null, ready ? remainingOut : null,
                     status, input.revenueCoverage() == Coverage.INCOMPLETE ? "LOW" : forecast.forecast().confidence(), amounts.included()));
             expenses.add(new OperatingExpense(month.toString(), cost, costStatus, amounts.included(), amounts.excluded()));
@@ -293,6 +298,7 @@ public final class ApprovedBaselineProjector {
     private static void put(Map<String, FutureCash> rows, FutureCash row) { require(rows.putIfAbsent(row.sourceKey(), row) == null, "Duplicate forecast cash source"); }
     private static long won(BigDecimal value) { return money(value.setScale(0, RoundingMode.HALF_UP).longValueExact()); }
     private static long add(long first, long second) { return money(Math.addExact(first, second)); }
+    private static long sub(long first, long second) { return money(Math.subtractExact(first, second)); }
     private static long signed(long value) { require(value >= -MAX_SAFE_AMOUNT && value <= MAX_SAFE_AMOUNT, "Signed result exceeds safe integer range"); return value; }
     private record Allocation(ReceiptTerm term, long floor, BigDecimal remainder) { }
     private record CostMonth(long variable, long fixed, boolean complete, List<String> included, List<String> excluded) { }

@@ -150,7 +150,7 @@ Body 구조는 `202 Accepted`과 같다. 상태 값만 조회 시점의 실제 �
 | --- | --- |
 | 202 | 접수 성공 |
 | 409 | `TWIN_BUILD_ALREADY_RUNNING` |
-| 422 | `UNCONFIRMED_CANDIDATES_EXIST` · 미확인 반복 후보 존재. `details`에 후보 수 |
+| 후보 확인 | 미확인 반복 후보는 접수를 막지 않고 확정 현금흐름에서 제외한다. |
 
 ---
 
@@ -224,7 +224,7 @@ Job과 Outbox를 commit한 뒤 202를 반환하며, 중복·복구·실패 재�
 
 - [ ]  접수 성공 → `202`
 - [ ]  이미 데이터를 준비하고 있습니다. → `409` `TWIN_BUILD_ALREADY_RUNNING`
-- [ ]  미확인 반복 후보 존재. `details`에 후보 수 → `422` `UNCONFIRMED_CANDIDATES_EXIST`
+- [ ] 미확인 반복 후보가 있어도 분석을 접수하며 자동 확정하지 않는다.
 - [ ]  `Location` 헤더가 있는가
 - [ ]  동일 `Idempotency-Key` 재요청 → 자원이 1개
 - [ ]  다른 사업장의 `storeId` → `404` (`403` 아님)
@@ -236,6 +236,28 @@ Job과 Outbox를 commit한 뒤 202를 반환하며, 중복·복구·실패 재�
 > 상태: `REVIEW` · 담당자: 김민서 · Notion 상세 계약 이관본
 
 ## [TWIN-02] 최신 Twin 조회
+
+### 2026-09-22 · 481 / BE-020 진단 집계 소비 보완
+
+사용자가 481 계약 기준 프론트 연결을 승인했다. 원격 481 `745fcaa8`의
+`TwinResponses.Diagnostic`에 맞춘 추가 필드이며, 엔드포인트 전체의 REVIEW 상태는 변경하지 않는다.
+2026-09-22 분석 오류 후속에서 해당 Financial·Gateway 구현을 재사용했다. 실제 배포 연동 완료와 구분한다.
+기존 분석에 두 필드가 없으면 같은 버전의 고정 `input_snapshot`에서만 읽기 시 보완한다.
+기준 시점·완료 월·기존 유입/유출 평균이 일치해야 하며, 저장된 분석이나 현재 거래를 변경하지 않는다.
+고정 근거가 누락되거나 일치하지 않으면 미확인 상태를 유지한다. Gateway는 순차 배포 중 이전 응답의 필드 누락을 허용한다.
+
+| diagnostic 필드 | 의미 |
+| --- | --- |
+| monthlyAverageNetCashFlow | 완료된 비교 월의 순현금흐름 평균, 원 정수 또는 null. 두 반올림된 평균을 프론트에서 빼지 않는다. |
+| monthlyAverageCashOutByCategory | `{category, monthlyAverage, transactionCount}` 배열 또는 null. 월평균 유출과 같은 완료 월 집합, 서버 정렬 유지. |
+
+필드 누락은 구버전의 집계 미제공이다. 신규 분석에서 null은 계산할 완료 월 없음이다.
+과거 분석의 고정 근거를 복구할 수 없는 경우에도 null일 수 있으므로 집계 근거 미확인과 구분해야 한다.
+빈 배열과 월평균 유출 0원이 함께 오면 실제 관측 지출 없음이다. UNKNOWN도 표시한다.
+비중의 분모는 monthlyAverageCashOut이며 반올림된 분류별 금액을 더해 총액을 대체하지 않는다.
+가장 큰 지출의 유입 대비 비중은 monthlyAverageCashIn이 양수일 때만 표시한다.
+유입은 매출과 동일하지 않으므로 '관측 유입의 …%'라고 안내한다.
+별도 선택 월 비용 집계에는 이 월평균을 재사용하지 않는다.
 
 | 항목 | 내용 |
 | --- | --- |
@@ -1180,14 +1202,16 @@ TWIN 기본 예상/조회 응답의 `costComponents`와 월별 운영비 집계�
   "summary": {"cashIn": 3000, "cashOut": 1000, "netCashFlow": 2000, "transactionCount": 2},
   "page": 1, "size": 20, "totalElements": 2, "totalPages": 1,
   "items": [
-    {"id": "cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG", "date": "2026-09-15", "direction": "IN", "amount": 3000, "category": "OTHER", "displayName": "김○○"},
+    {"id": "cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG", "date": "2026-09-15", "direction": "IN", "amount": 3000, "category": "OTHER", "displayName": "김철수"},
     {"id": null, "date": "2026-09-14", "direction": "OUT", "amount": 1000, "category": "RENT", "displayName": null}
   ]
 }
 ```
 
 summary는 선택 월 전체이고 방향 필터는 `totalElements`와 `items`에만 적용된다. `id`와
-`displayName`은 새 버전에서 캡처한 공개 ID/마스킹 이름이며 구버전 또는 원천 누락은 `null`이다.
+`displayName`은 새 버전에서 캡처한 공개 ID/원래 거래처명이다. 본인 사업장 권한 검증 후 제공한다.
+이전에 마스킹한 이름은 그대로 보존하고, 구버전의 필드 누락 또는 원천 누락은 `null`이다.
+기존 분석에 없는 원명을 현재 원장으로 대체하지 않으며 원명 표시는 새 분석부터 적용한다.
 현재 TX-01을 다시 조회하여 과거 거래·표시명을 보충하거나 내부 PK를 노출하지 않는다.
 `INCOMPLETE`와 0건은 해당 월 자료가 완전하다는 보증이 아니다. 읽기 전용 근거 화면에서
 분류 수정·현재 거래 링크를 제공하지 않는다. 합계·원천 cutoff·정렬은 [FIN-I29](../internal/twin-public.md#fin-i29-동결-월별-상세-2026-09-17-구현-팀-review-유지)를 따른다.
@@ -1207,3 +1231,6 @@ Gateway가 검증한 내부 scope와 버전을 SIM-I07에 보내고, 응답 scop
 FAILED만 재큐잉하며 이미 PENDING/RUNNING/SUCCEEDED면 저장된 현재 상태를 반환한다.
 호출 후 요청 당시 scope와 버전으로 TWIN-05를 조회한다. 조회는 no-store이며 GET으로 재시도하지 않는다.
 지연·폴링 중단·과거 결과와 현재 설정의 구분은 [공개 완성 계약](../baseline-completion.md#공개-gateway-저장조회재시도-task-4)을 따른다.
+
+
+2026-09-22 사용자 승인: TWIN_BUILD worker는 명시적 분석 요청에서 반복 후보 탐지와 일반 거래 분류를 수행한 뒤 분석 버전을 생성한다. 수집 Job은 AI 처리를 실행하지 않는다. 미확인 후보만으로 접수/재시도를 차단하지 않는다.

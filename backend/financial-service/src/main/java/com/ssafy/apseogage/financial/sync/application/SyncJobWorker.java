@@ -103,7 +103,6 @@ public class SyncJobWorker {
 	private final ObjectMapper objectMapper;
 	private final SyncWorkerProperties properties;
 	private final Clock clock;
-	private final com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring;
 
 	public SyncJobWorker(SyncJobWriteRepository jobs, SourceRecordRepository records,
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
@@ -113,7 +112,6 @@ public class SyncJobWorker {
 			BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
 			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts,
-			com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring,
 			com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector) {
 		this.jobs = jobs;
 		this.records = records;
@@ -130,7 +128,6 @@ public class SyncJobWorker {
 		this.objectMapper = objectMapper;
 		this.properties = properties;
 		this.clock = clock;
-		this.recurring = recurring;
 		this.heldCardCollector = heldCardCollector;
 	}
 
@@ -178,8 +175,7 @@ public class SyncJobWorker {
 		}
 
 		if ("HELD_CARD".equals(source.get().sourceType())) {
-			if (source.get().mock()) throw new com.ssafy.apseogage.financial.common.error.BusinessException(
-					com.ssafy.apseogage.financial.common.error.ErrorCode.EXTERNAL_PROVIDER_UNAVAILABLE);
+			// Collector validates persisted provider/version/hash and lease before any evidence write.
 			heldCardCollector.collect(job.syncJobId(), workerId,
 					LocalDate.ofInstant(job.rangeStartAt(), KST), LocalDate.ofInstant(job.rangeEndAt(), KST).minusDays(1));
 			return;
@@ -233,7 +229,7 @@ public class SyncJobWorker {
 		for (FinancialAccountEntity ours : accounts
 				.findAllByBusinessIdAndDataSourceId(job.businessId(), job.dataSourceId())) {
 			// Historical rows remain for audit, but REAL sync must not read another account.
-			if (!source.get().mock() && !byToken.containsKey(ours.externalAccountId())) continue;
+			if (VerifiedSourceAccounts.requiresOwnership(source.get()) && !byToken.containsKey(ours.externalAccountId())) continue;
 			collectedAccounts.add(ours);
 
 			if (!extendLease(job, workerId)) {
@@ -561,12 +557,6 @@ public class SyncJobWorker {
 		if (updated == 0) {
 			// 졌다 — lease 가 만료돼 복구됐거나 다른 워커가 이어받았다. 예외가 아니다.
 			log.info("완료 기록이 거부됐다 — 이미 자격을 잃은 워커다 jobId={}", job.publicId());
-		}
-		if (updated > 0 && counts.normalized + counts.normalizedAlready > 0) {
-			try { recurring.afterCollection(job.businessId(), job.storeId()); }
-			catch (RuntimeException failed) {
-				log.warn("recurring.detection.skipped code=DETECTION_FAILED");
-			}
 		}
 	}
 

@@ -435,7 +435,7 @@ PATCH /stores/{storeId}/recurring-candidates/{candidateId}
 POST /stores/{storeId}/twins
 → [TWIN-01] Financial Twin 생성·재생성
    후보 확정을 모두 마친 뒤 1회만 호출한다.
-   단건마다 호출하면 TWIN-01 이 422 UNCONFIRMED_CANDIDATES_EXIST 로 막는다.
+   2026-09-22 승인 변경: 미확인 후보만으로 TWIN-01을 차단하지 않는다. 후보 확정은 별도 사용자 선택이며 분석에서 자동 확정하지 않는다.
 ```
 
 ---

@@ -3488,3 +3488,47 @@ http://scripts.sil.org/OFL
 /* 한 장에서 다음 장으로 */
 @keyframes bizIntroSlide { from { opacity: 0; transform: translateX(22px); } to { opacity: 1; transform: none; } }
 .biz-intro-card { animation: bizIntroSlide .42s cubic-bezier(.22, .8, .2, 1) both; }
+
+/*
+  자료 연결 첫 화면의 3D 모션 — 흩어져 있던 계좌·카드가 한 벌로 모인다.
+  "한 번에 불러오기"를 글로 설명하는 대신 눈으로 보여주는 자리다.
+
+  라이브러리를 쓰지 않는다. perspective 와 transform 만으로 충분하고,
+  이 한 화면을 위해 3D 엔진을 넣으면 번들만 커진다.
+*/
+.ag-gather { height: 188px; display: flex; align-items: center; justify-content: center; perspective: 900px; }
+.ag-gather-stage { position: relative; width: 208px; height: 132px; transform-style: preserve-3d; }
+.ag-gather-card {
+  position: absolute; inset: 0; margin: auto; width: 156px; height: 96px;
+  border-radius: 12px; border: 1px solid var(--line);
+  background: var(--white); box-shadow: 0 10px 24px -14px rgb(0 0 0 / .45);
+  transform-style: preserve-3d; backface-visibility: hidden;
+  animation: agGatherIn 3.8s cubic-bezier(.24, .78, .24, 1) var(--ag-delay, 0s) infinite both;
+}
+/* 카드 앞면의 띠 하나. 계좌와 카드를 색으로만 구분한다 — 글자를 넣으면 다시 설명이 된다. */
+.ag-gather-card::before {
+  content: ''; position: absolute; left: 14px; top: 16px; width: 34px; height: 9px;
+  border-radius: 3px; background: var(--ag-band, var(--line-strong));
+}
+.ag-gather-card::after {
+  content: ''; position: absolute; left: 14px; right: 14px; bottom: 16px; height: 7px;
+  border-radius: 3px; background: var(--line-soft);
+}
+@keyframes agGatherIn {
+  0%   { opacity: 0; transform: translate3d(var(--ag-x), var(--ag-y), var(--ag-z)) rotateX(54deg) rotateZ(var(--ag-r)) scale(.82); }
+  22%  { opacity: 1; }
+  64%  { opacity: 1; transform: translate3d(0, var(--ag-rest), 0) rotateX(54deg) rotateZ(0deg) scale(1); }
+  88%  { opacity: 1; transform: translate3d(0, var(--ag-rest), 0) rotateX(54deg) rotateZ(0deg) scale(1); }
+  100% { opacity: 0; transform: translate3d(0, var(--ag-rest), 0) rotateX(54deg) rotateZ(0deg) scale(1); }
+}
+/*
+  움직임을 줄이라고 한 사람에게는 모인 상태만 보여준다.
+  전역 규칙(.prototype-responsive *)이 닿지 않는 자리에서도 확실히 멈추게 여기서도 막는다.
+*/
+@media (prefers-reduced-motion: reduce) {
+  .ag-gather-card {
+    animation: none;
+    opacity: 1;
+    transform: translate3d(0, var(--ag-rest), 0) rotateX(54deg) scale(1);
+  }
+}

@@ -56,13 +56,20 @@ public final class TwinResponses {
         @Schema(nullable=true,types={"integer","null"}) Long netCashFlow,String dataStatus) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record DiagnosticAvailability(String actualCashFlow,String currentCashBalance,
         String remainingFixedCost,String taxReserve,String availableCash) {}
+    /** 한 분류의 월평균 지출. {@code category} 는 TransactionCategory 14개 중 하나이며 {@code UNKNOWN} 을 포함한다. */
+    @JsonIgnoreProperties(ignoreUnknown=true) @Schema(name="TwinDiagnosticCategoryAmount")
+    public record CategoryAmount(String category,Long monthlyAverage,Integer transactionCount) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="TwinDiagnostic") public record Diagnostic(OffsetDateTime analysisStart,OffsetDateTime analysisEnd,Long transactionCount,
         Long recurringPatternCount,Long unclassifiedCount,@Schema(nullable=true,types={"integer","null"}) Long actualCashIn,
         @Schema(nullable=true,types={"integer","null"}) Long actualCashOut,
         @Schema(nullable=true,types={"integer","null"}) Long actualNetCashFlow,
         @Schema(nullable=true,types={"integer","null"}) Long monthlyAverageCashIn,
-        @Schema(nullable=true,types={"integer","null"}) Long monthlyAverageCashOut,Integer eligibleMonthCount,
+        @Schema(nullable=true,types={"integer","null"}) Long monthlyAverageCashOut,
+        // monthlyAverageCashIn/Out 과 같은 완결 월 집합·같은 분모다. 두 평균의 차와 최대 1원 어긋날 수 있다.
+        @Schema(nullable=true,types={"integer","null"}) Long monthlyAverageNetCashFlow,Integer eligibleMonthCount,
+        // 같은 완결 월 창이라 합이 monthlyAverageCashOut 이다 (원 단위 반올림 오차 제외).
+        @Schema(nullable=true) List<CategoryAmount> monthlyAverageCashOutByCategory,
         @Schema(nullable=true,types={"integer","null"}) Long currentCashBalance,
         String cashBalanceCoverage,@Schema(nullable=true,types={"integer","null"}) Long remainingFixedCost,
         @Schema(nullable=true,types={"integer","null"}) Long taxReserve,
@@ -87,7 +94,16 @@ public final class TwinResponses {
         public static DataProvenance unknown(){return new DataProvenance(List.of("UNKNOWN"),false,List.of());}
     }
     @JsonIgnoreProperties(ignoreUnknown=true) public record HeldCardEvidence(String evidenceKey,String sourceId,String kind,long amount,
-        LocalDate date,String status,boolean billed,String paymentStatus) {}
+        LocalDate date,String status,boolean billed,String paymentStatus,String provenance,
+        @Schema(nullable=true) String datasetVersion,@Schema(nullable=true) String manifestHash) {
+        public HeldCardEvidence {
+            if(provenance==null) provenance="EDUCATIONAL_PROVIDER";
+            boolean fixture="TEST_FIXTURE".equals(provenance) && datasetVersion!=null && !datasetVersion.isBlank()
+                && manifestHash!=null && manifestHash.matches("[a-f0-9]{64}");
+            boolean real="EDUCATIONAL_PROVIDER".equals(provenance) && datasetVersion==null && manifestHash==null;
+            if(!fixture && !real) throw new IllegalArgumentException("Invalid held-card evidence provenance");
+        }
+    }
     @JsonIgnoreProperties(ignoreUnknown=true) public record ForecastBasis(OffsetDateTime asOf,String baseMonth,String modelVersion,
         String assumptionVersion,TrainingPeriod trainingPeriod,String model,List<ModelValidation> validation,String selectionReason,
         String sourceScope,DataQuality dataQuality,List<String> limitations,DataProvenance dataProvenance,List<HeldCardEvidence> heldCardEvidence) {

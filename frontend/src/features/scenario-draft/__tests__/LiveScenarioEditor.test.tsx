@@ -103,6 +103,11 @@ it('creates, restores and continues with a custom card through the public API', 
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/card-presets')) return Response.json({content:[], page:{number:0,size:100,totalElements:0,totalPages:0}})
+    if (url.includes('/card-effect-recommendations')) return Response.json({
+      status: 'AVAILABLE',
+      suggestions: [{ effectType: 'ONE_TIME_EXPENSE', limitations: [] }],
+      limitations: [],
+    })
     if (url.includes('?status=DRAFT')) return Response.json({content:[{scenarioId:'scn_1'}],page:{totalElements:1,totalPages:1}})
     if (url.endsWith('/cards') && init?.method === 'POST') {
       requests.push(init)
@@ -114,26 +119,31 @@ it('creates, restores and continues with a custom card through the public API', 
   }))
   const first = open()
   await screen.findByText('카드 고르기')
-  await userEvent.click(await screen.findByRole('button',{name:/직접 입력/}))
+  await userEvent.click(await screen.findByRole('button', { name: /직접 입력/ }))
   const name = screen.getByPlaceholderText('무엇을 하실 건가요? (예: 커피 트럭 운영)')
   expect(name).toBeEnabled()
   await userEvent.type(name,'새 광고')
+  await userEvent.click(screen.getByRole('button',{name:'카드 만들기'}))
+  await screen.findByLabelText('카드 분류')
   await userEvent.selectOptions(screen.getByLabelText('적용 방식'),'ONE_TIME_EXPENSE')
   await userEvent.type(screen.getByLabelText('직접 카드 금액 (만원)'),'0.0003')
   await userEvent.click(screen.getByRole('button',{name:/^전체/}))
   await userEvent.click(screen.getByRole('button',{name:/직접 입력/}))
   expect(screen.getByLabelText('카드 이름')).toHaveValue('새 광고')
-  await userEvent.click(screen.getByRole('button',{name:'카드 만들기'}))
+  await userEvent.click(screen.getByRole('button',{name:'카드 저장'}))
   await screen.findByRole('button',{name:'새 광고',expanded:false})
   expect(requests).toHaveLength(1)
-  expect(JSON.parse(String(requests[0]!.body))).toMatchObject({actionType:'CUSTOM',effects:[{value:3}]})
+  expect(JSON.parse(String(requests[0]!.body))).toMatchObject({
+    actionType: 'CUSTOM',
+    effects: [{ value: 3 }],
+  })
   first.unmount()
   open()
-  await userEvent.click(await screen.findByRole('button',{name:/직접 입력/}))
-  await screen.findByRole('button',{name:'새 광고',expanded:false})
+  await userEvent.click(await screen.findByRole('button', { name: /직접 입력/ }))
+  await screen.findByRole('button', { name: '새 광고', expanded: false })
   expect(screen.getByTitle('금액 고치기')).toHaveTextContent('0.0003')
-  await userEvent.click(screen.getByRole('button',{name:/1장으로 시작/}))
-  await screen.findByRole('button',{name:'2026-10 시작'})
+  await userEvent.click(screen.getByRole('button', { name: /1장으로 시작/ }))
+  await screen.findByRole('button', { name: '2026-10 시작' })
   expect(requests).toHaveLength(1)
 })
 it('resumes live cards and saves confirmed amount before showing dated schedule; no preview money defaults', async () => {
@@ -194,7 +204,7 @@ it('resumes live cards and saves confirmed amount before showing dated schedule;
   expect(JSON.parse(String(requests[0]?.body)).effects[0].value).toBe(15000)
   expect(screen.getByRole('button', { name: /카드 배치하러 가기/ })).toBeDisabled()
 })
-it('requires discard confirmation and does not delete when the user keeps editing', async () => {
+it('omits the new-plan action without discarding the saved draft', async () => {
   const deleted = vi.fn()
   vi.stubGlobal(
     'fetch',
@@ -215,9 +225,8 @@ it('requires discard confirmation and does not delete when the user keeps editin
     }),
   )
   open()
-  await userEvent.click(await screen.findByRole('button', { name: '새 계획' }))
-  expect(screen.getByRole('dialog')).toHaveTextContent('초안 버리기')
-  await userEvent.click(screen.getByRole('button', { name: '계속 편집' }))
+  await screen.findByText(/저장된 초안/)
+  expect(screen.queryByRole('button', { name: '새 계획' })).not.toBeInTheDocument()
   expect(deleted).not.toHaveBeenCalled()
 })
 
@@ -311,7 +320,8 @@ it('reads an existing draft but does not request preview or execute while readin
   vi.stubGlobal('fetch', fetcher)
   open('sim-place', false)
   expect(await screen.findByText('실제 계획 · 저장된 초안')).toBeVisible()
-  expect(screen.getByRole('button', { name: '이 배치로 계산하기' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  expect(screen.getByText('AI 추천 배치')).toBeVisible()
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/preview'))).toBe(false)
 })
 
@@ -358,10 +368,108 @@ it('shows no sample curve or cards while the actual placement preview is unavail
   )
   open('sim-place')
   expect(await screen.findByText('지금 계획을 계산하는 중이에요.')).toBeVisible()
-  expect(screen.getByRole('button', { name: '이 배치로 계산하기' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  expect(screen.getByText('AI 추천 배치')).toBeVisible()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByText('직원 채용')).not.toBeInTheDocument()
   expect(screen.queryByText('매장 리모델링')).not.toBeInTheDocument()
+})
+
+it.each(['loading', 'error', 'missing-schedule'])(
+  'keeps the placement shell and saved card values for %s',
+  async (condition) => {
+    const card = {
+      cardId: 'saved_ad',
+      title: '저장한 광고',
+      kind: 'DECISION',
+      actionType: 'ADVERTISING',
+      status: 'INCOMPLETE',
+      locked: false,
+      scheduleMode: 'USER_SELECTED',
+      allowedMonths: [],
+      executionMonths: condition === 'missing-schedule' ? [] : ['2026-10'],
+      runDurationMonths: condition === 'missing-schedule' ? null : 1,
+      effects: [
+        {
+          effectId: 'direct_ad',
+          effectRole: 'DIRECT',
+          effectType: 'ONE_TIME_EXPENSE',
+          enabled: true,
+          inputMode: 'DIRECT',
+          value: 765432,
+          valueUnit: 'KRW',
+          direction: 'INCREASE',
+          amountBasis: 'TOTAL',
+          confirmedByUser: true,
+        },
+      ],
+    }
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/preview')) {
+        if (condition === 'loading') return new Promise<Response>(() => {})
+        if (condition === 'error')
+          return Response.json({ code: 'INCOMPLETE_CARD_EXISTS' }, { status: 422 })
+        return Response.json({
+          resultKind: 'PREVIEW',
+          previewStatus: 'READY',
+          inputVersion: 1,
+          scenarioVersion: 1,
+          twinVersion: 3,
+          monthly: Array.from({ length: 12 }, (_, i) => ({
+            month: `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
+            endingBalance: 500000,
+            netCashFlow: 0,
+          })),
+        })
+      }
+      if (url.includes('?status=DRAFT'))
+        return Response.json({ content: [empty], page: { totalElements: 1, totalPages: 1 } })
+      return Response.json({ ...empty, cards: [card] }, { headers: { ETag: '"1"' } })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    open('sim-place')
+    await screen.findByText('AI 추천 배치')
+    if (condition === 'error') await screen.findByText('미리보기를 계산하지 못했어요.')
+    if (condition === 'missing-schedule')
+      await screen.findByText('카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.')
+    expect(screen.getAllByText('저장한 광고').length).toBeGreaterThan(0)
+    expect(screen.getByText('-76.5432만원')).toBeVisible()
+    expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /1년 매출이 가장 많아지게/ })).toBeDisabled()
+    expect(screen.queryByText('매장 리모델링')).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/simulations'))).toBe(false)
+  },
+)
+
+it('keeps local card input without a redundant guide action', async () => {
+  const writes = vi.fn()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method && init.method !== 'GET') writes()
+      if (url.includes('/card-presets'))
+        return Response.json({
+          content: [preset],
+          page: { number: 0, size: 100, totalElements: 1, totalPages: 1 },
+        })
+      if (url.includes('?status=DRAFT'))
+        return Response.json({ content: [empty], page: { totalElements: 1, totalPages: 1 } })
+      return Response.json(empty, { headers: { ETag: '"1"' } })
+    }),
+  )
+  open()
+  await userEvent.click(await screen.findByTitle('금액 고치기'))
+  await userEvent.type(
+    screen.getByRole('textbox', { name: '서버 직원 채용 금액 (만원)' }),
+    '123.45{Enter}',
+  )
+  expect(screen.queryByRole('button', { name: '사용법 보기' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('123.45')
+  expect(writes).not.toHaveBeenCalled()
 })
 
 it('resumes separate stored cards from the same preset with names and amounts across back/forward navigation', async () => {
@@ -440,59 +548,149 @@ it('resumes separate stored cards from the same preset with names and amounts ac
 
 it('persists every execution occurrence and reloads the matching preview version', async () => {
   let version = 1
-  let card = {cardId:'card_move',title:'광고 이동',kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-11','2027-02'],allowedMonths:[],runDurationMonths:1,effects:[]}
+  let card = {
+    cardId: 'card_move',
+    title: '광고 이동',
+    kind: 'DECISION',
+    actionType: 'ADVERTISING',
+    status: 'READY',
+    locked: false,
+    scheduleMode: 'USER_SELECTED',
+    executionMonths: ['2026-11', '2027-02'],
+    allowedMonths: [],
+    runDurationMonths: 1,
+    effects: [],
+  }
   const writes: any[] = []
   const previews: number[] = []
-  vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL,init?:RequestInit)=>{
-    const url=String(input)
-    if(init?.method==='PATCH') {
-      expect(new Headers(init.headers).get('If-Match')).toBe('"1"')
-      const body=JSON.parse(String(init.body)); writes.push(body); card={...card,...body}; version++
-      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
-    }
-    if(url.includes('/preview')) {
-      const body=JSON.parse(String(init?.body)); previews.push(body.scenarioVersion)
-      return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:100000,netCashFlow:0}))})
-    }
-    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
-    return Response.json({...empty,cards:[card],scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
-  }))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method === 'PATCH') {
+        expect(new Headers(init.headers).get('If-Match')).toBe('"1"')
+        const body = JSON.parse(String(init.body))
+        writes.push(body)
+        card = { ...card, ...body }
+        version++
+        return Response.json(
+          { scenarioVersion: version },
+          { headers: { ETag: '"' + version + '"' } },
+        )
+      }
+      if (url.includes('/preview')) {
+        const body = JSON.parse(String(init?.body))
+        previews.push(body.scenarioVersion)
+        return Response.json({
+          resultKind: 'PREVIEW',
+          previewStatus: 'READY',
+          inputVersion: version,
+          scenarioVersion: version,
+          twinVersion: 3,
+          monthly: Array.from({ length: 12 }, (_, i) => ({
+            month: `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
+            endingBalance: 100000,
+            netCashFlow: 0,
+          })),
+        })
+      }
+      if (url.includes('?status=DRAFT'))
+        return Response.json({
+          content: [empty],
+          page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+        })
+      return Response.json(
+        { ...empty, cards: [card], scenarioVersion: version },
+        { headers: { ETag: '"' + version + '"' } },
+      )
+    }),
+  )
   open('sim-place')
-  const first=await screen.findByRole('button',{name:/광고 이동 배치 1회차/})
-  first.focus(); await userEvent.keyboard('{ArrowRight}')
-  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
-  await waitFor(()=>expect(previews).toContain(2))
-  expect(writes[0]).toMatchObject({executionMonths:['2026-12','2027-03'],locked:false})
-  expect(await screen.findByRole('button',{name:/광고 이동 배치 1회차/})).toHaveAccessibleName(/2026-12/)
-  expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeDisabled()
+  const first = await screen.findByRole('button', { name: /광고 이동 배치 1회차/ })
+  await waitFor(() => expect(first).toBeEnabled())
+  first.focus()
+  await userEvent.keyboard('{ArrowRight}')
+  await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
+  await waitFor(() => expect(previews).toContain(2))
+  expect(writes[0]).toMatchObject({ executionMonths: ['2026-12', '2027-03'], locked: false })
+  expect(await screen.findByRole('button', { name: /광고 이동 배치 1회차/ })).toHaveAccessibleName(
+    /2026-12/,
+  )
+  expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeDisabled()
 })
 
 it('keeps the unsaved second placement after a partial save and explicit reload', async () => {
-  let version=1
-  let fail=true
-  const cards=[1,2].map(i=>({cardId:'partial_'+i,title:'광고 '+i,kind:'DECISION',actionType:'ADVERTISING',status:'READY',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-11'],allowedMonths:[],runDurationMonths:1,effects:[]}))
-  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
-    const url=String(input)
-    if(init?.method==='PATCH') {
-      const index=url.endsWith('partial_1')?0:1
-      if(index===1&&fail)return Response.json({code:'TEMPORARY_FAILURE'},{status:503})
-      expect(new Headers(init.headers).get('If-Match')).toBe('"'+version+'"')
-      cards[index]={...cards[index]!,...JSON.parse(String(init.body))};version++
-      return Response.json({scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
-    }
-    if(url.includes('/preview'))return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:100000,netCashFlow:0}))})
-    if(url.includes('?status=DRAFT'))return Response.json({content:[empty],page:{number:0,size:1,totalElements:1,totalPages:1}})
-    return Response.json({...empty,cards,scenarioVersion:version},{headers:{ETag:'"'+version+'"'}})
+  let version = 1
+  let fail = true
+  const cards = [1, 2].map((i) => ({
+    cardId: 'partial_' + i,
+    title: '광고 ' + i,
+    kind: 'DECISION',
+    actionType: 'ADVERTISING',
+    status: 'READY',
+    locked: false,
+    scheduleMode: 'USER_SELECTED',
+    executionMonths: ['2026-11'],
+    allowedMonths: [],
+    runDurationMonths: 1,
+    effects: [],
   }))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method === 'PATCH') {
+        const index = url.endsWith('partial_1') ? 0 : 1
+        if (index === 1 && fail)
+          return Response.json({ code: 'TEMPORARY_FAILURE' }, { status: 503 })
+        expect(new Headers(init.headers).get('If-Match')).toBe('"' + version + '"')
+        cards[index] = { ...cards[index]!, ...JSON.parse(String(init.body)) }
+        version++
+        return Response.json(
+          { scenarioVersion: version },
+          { headers: { ETag: '"' + version + '"' } },
+        )
+      }
+      if (url.includes('/preview'))
+        return Response.json({
+          resultKind: 'PREVIEW',
+          previewStatus: 'READY',
+          inputVersion: version,
+          scenarioVersion: version,
+          twinVersion: 3,
+          monthly: Array.from({ length: 12 }, (_, i) => ({
+            month: `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
+            endingBalance: 100000,
+            netCashFlow: 0,
+          })),
+        })
+      if (url.includes('?status=DRAFT'))
+        return Response.json({
+          content: [empty],
+          page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+        })
+      return Response.json(
+        { ...empty, cards, scenarioVersion: version },
+        { headers: { ETag: '"' + version + '"' } },
+      )
+    }),
+  )
   open('sim-place')
-  for(const i of [1,2]){const target=await screen.findByRole('button',{name:new RegExp('광고 '+i+' 배치 1회차')});target.focus();await userEvent.keyboard('{ArrowRight}')}
-  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  for (const i of [1, 2]) {
+    const target = await screen.findByRole('button', {
+      name: new RegExp('광고 ' + i + ' 배치 1회차'),
+    })
+    await waitFor(() => expect(target).toBeEnabled())
+    target.focus()
+    await userEvent.keyboard('{ArrowRight}')
+  }
+  await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
   await screen.findByText(/일부 카드가 먼저 저장/)
-  fail=false
-  await userEvent.click(screen.getByRole('button',{name:'저장된 초안 다시 확인'}))
-  await waitFor(()=>expect(screen.getByRole('button',{name:'지금 배치 저장'})).toBeEnabled())
-  expect(screen.getByRole('button',{name:/광고 2 배치 1회차/})).toHaveAccessibleName(/2026-12/)
-  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
-  await waitFor(()=>expect(cards[1]!.executionMonths).toEqual(['2026-12']))
+  fail = false
+  await userEvent.click(screen.getByRole('button', { name: '저장된 초안 다시 확인' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeEnabled())
+  expect(screen.getByRole('button', { name: /광고 2 배치 1회차/ })).toHaveAccessibleName(/2026-12/)
+  await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
+  await waitFor(() => expect(cards[1]!.executionMonths).toEqual(['2026-12']))
   expect(version).toBe(3)
 })

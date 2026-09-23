@@ -10,7 +10,7 @@
 
 > **`TransactionCategory` 의 정본은 `financial.cash_flow_event.category` 컬럼 주석**(`V1__init_financial.sql`)이며 출처는 기획서 §21이다. `docs/ERD.sql` 도 같다.
 >
-> 12개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
+> 14개 값 — `SALES` · `MATERIAL_COST` · `PAYROLL` · `FIXED_OPEX` · `VARIABLE_OPEX` · `FACILITY` · `FINANCE_COST` · `DEBT_PRINCIPAL` · `FINANCE_INCOME` · `TAX_ETC` · `INTERNAL_TRANSFER` · `OWNER_INJECTION` · `OWNER_WITHDRAWAL` · `UNKNOWN`
 >
 > **`RENT` 은 분류가 아니라 `event_type` 이다.** 축을 섞으면 항상 0인 필드가 생긴다.
 >
@@ -317,7 +317,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | --- | --- | --- | --- | --- | --- |
 | from / to | 조회 기간 (최대 24개월) | String | 최근 3개월 | X | `2026-08-01` |
 | direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | 전체 | X | `OUT` |
-| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
+| category | 분류 (콤마 다중). `SALES` \| `MATERIAL_COST` \| `PAYROLL` \| `FIXED_OPEX` \| `VARIABLE_OPEX` \| `FACILITY` \| `FINANCE_COST` \| `DEBT_PRINCIPAL` \| `FINANCE_INCOME` \| `TAX_ETC` \| `INTERNAL_TRANSFER` \| `OWNER_INJECTION` \| `OWNER_WITHDRAWAL` \| `UNKNOWN` | String(ENUM) | 전체 | X | `PAYROLL` |
 | status | 현금흐름 상태. `OBSERVED` \| `EXPECTED` \| `PLANNED` \| `SCENARIO` | String(ENUM) | 전체 | X | `OBSERVED` |
 | classification | 분류 확정 상태. `UNCLASSIFIED` \| `NEEDS_REVIEW` \| `CONFIRMED` | String(ENUM) | 전체 | X | `UNCLASSIFIED` |
 | excluded | 분석 제외 거래 포함 | boolean | false | X | false |
@@ -351,8 +351,9 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
 | occurredAt | 실제 발생 시각 | String | X | `2026-09-05T09:12:00+09:00` |
 | expectedAt | 예정일 (예정 건만) | String | X | `null` |
 | category | 분류. TransactionCategory | String(ENUM) | O | `FIXED_OPEX` |
-| counterparty | 거래 상대방 (마스킹 적용) | String | X | `김○○` |
-| memo | 적요 | String | X | `이체` |
+| counterparty | 거래 상대방 원문. 2026-09-22 사용자 승인으로 소유자 거래 목록의 이름 마스킹 제거. 사업장 접근 제어는 유지한다 | String | X | `합동식자재` |
+| memo | 사용자 메모 | String | X | `이체` |
+| description | 제공자 거래 적요. **마스킹하지 않는다** — 2026-09-21 결정. 계좌 거래의 절반이 `counterparty`·`memo` 가 모두 비어 화면이 금액만 보여주고 있었다. 적요에는 값이 있다 (`대출원금 상환`). 실계좌는 입금자 이름이 올 수 있어 실서비스 전 재검토 대상이다 (NFR-027) | String | X | `대출원금 상환` |
 | sourceType | 출처. `BANK` \| `POS` \| `SETTLEMENT_FILE` \| `LOAN` \| `USER` \| `SCENARIO` | String(ENUM) | O | `BANK` |
 | sourceId | 원본 식별자. 제공자가 준 원본 거래 ID 이며 우리가 발급한 공개 식별자가 아니다. `{접두어}_{ULID}` 형식을 따르지 않는다. **원본 이벤트가 있을 때만 값이 있다** (5절) | String | X | `"88213"` |
 | recurringPatternId | 연결된 반복 패턴 | String | X | `rp_01JC9` |
@@ -380,6 +381,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions
       "category": "FIXED_OPEX",
       "counterparty": "김○○",
       "memo": "이체",
+      "description": "대출원금 상환",
       "sourceType": "BANK",
       "sourceId": "88213",
       "recurringPatternId": "rp_01JC9",
@@ -653,7 +655,7 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 | **제외 해제만 하는 요청**은 거래에 적용하되 규칙을 만들지 않는다. 기존 규칙이 제외만 하던 것이면 그 규칙을 폐기한다 — 남겨 두면 앞으로 들어올 거래를 다시 제외한다 | FR-NORM-008 |
 | 값이 같아도 **결정 주체가 규칙에서 사용자로 바뀌면** 저장한다. 그러지 않으면 되돌리기가 사용자 확정을 지운다 | BR-004 |
 | **요청이 `SAME_MERCHANT`면 토큰을 검증한다** — 기준 거래의 거래처가 그 사이 비어 실제 범위가 `THIS_ONLY`로 줄었어도, 사용자가 확인한 것은 일괄이었다. `409`·무변경. 처음부터 거래처가 없던 거래는 `TX-05`가 `THIS_ONLY` 토큰을 내려 그대로 적용된다 | FR-NORM-010 |
-| `createdRule.counterpartyPattern`은 `TX-05`와 같은 마스킹(`박○○`)이다. 저장·매칭 원문은 그대로다 | 개인정보 |
+| `createdRule.counterpartyPattern`은 `TX-05`와 같은 거래처 원문이다 (2026-09-22 사용자 승인) | 개인정보 |
 | `BusinessException`으로 던지고 `GlobalExceptionHandler`가 응답을 만든다 | [API 공통 규약](../common.md#8-에러) |
 
 ---
@@ -675,7 +677,7 @@ PATCH /stores/{storeId}/transactions/{transactionId}                       ← s
 - [ ]  규칙 INSERT와 잠금 사이에 같은 거래처 규칙의 되돌리기가 커밋돼도 → 500이 아니라 재확보 후 계속, 대상이 바뀌었으면 `409`
 - [ ]  확인 뒤 기준 거래의 거래처가 비어 범위가 `THIS_ONLY`로 줄면 → `409`, **아무 거래도 바뀌지 않는가**
 - [ ]  처음부터 거래처가 없는 거래를 `SAME_MERCHANT`로 요청하면 → `TX-05`의 `THIS_ONLY` 토큰으로 `200`, `appliedScope: THIS_ONLY`
-- [ ]  `createdRule.counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
+- [ ]  `createdRule.counterpartyPattern`이 거래처 원문과 같고 DB 값은 그대로인가
 - [ ]  감사 이력의 `request_id`가 **응답 헤더의 `X-Request-Id`와 같은가** — 헤더가 없거나 64자를 넘어도 서버가 만든 값이 저장되는가
 - [ ]  분류 없이 제외만 하는 일괄 요청이 성공하고, 규칙의 분류가 비어 있는가
 - [ ]  제외 해제만 하는 요청에서 규칙이 만들어지지 않는가
@@ -802,7 +804,7 @@ GET /stores/{storeId}/classification-rules
 
 - [ ]  조회 성공 → `200`
 - [ ]  **제외만 하는 규칙의 `category`가 `null`로 내려오는가**
-- [ ]  `counterpartyPattern`이 마스킹(`박○○`)돼 있고 DB 원문은 그대로인가
+- [ ]  `counterpartyPattern`이 거래처 원문과 같고 DB 값은 그대로인가
 - [ ]  `size=200` → `content` 100건 · `page.size` 100 · `totalPages`가 그 크기로 계산되는가 (조회 **전에** 클램프)
 - [ ]  V1 시절 규칙(`rule_type` `MERCHANT`/`DESCRIPTION`/`AMOUNT_RANGE`)이 있어도 `200`이고 `createdBy: USER_INPUT` · `revertible: false`인가 (`ACTIVE`·`ARCHIVED` 포함)
 - [ ]  V1 사용자 규칙에 `store_id`가 있어도 출처만 사용자로 표시하고, TX-04는 `409 RULE_NOT_REVERTIBLE`로 거부하며 규칙·거래·이력을 변경하지 않는가
@@ -998,7 +1000,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/transactions/{transactionId
 | key | 설명 | 타입 | 필수 | 예시 |
 | --- | --- | --- | --- | --- |
 | appliedScope | 실제 적용될 범위 | String(ENUM) | O | `SAME_MERCHANT` |
-| matchCondition.counterparty | 대상 거래처 (마스킹 규칙 적용). **거래처가 없으면 `null` 이고 이때 `appliedScope` 는 `THIS_ONLY` 다** | String | X | `박○○` |
+| matchCondition.counterparty | 대상 거래처 원문 (2026-09-22 사용자 승인). **거래처가 없으면 `null` 이고 이때 `appliedScope` 는 `THIS_ONLY` 다** | String | X | `박○○` |
 | matchCondition.direction | 방향. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
 | matchCondition.storeId | 매장 ID. 매장 경계를 넘지 않는다 | String | O | `str_01JAV8Q3M7XKPZ9WY2RTBCDEG` |
 | matchCondition.periodFrom | 대상 기간 시작. 전체면 `null` | String | X | `2026-03-01` |
@@ -1061,7 +1063,7 @@ PATCH .../transactions/{transactionId}   { "scopeToken": "..." }
 | 대상은 **서버가 정한다.** 클라이언트가 조건이나 거래 목록을 보내지 않는다 | FR-NORM-010 |
 | `scopeToken`은 **대상 ID 집합과 그 상태**를 담는다. 건수만으로는 같은 건수의 대상 교체를 감지할 수 없다 | FR-NORM-010 |
 | **만료를 검증하지 않는다.** 상태가 같으면 오래된 토큰도 유효하다. 달라졌으면 `TX-02`가 `409`를 낸다 | |
-| 거래처가 급여성이면 `counterparty`를 마스킹한다 | NFR-006 |
+| 거래처는 급여성 여부와 무관하게 원문을 표시한다 (2026-09-22 사용자 승인) | NFR-006 |
 | 응답에 내부 PK(BIGINT)를 노출하지 않는다 | [API 공통 규약](../common.md#5-데이터-표기-규약) |
 | 타 사업장 자원은 `403`이 아니라 `404`로 처리한다 | [API 공통 규약](../common.md#2-인증--권한) |
 

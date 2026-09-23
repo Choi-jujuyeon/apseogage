@@ -408,7 +408,7 @@ const ALERT_TYPE_OPTIONS = [
     );
   };
 
-  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, tab: forced, live = false }) {
+  prototypeWindow.FirstDashboard = function FirstDashboard({ onDetail, onPlanned, tab: forced, live = false }) {
     const MONTHS = ['9월', '10월', '11월', '12월', '1월', '2월', '3월', '4월', '5월', '6월', '7월', '8월'];
     const SALES = prototypeWindow.SALES_M;
     const maxS = Math.max(...SALES);
@@ -417,6 +417,7 @@ const ALERT_TYPE_OPTIONS = [
     /* 달마다 저장된 실적 — 그래프를 누르면 돈 흐름 탭에서 이 값을 봅니다 */
     const SPEND = [820, 866, 940, 1010, 798, 774, 812, 866, 903, 962, 946, 1030];
     const [focusM, setFocusM] = React.useState(11);
+    const [liveMonth, setLiveMonth] = React.useState(undefined);
     /* 고른 달에 맞춰 아래 내용도 함께 바뀝니다 */
     const NOW_M = 11;
     const isNow = focusM === NOW_M;
@@ -531,7 +532,7 @@ const ALERT_TYPE_OPTIONS = [
         </div>
 
         {tab === '요약 리포트' ? (<>
-        {live ? <TwinDiagnosticSummary onFlow={() => setTab('돈 흐름')} summary={<DiagnosticSummary previewCharts={false} />} /> : <>
+        {live ? <TwinDiagnosticSummary onFlow={month => { setLiveMonth(month); setTab('돈 흐름'); }} /> : <>
 {/* 한 줄 진단 */}
         <DiagnosticSummary />
 
@@ -620,7 +621,7 @@ const ALERT_TYPE_OPTIONS = [
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow onDetail={onDetail} /> : <>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow initialMonth={liveMonth} onDetail={onDetail} onPlanned={onPlanned} /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -746,7 +747,12 @@ const ALERT_TYPE_OPTIONS = [
               [25, -2950000], [27, 690000], [29, 0], [30, 420000]
             ];
             let bal = Math.round(10000000 * mScale);
-            const pts = DAYS.map(([d, delta]) => { bal += delta; return { d, bal, delta }; });
+            // Preview-only illustration; live route reads immutable monthly transactions.
+            const pts = DAYS.map(([day, amount], index) => {
+              const d = Math.min(28, Math.max(1, day + ((focusM + index) % 3) - 1));
+              const delta = Math.round(amount * mScale * (0.75 + ((focusM * 3 + index) % 7) / 10));
+              return { d, delta };
+            }).sort((a, b) => a.d - b.d).map(({ d, delta }) => { bal += delta; return { d, bal, delta }; });
             const floorV = 3000000;
             const lows = pts.reduce((m, p) => (p.bal < m.bal ? p : m), pts[0]);
             const W = 1180, H = 176;
@@ -784,7 +790,7 @@ const ALERT_TYPE_OPTIONS = [
                         {isNow ? '가장 적게 남는 날' : '가장 적게 남았던 날'}
                       </span>
                       <span style={{ font: 'var(--fw-bold) 13px/1.2 var(--font-num)', fontVariantNumeric: 'tabular-nums' }}>
-                        {mNum}월 25일 · {Math.round(lows.bal / 10000).toLocaleString()}만원
+                        {mNum}월 {lows.d}일 · {Math.round(lows.bal / 10000).toLocaleString()}만원
                       </span>
                     </span>
                     <span style={{

@@ -72,13 +72,13 @@ class RecurringDetectionPipelineTest {
 
     @Test void storesEvidenceCallsAiAfterCommitAndListsSuggestion() {
         events(77, 42L, "상대방A", "김개인 계좌110-222 월 이용료", 5);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         var listed = query.list(77, 42, null, 0, 20).getContent();
         assertThat(listed).hasSize(1);
         assertThat(listed.getFirst().pattern().getCategorySource()).isEqualTo(ClassificationSource.AI_INTERPRETED);
         assertThat(listed.getFirst().evidence()).hasSize(3);
         assertThat(listed.getFirst().pattern().getConfirmedCategory()).isNull();
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.count()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.recurring_pattern_event", Integer.class)).isEqualTo(3);
         verify(gateway, times(1)).suggest(any());
@@ -91,14 +91,14 @@ class RecurringDetectionPipelineTest {
             markOneTime(eventId,true);
             return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION,7800,"오래된 근거");
         }).when(gateway).suggest(any());
-        pipeline.afterCollection(77,42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         String candidateId = patterns.findAll().getFirst().getPublicId();
         assertThat(patterns.findAll().getFirst().getReviewReason()).isEqualTo(ReviewReason.EVIDENCE_CHANGED);
         assertThat(patterns.findAll().getFirst().getConfirmedCategory()).isNull();
         markOneTime(eventId,false);
         reset(gateway);
         event(77,42L,"상대방A","월 이용료",9,5,900000);
-        pipeline.afterCollection(77,42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         var row = patterns.findAll().getFirst();
         assertThat(row.getReviewReason()).isEqualTo(ReviewReason.EVIDENCE_CHANGED);
         assertThat(row.getOccurrenceCount()).isEqualTo(3);
@@ -132,23 +132,23 @@ class RecurringDetectionPipelineTest {
         jdbc.update("UPDATE financial.cash_flow_event SET flow_status='EXPECTED' WHERE counterparty_name_normalized='예측'");
         jdbc.update("UPDATE financial.cash_flow_event SET affects_cash_balance=false WHERE counterparty_name_normalized='비현금'");
         jdbc.update("UPDATE financial.cash_flow_event SET direction='IN' WHERE counterparty_name_normalized='유입'");
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll()).singleElement().satisfies(p -> assertThat(p.getMerchantNameNormalized()).isEqualTo("허용"));
-        pipeline.afterCollection(77, null);
+        pipeline.beforeAnalysis(77, null, () -> {});
         assertThat(patterns.findAll()).hasSize(2);
     }
 
     @Test void refreshesUnansweredEvidenceButPreservesDecision() {
         events(77, 42L, "상대방A", "월 이용료", 5);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         String id = patterns.findAll().getFirst().getPublicId();
         event(77, 42L, "상대방A", "월 이용료", 9, 5, 300000);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findByPublicIdAndBusinessId(id, 77).orElseThrow().getOccurrenceCount()).isEqualTo(4);
         assertThat(query.list(77, 42, null, 0, 20).getContent().getFirst().evidence()).hasSize(4);
         decision.apply(77, 42, id, PatternStatus.MODIFIED, RecurringCategory.RENT, 123L, null, null);
         event(77, 42L, "상대방A", "월 이용료", 9, 6, 400000);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         var row = patterns.findByPublicIdAndBusinessId(id, 77).orElseThrow();
         assertThat(row.getConfirmedCategory()).isEqualTo(RecurringCategory.RENT);
         assertThat(row.getConfirmedAmount()).isEqualTo(123);
@@ -159,11 +159,11 @@ class RecurringDetectionPipelineTest {
         for (int i = 0; i < 7; i++) events(77, 42L, "상대방" + i, "월 이용료", i + 2);
         List<String> seen = new ArrayList<>();
         doAnswer(call -> { seen.add("attempt"); throw new IllegalStateException("private"); }).when(gateway).suggest(any());
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.count()).isEqualTo(7);
         assertThat(seen).hasSize(5);
         doReturn(new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION, 7800, "근거")).when(gateway).suggest(any());
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll().stream().filter(p -> p.getCategorySource() == ClassificationSource.AI_INTERPRETED)).hasSize(5);
     }
 
@@ -173,16 +173,16 @@ class RecurringDetectionPipelineTest {
             jdbc.update("UPDATE financial.cash_flow_event SET category='RENT', user_confirmed=true, classification_source='USER_INPUT', classification_version=classification_version+1");
             return new TransactionClassificationGateway.Suggestion(RecurringCategory.SUBSCRIPTION, 7800, "오래된 근거");
         }).when(gateway).suggest(any());
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll().getFirst().getCategorySource()).isEqualTo(ClassificationSource.MERCHANT_RULE);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll().getFirst().getSuggestedCategory()).isEqualTo(RecurringCategory.RENT);
     }
 
     @Test void sameDayPayeesKeepUncertainty() {
         events(77, 42L, "사람A", "이체", 25);
         events(77, 42L, "사람B", "이체", 25);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll()).hasSize(2).allSatisfy(p -> {
             assertThat(p.getPayeeCount()).isEqualTo(2);
             assertThat(p.getReviewReason()).isEqualTo(ReviewReason.PAYEE_COUNT_UNCERTAIN);
@@ -194,7 +194,7 @@ class RecurringDetectionPipelineTest {
     @Test void manualAiRejectsExcludedAndOneTimeEvidence() {
         events(77, 42L, "상대방A", "월 이용료", 5);
         doThrow(new IllegalStateException("unavailable")).when(gateway).suggest(any());
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         String id = patterns.findAll().getFirst().getPublicId();
         reset(gateway);
         jdbc.update("UPDATE financial.cash_flow_event SET is_one_time=true");
@@ -219,7 +219,7 @@ class RecurringDetectionPipelineTest {
         rule(77, 42L, "USER_INPUT", "월세업체", "LEASE");
         rule(78, 42L, "USER_INPUT", "큰월세업체", "PAYROLL");
         rule(77, 43L, "USER_INPUT", "큰월세업체", "PAYROLL");
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll()).anySatisfy(p -> {
             assertThat(p.getMerchantNameNormalized()).isEqualTo("월세업체");
             assertThat(p.getSuggestedCategory()).isEqualTo(RecurringCategory.LEASE);
@@ -235,7 +235,7 @@ class RecurringDetectionPipelineTest {
         events(77, 42L, "상대방B", "월 이용료", 8);
         rule(77, null, "DESCRIPTION", "상대방A", "PAYROLL");
         jdbc.update("UPDATE financial.cash_flow_event SET user_confirmed=true, classification_source='USER_INPUT', category=CASE WHEN extract(month from occurred_at)=6 THEN 'RENT' ELSE 'LEASE' END WHERE counterparty_name_normalized='상대방B'");
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll()).hasSize(2).allSatisfy(p -> {
             assertThat(p.getSuggestedCategory()).isEqualTo(RecurringCategory.UNCLASSIFIED);
             assertThat(p.isNeedsReview()).isTrue();
@@ -246,9 +246,9 @@ class RecurringDetectionPipelineTest {
 
     @Test void userDecisionAppearingAfterAiRefreshesEvenWhenCategoryAgrees() {
         events(77, 42L, "상대방A", "월 이용료", 5);
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         jdbc.update("UPDATE financial.cash_flow_event SET user_confirmed=true, classification_source='USER_INPUT', category='SUBSCRIPTION'");
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll().getFirst().getCategorySource()).isEqualTo(ClassificationSource.MERCHANT_RULE);
         assertThat(patterns.findAll().getFirst().getCategoryReason()).contains("사용자 분류");
     }
@@ -256,14 +256,14 @@ class RecurringDetectionPipelineTest {
     @Test void highConfidenceUnclassifiedResponseIsDiscarded() {
         events(77, 42L, "상대방A", "월 이용료", 5);
         doReturn(new TransactionClassificationGateway.Suggestion(RecurringCategory.UNCLASSIFIED, 9500, "근거 없음")).when(gateway).suggest(any());
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll().getFirst().getCategorySource()).isEqualTo(ClassificationSource.MERCHANT_RULE);
     }
 
     @Test void singleTransactionUserChoiceDoesNotClassifyWholeRecurringGroup() {
         events(77, 42L, "상대방A", "월 이용료", 5);
         jdbc.update("UPDATE financial.cash_flow_event SET user_confirmed=true, classification_source='USER_INPUT', category='RENT' WHERE extract(month from occurred_at)=6");
-        pipeline.afterCollection(77, 42L);
+        pipeline.beforeAnalysis(77, 42L, () -> {});
         assertThat(patterns.findAll().getFirst().getSuggestedCategory()).isEqualTo(RecurringCategory.UNCLASSIFIED);
         verifyNoInteractions(gateway);
     }
@@ -271,8 +271,8 @@ class RecurringDetectionPipelineTest {
     @Test void concurrentDetectionDoesNotDuplicateCandidatesOrEvidence() throws Exception {
         events(77, 42L, "상대방A", "이체", 5);
         try (var pool = Executors.newFixedThreadPool(2)) {
-            var a = pool.submit(() -> pipeline.afterCollection(77, 42L));
-            var b = pool.submit(() -> pipeline.afterCollection(77, 42L));
+            var a = pool.submit(() -> pipeline.beforeAnalysis(77, 42L, () -> {}));
+            var b = pool.submit(() -> pipeline.beforeAnalysis(77, 42L, () -> {}));
             a.get(20, TimeUnit.SECONDS); b.get(20, TimeUnit.SECONDS);
         }
         assertThat(patterns.count()).isEqualTo(1);

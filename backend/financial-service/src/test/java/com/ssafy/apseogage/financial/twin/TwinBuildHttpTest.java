@@ -98,7 +98,10 @@ class TwinBuildHttpTest {
         var body=json.readTree(before.body());var next=body.path("monthly").get(1);
         int days=java.time.YearMonth.parse(next.path("month").asString()).lengthOfMonth();
         assertThat(next.path("revenue").asLong()).isEqualTo(100L*days);
-        assertThat(next.path("cashIn").isNull()).isTrue();assertThat(next.path("cost").isNull()).isTrue();
+        assertThat(next.path("cashIn").isNull()).isTrue();
+        // 확정 항목이 있으면 금액은 나가되 완전하다고 말하지 않는다 (FR-TWIN-008, a7ddea4d).
+        assertThat(next.path("cost").isNull()).isFalse();
+        assertThat(next.path("dataStatus").path("cost").asString()).isEqualTo("INCOMPLETE");
         assertThat(body.path("costComponents").get(0).path("componentId").asString()).isEqualTo("component_1");
         assertThat(before.body()).doesNotContain("assumption_","twinVersionId","sourceId","createdBy");
         jdbc.update("UPDATE financial.pos_daily_sales SET net_sales_amount=99999 WHERE business_id=?",scope);
@@ -149,18 +152,17 @@ class TwinBuildHttpTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.financial_twin_version v JOIN financial.financial_twin t USING(financial_twin_id) WHERE t.business_id=?",Integer.class,scope)).isEqualTo(1);
     }
 
-    @Test void candidateGateIncludesSharedButNotOtherStores() throws Exception {
+    @Test void pendingSharedCandidatesAllowAnalysisWithoutImplicitConfirmation() throws Exception {
         long scope=2591607;
         jdbc.update("""
                 INSERT INTO financial.recurring_pattern(business_id,direction,frequency,interval_value,average_amount,
                 pattern_status,created_at,updated_at,public_id,category_source,needs_review,occurrence_count)
                 VALUES (?,'OUT','MONTHLY',1,100,'DETECTED',now(),now(),?,'MERCHANT_RULE',false,3)
                 """,scope,"rp_"+UUID.randomUUID());
-        var blocked=post(scope,UUID.randomUUID().toString(),"{\"reason\":\"INITIAL\"}");
-        assertThat(blocked.statusCode()).as(blocked.body()).isEqualTo(422);
-        assertThat(blocked.body()).contains("UNCONFIRMED_CANDIDATES_EXIST");
-        jdbc.update("UPDATE financial.recurring_pattern SET store_id=? WHERE business_id=?",scope+1,scope);
-        assertThat(post(scope,UUID.randomUUID().toString(),"{\"reason\":\"INITIAL\"}").statusCode()).isEqualTo(202);
+        var accepted=post(scope,UUID.randomUUID().toString(),"{\"reason\":\"INITIAL\"}");
+        assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(202);
+        assertThat(jdbc.queryForObject("SELECT pattern_status FROM financial.recurring_pattern WHERE business_id=?",
+                String.class,scope)).isEqualTo("DETECTED");
     }
 
     @Test void durableReplayAndConflictsAreScopedOverRealHttp() throws Exception {

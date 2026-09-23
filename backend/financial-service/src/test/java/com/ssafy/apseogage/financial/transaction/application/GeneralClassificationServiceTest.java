@@ -21,7 +21,7 @@ class GeneralClassificationServiceTest {
     }
     void row(Evidence e) { when(reader.find(1, 2, "cfe_1")).thenReturn(Optional.of(e)); when(provider.getIfAvailable()).thenReturn(ai); }
     @Test void unknownHasNoInventedCategoryAndNoLlmCall() {
-        row(evidence("1원 인증 1234", false, 1));
+        row(evidence(null, false, 1));
         assertThat(service.suggest(1, 2, "cfe_1").category()).isEqualTo("UNKNOWN");
         verifyNoInteractions(ai);
     }
@@ -43,7 +43,7 @@ class GeneralClassificationServiceTest {
         when(ai.suggest(eq("OUT"), anyList())).thenReturn(new GeneralClassificationGateway.Suggestion("MATERIAL_COST", new BigDecimal("0.75"), "식자재 용어"));
         var result = service.suggest(1, 2, "cfe_1");
         assertThat(result.category()).isEqualTo("MATERIAL_COST"); assertThat(result.needsConfirmation()).isTrue();
-        verify(ai).suggest("OUT", java.util.List.of("식자재", "월세"));
+        verify(ai).suggest("OUT", java.util.List.of("월세 식자재"));
     }
     @Test void lowConfidenceStaysUnknown() {
         row(evidence("월세 식자재", false, 1));
@@ -55,6 +55,13 @@ class GeneralClassificationServiceTest {
         when(reader.find(1, 2, "cfe_1")).thenReturn(Optional.of(evidence("월세 식자재", false, 1)), Optional.of(evidence("월세 식자재", true, 2)));
         when(ai.suggest(anyString(), anyList())).thenReturn(new GeneralClassificationGateway.Suggestion("MATERIAL_COST", new BigDecimal("0.9"), "식자재"));
         assertThatThrownBy(() -> service.suggest(1, 2, "cfe_1")).isInstanceOf(BusinessException.class);
+    }
+    @Test void merchantOutsideVocabularyReachesAiUnmasked() {
+        row(new Evidence("cfe_1", "BANK_TRANSACTION", "BANK", "OUT", "UNKNOWN", "UNCLASSIFIED",
+            false, "9월 구매", "생두 납품", 1, "2026-09-21", "합동커피상사"));
+        when(ai.suggest(anyString(), anyList())).thenReturn(new GeneralClassificationGateway.Suggestion("MATERIAL_COST", new BigDecimal("0.9"), "생두 납품"));
+        assertThat(service.suggest(1, 2, "cfe_1").category()).isEqualTo("MATERIAL_COST");
+        verify(ai).suggest("OUT", java.util.List.of("합동커피상사", "9월 구매", "생두 납품"));
     }
     @Test void foreignScopeNeverCallsAi() {
         when(reader.find(9, 2, "cfe_1")).thenReturn(Optional.empty());

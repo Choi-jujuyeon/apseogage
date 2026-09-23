@@ -70,6 +70,11 @@ public class AdapterSelectionConfig {
 
 	// ────────────────────────────────────────────────────────────
 	// ADAPTER_FINANCIAL
+	@Bean
+	@ConditionalOnProperty(name = "apseogage.integration.financial.adapter", havingValue = "mock", matchIfMissing = true)
+	com.ssafy.apseogage.financial.integration.domain.HeldCardPort mockHeldCardPort(SeedDatasets datasets) {
+		return new com.ssafy.apseogage.financial.integration.infrastructure.mock.MockHeldCardAdapter(datasets);
+	}
 
 	@Bean
 	@ConditionalOnProperty(name = "apseogage.integration.financial.adapter", havingValue = "mock",

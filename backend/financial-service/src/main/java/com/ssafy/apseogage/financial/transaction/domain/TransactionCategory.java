@@ -26,6 +26,10 @@ public enum TransactionCategory {
 	VARIABLE_OPEX,
 	FACILITY,
 	FINANCE_COST,
+	/** 부채 원금 상환. <b>비용이 아니라 부채 감소</b>라 어떤 손익 집계에도 넣지 않는다. */
+	DEBT_PRINCIPAL,
+	/** 이자 수익 등 금융 수익. {@code FINANCE_COST} 는 비용이라 입금에 쓸 수 없다. */
+	FINANCE_INCOME,
 	TAX_ETC,
 	INTERNAL_TRANSFER,
 	OWNER_INJECTION,

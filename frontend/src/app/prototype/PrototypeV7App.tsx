@@ -7,7 +7,7 @@ import '@/pages'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { SimulationExecution } from '@/features/job-status'
 import { PrototypeHistory } from '@/features/simulation-history'
-import { isSocialCallbackPath, SocialCallbackScreen } from '@/features/auth'
+import { isSocialCallbackPath, SocialCallbackScreen, useSession } from '@/features/auth'
 import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/usePreviewDraft'
 import { confirmProfile, reservePercent, selectProfile } from '@/features/scenario-draft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
@@ -17,6 +17,7 @@ import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
 import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 import { PrototypeSettlementReview } from '@/features/settlement-review/SettlementReview'
+import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -31,7 +32,6 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     ['business', '가게 등록 · 선택'],
     ['guide', '연결 안내'],
     ['connect', '가게 연결 · 시작'],
-    ['connect-toss', '가게 연결 · 설치 확인'],
     ['connect-fin', '가게 연결 · 금융망 계정'],
     ['connect-bank', '가게 연결 · 계좌 고르기'],
     ['connect-card', '가게 연결 · 카드 고르기'],
@@ -39,9 +39,9 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     ['connect-done', '가게 연결 · 완료'],
     ['sync', '데이터 분석'],
     ['twin', '분석 요약'],
-    ['twin-review', '거래 확인'],
     ['transaction-review', '거래 분류 확인'],
     ['settlement-review', '정산·입금 대사'],
+    ['planned', '예정 수입·지출 관리'],
     ['first', '첫 대시보드'],
     ['first-flow', '내 가게 진단 · 돈 흐름'],
     ['first-anomaly', '내 가게 진단 · 평소와 다른 점'],
@@ -98,10 +98,15 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
       setDraftDialog(null);
       onGo('sim-pick');
     };
-    const requestNew = () => { if (canCreate) draft.revision ? setDraftDialog('new') : startNew(); };
+    const requestNew = () => {
+      if (editorLive || !canCreate) { onGo('sim-intro'); return; }
+      draft.revision ? setDraftDialog('new') : startNew();
+    };
     /* FE-001-2 — 소셜 로그인이 실패해 되돌아온 사유. 로그인·회원가입 화면이 그대로 보여준다 */
     const [socialNotice, setSocialNotice] = React.useState(null);
     const [connectionDraft, setConnectionDraft] = React.useState(null);
+    const [analysisRequest, setAnalysisRequest] = React.useState(null);
+    React.useEffect(() => { if (view !== 'sync') setAnalysisRequest(null); }, [view]);
     const [classify, setClassify] = React.useState(null);
     const [applied, setApplied] = React.useState(null);
     const [strategy, setStrategy] = React.useState('균형형');
@@ -116,7 +121,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     const go = onGo;
     const NAV_OF = {
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
-      'month-detail': 'diagnose', 'settlement-review': 'diagnose', anomaly: 'diagnose',
+      'month-detail': 'diagnose', 'settlement-review': 'diagnose', anomaly: 'diagnose', planned: 'diagnose',
       'sim-intro': 'sim', 'sim-pick': 'sim', 'sim-when': 'sim', 'sim-type': 'sim', 'sim-place': 'sim', 'sim-result': 'sim',
       saved: 'sim', 'dash-plan': 'sim', 'sim-empty': 'sim', aichat: 'ai'
     };
@@ -163,9 +168,15 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     if (view === 'guide') return <prototypeWindow.ConnectIntro onNext={() => setView('connect')} />;
     if (view === 'connect' || view.startsWith('connect-')) return <prototypeWindow.ConnectScreen
       live={live} stage={view === 'connect' ? 'idle' : view.slice('connect-'.length)} draft={connectionDraft}
-      onNext={draft => { setConnectionDraft(draft); setView('sync'); }} />;
+      onNext={draft => {
+        setConnectionDraft(draft);
+        const userId = useSession.getState().user?.userId;
+        setAnalysisRequest(live && userId && draft.businessId ? { userId, businessId: draft.businessId, collectionRequestId: crypto.randomUUID() } : null);
+        setView('sync');
+      }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen live={live} previewConfirmed={!!connectionDraft}
-      onDone={() => setView('twin')} onReview={() => setView('twin-review')}
+      startFor={analysisRequest}
+      onDone={() => setView('twin')} onReview={() => setView('transaction-review')}
       onPreview={!live ? () => setView('twin') : undefined} onConnections={() => setView(connectionDraft ? 'connect-done' : 'connect')} />;
     if (view === 'mypage') return <prototypeWindow.MyPage onBack={() => setView('first')} onAlerts={() => setView('first-anomaly')} onLogout={() => setView('login')} onAddBusiness={() => setView('business')} />;
 
@@ -174,13 +185,13 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         account: false,
         render: () => <prototypeWindow.TwinReport live={live} stage="summary" onSimulate={() => setView('sim-intro')} onDash={() => setView('first')} onReview={() => setView('transaction-review')} onClassify={setClassify} />
       },
-      'twin-review': {
-        account: false,
-        render: () => <prototypeWindow.TwinReport stage="review" onDash={() => setView('first')} onBack={() => setView('twin')} onClassify={setClassify} />
-      },
       'transaction-review': {
         account: false,
-        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onRecurring={() => setView('twin-review')} onSettlement={() => setView('settlement-review')} />
+        render: () => <PrototypeTransactionReview onBack={() => setView('twin')} onDashboard={() => setView('first')} />
+      },
+      planned: {
+        nav: 'diagnose',
+        render: () => <PrototypePlannedCashFlows startNew={/[?&]new/.test(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onRebuild={() => setView('sync')} />
       },
       'settlement-review': {
         nav: 'diagnose',
@@ -191,18 +202,18 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         render: () => live ? <TwinMonthDetail cursor={readMonthCursor(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onSettlement={() => setView('settlement-review')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} /> : <prototypeWindow.MonthDetail live={false} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
-        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} />
+        render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'first-flow': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={openMonth} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="돈 흐름" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'first-anomaly': {
         nav: 'diagnose',
-        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} />
+        render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'dash-plan': {
-        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={readiness.simulationReady} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={true} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.
@@ -261,7 +272,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
               하고 싶은 일을 카드로 골라 시뮬레이션을 한 번 돌리면, 앞으로 1년이 어떻게 흘러가는지 여기서 분석해드려요.
             </span>
             <span style={{ paddingTop: 6 }}>
-              <DS.Button variant="primary" size="lg" trailing="›" disabled={!canCreate} title={!canCreate ? '현금 예상에 필요한 자료가 부족해요.' : undefined} onClick={() => setView('sim-intro')}>시뮬레이션 돌려보기</DS.Button>
+              <DS.Button variant="primary" size="lg" trailing="›" onClick={() => setView('sim-intro')}>시뮬레이션 돌려보기</DS.Button>
             </span>
           </div>
         )
@@ -276,7 +287,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         )
       },
       saved: {
-        render: () => <><PrototypeHistory live={live} onNew={canCreate ? requestNew : undefined} />{live && !canCreate && <p>새 시뮬레이션에 필요한 비용·현금 자료가 부족해요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
+        render: () => <><PrototypeHistory live={live} onNew={requestNew} />{live && readiness.data && !readiness.error && !readiness.loading && !canCreate && <p>새 시뮬레이션 만들기에서 필요한 가정을 확인할 수 있어요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />
@@ -293,7 +304,7 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
     }
 
     /* 목록에 없는 주소로 들어오면 첫 대시보드로 */
-    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} /></prototypeWindow.Shell>;
+    return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} onPlanned={() => setView('planned?new')} /></prototypeWindow.Shell>;
   }
 
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
@@ -304,12 +315,13 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
       /* FE-001-2 — 소셜 콜백은 경로로 온다. OAuth 리다이렉트 주소에는 #fragment 를 쓸 수 없다 */
       if (isSocialCallbackPath(prototypeWindow.location.pathname)) return 'oauth';
       const h = (prototypeWindow.location.hash || '').replace('#', '');
+      if (h.split('?')[0] === 'twin-review') return h.replace('twin-review', 'transaction-review');
       if (h === 'ai' || h === 'ask') return 'sim-intro';
       return KEYS.includes(h.split('?')[0]) ? h : 'intro';
     };
     const [route, setView] = React.useState(fromHash);
     const view = route.split('?')[0];
-    const responsive = ['twin', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'twin-review', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {
@@ -332,6 +344,9 @@ import { PrototypeSettlementReview } from '@/features/settlement-review/Settleme
         const next = fromHash();
         if (prototypeWindow.location.hash === '#ai' || prototypeWindow.location.hash === '#ask') {
           prototypeWindow.history.replaceState(null, '', '#sim-intro');
+        }
+        if (prototypeWindow.location.hash.slice(1).split('?')[0] === 'twin-review') {
+          prototypeWindow.history.replaceState(null, '', '#' + next);
         }
         setView(next);
       };

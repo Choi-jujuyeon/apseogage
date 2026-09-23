@@ -216,7 +216,7 @@ class PresetInputValidatorTest {
 	@Test
 	@DisplayName("미합의 프리셋의 검토 사유는 값 수정이나 정의 교체 시도 뒤에도 남는다")
 	void unresolvedPresetReviewCannotBeClearedByCallerInput() {
-		PresetSelection selected = service.select("raise-pay");
+		PresetSelection selected = service.select("settlement-delay");
 		PresetSelection numericEdit = selected.withInput(selected.input("direct")
 				.withIntegerValue(15_000L)
 				.withSource(PresetInput.Source.USER)
@@ -244,7 +244,10 @@ class PresetInputValidatorTest {
 	@Test
 	@DisplayName("카탈로그 프리셋 정의 전체를 바꿔도 원본 검토 사유를 우회할 수 없다")
 	void replacementPresetDefinitionCannotClearCanonicalReview() {
-		PresetSelection selected = service.select("run-ads");
+		// 아직 매핑이 합의되지 않은 프리셋을 쓴다. run-ads 는 2026-09-22 에 입력 기준이
+		// 확정돼(Spec 2026-09-22-card-input-and-preview §C) 더 이상 검토 사유가 없다.
+		// 아래 위조 정의(원 단위 월 반복)는 정산 지연의 정본(일 단위)과 달라야 의미가 있다.
+		PresetSelection selected = service.select("settlement-delay");
 		CardPreset original = selected.preset();
 		CardPreset.InputDefinition forgedDirect = new CardPreset.InputDefinition(
 				"direct", CardPreset.EffectRole.DIRECT,
@@ -497,5 +500,60 @@ class PresetInputValidatorTest {
 				inputId, true, CardPreset.EffectRole.DIRECT, effectMeaning,
 				unit, amountMeaning, null, null, null,
 				CardPreset.Direction.INCREASE, null, null, null);
+	}
+
+	/**
+	 * 26개 프리셋의 입력 기준이 모두 확정돼 있다 (Spec 2026-09-22-card-input-and-preview §C).
+	 *
+	 * 미정이면 화면이 "입력 기준 확인 필요" 를 띄우고 담기를 막는다 (publicCatalog.ts:82).
+	 * 2026-09-22 이전에는 26개 중 12개가 미정이라 담을 수 있는 카드가 14개뿐이었다.
+	 */
+	@Test
+	@DisplayName("모든 프리셋의 효과 종류·단위·금액 기준이 확정돼 있다")
+	void everyPresetHasResolvedInput() {
+		var unresolved = new StaticCardPresetCatalog().all().stream()
+				.filter(p -> p.directInputDefinition().effectMeaning() == CardPreset.EffectMeaning.UNRESOLVED
+						|| p.directInputDefinition().unit() == CardPreset.ValueUnit.UNRESOLVED
+						|| p.directInputDefinition().amountMeaning() == CardPreset.AmountMeaning.UNRESOLVED)
+				.map(CardPreset::title).toList();
+
+		assertThat(unresolved).isEmpty();
+	}
+
+	/**
+	 * 금액(원)으로 입력받는 카드는 금액 기준이 있어야 화면이 담기를 연다.
+	 * `정산 지연` 은 일(日) 단위라 이 규칙의 대상이 아니다 — 매핑은 아직 미합의다 (Spec §7).
+	 */
+	@Test
+	@DisplayName("원 단위 프리셋은 전부 담을 수 있는 상태다")
+	void everyWonPresetIsSelectable() {
+		assertThat(new StaticCardPresetCatalog().all())
+				.filteredOn(p -> p.directInputDefinition().unit() == CardPreset.ValueUnit.KRW)
+				.allSatisfy(p -> assertThat(p.directInputDefinition().mappingResolved())
+						.as("%s 담기 가능", p.title()).isTrue());
+	}
+
+	/** 비율 카드는 "무엇의 몇 %" 인지가 있어야 한다. 기준이 없으면 계산 근거가 없다. */
+	@Test
+	@DisplayName("비율로 입력받는 프리셋에는 비율 기준이 있다")
+	void ratePresetsCarryTheirBasis() {
+		for (CardPreset preset : new StaticCardPresetCatalog().all()) {
+			if (preset.directInputDefinition().unit() != CardPreset.ValueUnit.RATE) continue;
+			assertThat(preset.directInputDefinition().rateBasis())
+					.as("%s 의 비율 기준", preset.title()).isNotNull();
+		}
+	}
+
+	/**
+	 * 방향이 없으면 돈이 더 나가는지 덜 나가는지 알 수 없다.
+	 * 정산 지연만 예외다 — 금액이 아니라 입금 시점이 밀리는 것이라 증감이 없다.
+	 */
+	@Test
+	@DisplayName("금액·비율 프리셋의 증감 방향이 정해져 있다")
+	void everyAmountPresetHasADirection() {
+		assertThat(new StaticCardPresetCatalog().all())
+				.filteredOn(p -> p.directInputDefinition().effectMeaning() != CardPreset.EffectMeaning.SETTLEMENT_DELAY)
+				.allSatisfy(p -> assertThat(p.directInputDefinition().direction())
+						.as("%s 의 방향", p.title()).isNotEqualTo(CardPreset.Direction.NONE));
 	}
 }

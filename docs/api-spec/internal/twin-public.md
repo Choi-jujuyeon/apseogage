@@ -80,8 +80,9 @@ FIN-I21은 선택 trusted minimumReserveAmount를 추가로 받는다. 최초 �
 응답은 `{twinVersion,month,asOf,dataStatus,summary:{cashIn,cashOut,netCashFlow,transactionCount},
 page,size,totalElements,totalPages,items:[{id,date,direction,amount,category,displayName}]}`이다.
 `id`는 캡처 시 동결한 `cfe_` 공개 ID, 이전 버전에 없으면 명시 `null`이다. `displayName`도
-원본 `cash_flow_event.counterparty_name`을 새 버전 캡처 시 `MaskingRules.personName`으로 가린
-값이며 원천 이름이 없거나 과거 복사본에 없으면 명시 `null`이다. 은행 원문 description으로
+원본 `cash_flow_event.counterparty_name`을 새 버전 캡처 시 그대로 동결한 값이다(2026-09-22 사용자 승인: 본인 거래 상세 이름 표시).
+인증·사업장 권한 검증 경로에서만 제공한다. 이전에 마스킹하여 캡처한 값은 그대로 보존하며,
+현재 원장으로 과거 이름을 추정·백필하지 않는다. 원천 이름이 없거나 과거 복사본에 없으면 명시 `null`이다. 은행 원문 description으로
 대체하지 않는다. `date`는 해당 발생시각의 서울 달력 날짜다. 내부 복사본 PK와 원천 PK는
 응답에 없다.
 

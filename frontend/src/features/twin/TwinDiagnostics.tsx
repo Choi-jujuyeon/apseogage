@@ -1,15 +1,27 @@
-import { useState, type ReactNode } from 'react'
-import { money, type Baseline } from './model'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { money, monthLabel, type Baseline } from './model'
 import { useTwin } from './useTwin'
-import {
-  RevenueForecast,
-  TwinNotice,
-  TwinSection,
-  TwinMoreLink,
-  TwinCalculationState,
-} from './TwinReport'
+import { TwinNotice, TwinSection, TwinMoreLink } from './TwinReport'
+import { DiagnosticSummary } from '@/features/diagnostic-summary/DiagnosticSummary'
 import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
+import { MonthlyCashChart } from './MonthlyCashChart'
+import { averageDifference, loadMonthCashflow } from './cashflowData'
+import { ObservedCashChart } from './ObservedCashChart'
+import { DiagnosticCostChart } from './DiagnosticCostChart'
+import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
+import { categoryLabels, type TransactionCategory } from '@/features/transaction-review/model'
+
+function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
+  if (state.error)
+    return (
+      <button className={styles.retry} onClick={state.refresh}>
+        분석 다시 확인
+      </button>
+    )
+  return <TwinNotice state={state} />
+}
 
 function DailyForecast({ baseline }: { baseline: Baseline }) {
   const rows = baseline.daily!
@@ -104,7 +116,7 @@ function DailyForecast({ baseline }: { baseline: Baseline }) {
   )
 }
 
-function CashRow({ rows }: { rows: [string, number | null | undefined, string][] }) {
+function CashRow({ rows }: { rows: [string, number | string | null | undefined, string][] }) {
   return (
     <div className={styles.cashRow}>
       {rows.map(([label, value, note], i) => (
@@ -116,7 +128,7 @@ function CashRow({ rows }: { rows: [string, number | null | undefined, string][]
                 i === 0 ? 'var(--money-in)' : i === 1 ? 'var(--money-out)' : 'var(--text-title)',
             }}
           >
-            {money(value)}
+            {typeof value === 'string' ? value : money(value)}
           </strong>
           <span className={styles.note}>{note}</span>
         </div>
@@ -124,97 +136,157 @@ function CashRow({ rows }: { rows: [string, number | null | undefined, string][]
     </div>
   )
 }
-export function TwinDiagnosticSummary({ onFlow, summary }: { onFlow: () => void; summary?: ReactNode }) {
+export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => void }) {
   const state = useTwin()
   const { twin } = state.data ?? {}
   const d = twin?.diagnostic
   const months = d?.analyzedMonths ?? []
-  const max = Math.max(1, ...months.map((m) => Math.abs(m.cashIn ?? 0)))
+  const total = (key: 'cashIn' | 'cashOut' | 'netCashFlow') =>
+    months.length && months.every((month) => month[key] != null)
+      ? months.reduce((sum, month) => sum + month[key]!, 0)
+      : null
+  if (!state.data || state.error) return <DiagnosticReadState state={state} />
   return (
     <>
-      {summary ?? <div className={styles.insight}>
-        <p className={styles.note}>
+      <div className={styles.insight}>
+        <p className={styles.period}>
           {d?.analysisStart?.slice(0, 10) ?? '기간 확인 전'} ~{' '}
-          {d?.analysisEnd?.slice(0, 10) ?? '확인 전'} 분석 요약
+          {d?.analysisEnd?.slice(0, 10) ?? '확인 전'}
         </p>
-        <h2>확인된 돈의 흐름을 살펴보세요.</h2>
+        <h2>최근 1년 현금흐름 요약</h2>
         <p className={styles.note}>
           관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요. 계산 가능 여부와 관측 품질을 함께
           확인해 주세요.
         </p>
-      </div>}
-      <TwinNotice state={state} />
-      <TwinCalculationState state={state} />
-      <TwinSection
-        title={`${twin?.baseDate?.slice(0, 7) ?? '기준월'} 1일부터 분석 시점까지 관측된 돈`}
-        note={`분석 기간 ${d?.analysisStart?.slice(0, 10) ?? '확인 전'} ~ ${d?.analysisEnd?.slice(0, 10) ?? '확인 전'} · 관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요.`}
-        right={<TwinMoreLink onClick={onFlow}>돈 흐름 보기</TwinMoreLink>}
-      >
+      </div>
+      <TwinSection right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}>
         <CashRow
           rows={[
-            ['들어온 돈', d?.actualCashIn, '기준월 관측 누적'],
-            ['나간 돈', d?.actualCashOut, '기준월 관측 누적'],
-            ['남은 돈', d?.actualNetCashFlow, '기준월 관측 순현금흐름'],
+            ['들어온 돈', total('cashIn'), '분석 기간 관측 합계'],
+            ['나간 돈', total('cashOut'), '분석 기간 관측 합계'],
+            ['남은 돈', total('netCashFlow'), '분석 기간 관측 순현금흐름'],
             ['확인된 잔액', d?.currentCashBalance, '분석 시점 계좌 관측 · 가용 현금과 달라요'],
           ]}
         />
       </TwinSection>
-      <TwinSection
-        title="달마다 들어온 돈"
-        note="분석 월별 계좌 관측 유입이에요. 미관측 월은 0원이 아닌 자료 부족으로 표시해요."
-      >
-        <div className={styles.bars}>
-          {months.length ? (
-            months.map((m) => (
-              <div key={m.month} className={styles.bar}>
-                <span>{money(m.cashIn)}</span>
-                {m.cashIn != null && <i style={{ height: (Math.abs(m.cashIn) / max) * 104 }} />}
-                <span>{m.month}</span>
-              </div>
-            ))
-          ) : (
-            <p className={styles.note}>자료 부족 · 관측된 월별 유입을 확인할 수 없어요.</p>
-          )}
-        </div>
+      <TwinSection title="달마다 들어온 돈" right={<span className={styles.note}>단위: 만원</span>}>
+        <MonthlyCashChart
+          months={months}
+          baseMonth={twin?.baseDate?.slice(0, 7)}
+          onSelect={onFlow}
+        />
       </TwinSection>
     </>
   )
 }
-export function TwinDiagnosticFlow({ onDetail }: { onDetail?: (cursor: MonthCursor) => void }) {
+export function TwinDiagnosticFlow({
+  onDetail,
+  initialMonth,
+  onPlanned,
+}: {
+  onDetail?: (cursor: MonthCursor) => void
+  initialMonth?: string
+  /* 계좌에 아직 없는 확정 지출을 넣는 자리. 앞으로 나갈 돈을 보다가
+     빠진 것을 발견하는 흐름이라 이 구획에 둔다 (S15P21A308-485). */
+  onPlanned?: () => void
+}) {
   const state = useTwin()
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState<string | undefined>(initialMonth)
+  const [editing, setEditing] = useState(false)
   const d = state.data?.twin.diagnostic
   const months = d?.analyzedMonths ?? []
   const month = months.find((m) => m.month === selected) ?? months.at(-1)
   const daily = state.data?.baseline.daily
+  const costs = useQuery({
+    queryKey: [
+      'flow-month-cashflow',
+      state.scope?.userId,
+      state.scope?.businessId,
+      state.scope?.storeId,
+      state.data?.twin.twinVersion,
+      month?.month,
+    ],
+    queryFn: ({ signal }) =>
+      loadMonthCashflow(state.scope!, state.data!.twin.twinVersion!, month!.month!, signal),
+    enabled: !!state.scope && !!state.data && !!month?.month,
+    retry: false,
+  })
+  if (!state.data || state.error) return <DiagnosticReadState state={state} />
+  if (!month?.month)
+    return (
+      <p className={styles.note}>
+        조회할 월별 거래가 아직 없어요.{' '}
+        <a className={styles.retry} href="#connect">
+          자료 연결 확인
+        </a>
+      </p>
+    )
+  const { twin, baseline } = state.data
+  const isCurrent = month?.month === twin.baseDate?.slice(0, 7)
+  const difference = averageDifference(month?.netCashFlow, d?.monthlyAverageNetCashFlow)
+  const calculation = baseline.calculation
+  const pending = calculation?.status === 'PENDING' || calculation?.status === 'RUNNING'
+  const missing = [
+    d?.remainingFixedCost == null ? '남은 고정비' : '',
+    d?.taxReserve == null ? '세금 준비금' : '',
+    d?.currentCashBalance == null ? '계좌 잔액' : '',
+  ].filter(Boolean)
+  const scheduled = (twin.scheduledCashflows ?? [])
+    .filter(
+      (row) =>
+        row.expectedAt &&
+        new Date(row.expectedAt).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }) >=
+          (twin.baseDate ?? '') &&
+        row.reconciliationStatus !== 'MATCHED',
+    )
+    .sort((a, b) => a.expectedAt!.localeCompare(b.expectedAt!))
   return (
     <>
+      <TwinNotice state={state} compact />
       <TwinSection
-        title="달마다 오간 돈 · 관측 자료"
-        note="관측 범위의 합계이며 전체 가게 현금흐름은 자료가 부족해요."
+        title="달마다 오간 돈"
+        right={<span className={styles.note}>단위: 만원</span>}
+        note="선택한 달에 확인된 계좌 거래를 보여드려요. 전체 가게 거래와는 범위가 다를 수 있어요."
       >
-        <TwinNotice state={state} />
-        <div style={{ display: 'flex', gap: 4, overflowX: 'auto' }}>
+        <div className={styles.months}>
           {months.map((m) => (
             <button
               className={styles.month}
               key={m.month}
+              aria-label={`${m.month} 선택`}
               onClick={() => setSelected(m.month)}
               aria-pressed={m === month}
             >
-              {m.month}
-              <br />
-              {money(m.netCashFlow)}
+              {m.month ===
+                new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7) && (
+                <span className={styles.today}>오늘 · {monthLabel(m.month!)}</span>
+              )}
+              <span>{m.month ? monthLabel(m.month) : '월 확인 전'}</span>
+              {m.netCashFlow == null
+                ? '확인 전'
+                : Math.floor(m.netCashFlow / 10000).toLocaleString('ko-KR')}
             </button>
           ))}
         </div>
       </TwinSection>
+      {month?.month && <DiagnosticSummary previewCharts={false} month={month.month} compact />}
       <div className={styles.insight}>
-        <p className={styles.note}>지금 마음 편히 쓸 수 있는 돈</p>
-        <strong style={{ font: '700 44px/1.1 var(--font-num)' }}>{money(d?.availableCash)}</strong>
         <p className={styles.note}>
-          확인된 잔액 {money(d?.currentCashBalance)} · 남은 고정비 {money(d?.remainingFixedCost)} ·
-          세금 준비금 {money(d?.taxReserve)}. 잔액을 가용 현금으로 대신 표시하지 않아요.
+          {isCurrent
+            ? d?.availableCash != null
+              ? '지금 마음 편히 쓸 수 있는 돈'
+              : '현재 확인된 통장 잔액'
+            : `${monthLabel(month?.month ?? '')}에 실제로 남은 돈`}
+        </p>
+        <strong style={{ font: '700 44px/1.1 var(--font-num)' }}>
+          {money(isCurrent ? (d?.availableCash ?? d?.currentCashBalance) : month?.netCashFlow)}
+        </strong>
+        <p className={styles.note}>
+          {isCurrent
+            ? d?.availableCash != null
+              ? `통장 잔액에서 남은 고정비 ${money(d?.remainingFixedCost)}와 세금 준비금 ${money(d?.taxReserve)}을 뺀 금액이에요.`
+              : `${missing.join('·') || '현금 범위'} 확인 후 쓸 수 있는 돈을 계산해요. 위 금액은 지출 예정액을 빼기 전 잔액이에요.`
+            : '선택한 달에 관측된 들어온 돈에서 나간 돈을 뺀 금액이에요.'}
         </p>
       </div>
       <CashRow
@@ -223,47 +295,104 @@ export function TwinDiagnosticFlow({ onDetail }: { onDetail?: (cursor: MonthCurs
           ['나간 돈', month?.cashOut, '계좌 관측'],
           ['남은 돈', month?.netCashFlow, '계좌 관측 순현금흐름'],
           [
-            '비교 기간',
-            null,
-            `완료된 비교 월 ${d?.completedComparisonMonths?.length ?? 0}개 · 평균 대비 증감 미제공`,
+            '평균보다',
+            difference == null
+              ? '비교 기준 확인 필요'
+              : `${difference > 0 ? '+' : ''}${money(difference)}`,
+            d?.monthlyAverageNetCashFlow != null
+              ? `완료된 달에는 평균 ${money(d.monthlyAverageNetCashFlow)}이 남았어요.`
+              : '선택한 달과 완료된 달의 현금흐름이 확인되면 비교할 수 있어요.',
           ],
         ]}
       />
       <TwinSection
-        title="앞으로 30일, 통장에 남는 돈"
-        note={
-          daily
-            ? '같은 동결 입력으로 계산한 일별 예상이에요. 하루 안의 거래 순서나 최저 잔액을 보장하지 않아요.'
-            : '일별 예상 잔액과 위험 판단을 위한 자료가 부족해요.'
-        }
+        title={`${monthLabel(month.month)} 한 달, 돈이 오간 흐름`}
+        note="선택한 달의 실제 거래를 날짜별로 모았어요."
       >
-        {daily ? (
-          <DailyForecast baseline={state.data!.baseline} />
+        {costs.isError ? (
+          <p role="alert" className={styles.note}>
+            거래 흐름을 불러오지 못했어요.{' '}
+            <button className={styles.retry} onClick={() => void costs.refetch()}>
+              다시 불러오기
+            </button>
+          </p>
+        ) : costs.data ? (
+          costs.data.transactionCount > 0 ? (
+            <ObservedCashChart key={month.month} month={month.month} rows={costs.data.daily} />
+          ) : (
+            <p className={styles.note}>선택한 달에 관측된 거래가 없어요.</p>
+          )
         ) : (
-          <div className={styles.emptyChart}>
-            <strong>자료 부족</strong>
-          </div>
+          <p role="status" className={styles.note}>
+            선택한 달의 거래 흐름을 불러오고 있어요.
+          </p>
         )}
       </TwinSection>
-      <div className={styles.columns}>
-        <TwinSection title="앞으로 나갈 돈">
-          <p className={styles.note}>
-            {daily
-              ? `30일 일별 예상 유출을 위 표에서 확인할 수 있어요. 최소 유지 잔액 ${money(state.data?.baseline.minimumReserveAmount)}`
-              : '확정 지급 일정의 완전성을 확인할 수 없어요.'}
-          </p>
+      {isCurrent && (
+        <TwinSection
+          title="앞으로 30일, 통장에 남는 돈"
+          note={
+            daily
+              ? '같은 동결 입력으로 계산한 일별 예상이에요. 하루 안의 거래 순서나 최저 잔액을 보장하지 않아요.'
+              : pending
+                ? '확인한 조건으로 예상 잔액을 계산하고 있어요.'
+                : '운영비와 입금 조건을 확인하면 30일 흐름을 볼 수 있어요.'
+          }
+        >
+          {daily ? (
+            <DailyForecast baseline={state.data!.baseline} />
+          ) : (
+            <div className={styles.flowPreparation}>
+              <strong>
+                {pending
+                  ? '예상 잔액 계산 중'
+                  : calculation?.status === 'FAILED'
+                    ? '계산을 다시 확인해 주세요'
+                    : '예상에 필요한 조건을 확인해 주세요'}
+              </strong>
+              <p className={styles.note}>
+                {pending
+                  ? '계산이 끝나면 이 자리에 그래프가 표시돼요.'
+                  : '저장된 조건을 불러와 빠진 항목만 확인할 수 있어요.'}
+              </p>
+              {pending ? (
+                <button className={styles.retry} onClick={state.refresh}>
+                  계산 상태 확인
+                </button>
+              ) : calculation?.status === 'FAILED' && calculation.retryable ? (
+                <button
+                  className={styles.button}
+                  disabled={state.retrying}
+                  onClick={() => void state.retryCalculation()}
+                >
+                  계산 다시 시도
+                </button>
+              ) : (
+                <button className={styles.button} onClick={() => setEditing(true)}>
+                  예상 준비하기
+                </button>
+              )}
+              {state.retryError && <p role="alert">{state.retryError}</p>}
+            </div>
+          )}
         </TwinSection>
-        <TwinSection title="앞으로 들어올 돈">
-          <p className={styles.note}>
-            {daily
-              ? '확인한 정산 조건을 반영한 예상 유입이며 실제 입금 확정을 뜻하지 않아요.'
-              : '정산·입금 일정의 완전성을 확인할 수 없어요.'}
-          </p>
-        </TwinSection>
-      </div>
+      )}
+      {isCurrent && (
+        <div className={styles.columns}>
+          <TwinSection
+            title="앞으로 나갈 돈"
+            right={<TwinMoreLink onClick={onPlanned}>＋ 예정 추가</TwinMoreLink>}
+          >
+            <ScheduledList direction="OUT" rows={scheduled} />
+          </TwinSection>
+          <TwinSection title="앞으로 들어올 돈">
+            <ScheduledList direction="IN" rows={scheduled} />
+          </TwinSection>
+        </div>
+      )}
       <TwinSection
-        title="무엇에 쓰나요"
-        note="선택 월의 동결된 관측 거래를 읽기 전용으로 확인해요."
+        title={isCurrent ? '무엇에 쓰나요' : `${monthLabel(month?.month ?? '')}에 무엇에 썼나요`}
+        note="선택한 달에 관측된 지출을 분류별로 모았어요."
         right={
           <TwinMoreLink
             onClick={
@@ -281,12 +410,79 @@ export function TwinDiagnosticFlow({ onDetail }: { onDetail?: (cursor: MonthCurs
           </TwinMoreLink>
         }
       >
-        <div className={styles.emptyChart}>
-          <strong>자료 부족</strong>
-        </div>
+        {costs.isError ? (
+          <p role="alert" className={styles.note}>
+            지출 구성을 불러오지 못했어요.{' '}
+            <button className={styles.retry} onClick={() => void costs.refetch()}>
+              다시 불러오기
+            </button>
+          </p>
+        ) : costs.data ? (
+          <DiagnosticCostChart
+            label={`${month?.month} 관측 지출 구성`}
+            emptyLabel="선택한 달에 관측된 지출이 없어요."
+            diagnostic={{
+              monthlyAverageCashOut: costs.data.total,
+              monthlyAverageCashOutByCategory: costs.data.rows,
+            }}
+          />
+        ) : (
+          <p role="status" className={styles.note}>
+            선택한 달의 지출을 모으고 있어요.
+          </p>
+        )}
       </TwinSection>
-      <RevenueForecast state={state} />
-      <TwinCalculationState state={state} />
+      {editing && state.scope && (
+        <TwinAssumptionsDialog
+          key={`${state.scope.storeId}:${twin.twinVersion}`}
+          scope={state.scope}
+          twin={twin}
+          baseline={baseline}
+          onClose={() => setEditing(false)}
+          onSaved={(version) => {
+            setEditing(false)
+            state.selectVersion(version)
+          }}
+        />
+      )}
     </>
+  )
+}
+
+function ScheduledList({
+  direction,
+  rows,
+}: {
+  direction: string
+  rows: NonNullable<import('./model').Twin['scheduledCashflows']>
+}) {
+  const matches = rows.filter((row) => row.direction === direction)
+  if (!matches.length)
+    return (
+      <p className={styles.note}>
+        현재 등록된 {direction === 'OUT' ? '지급' : '입금'} 예정이 없어요.
+      </p>
+    )
+  return (
+    <ul className={styles.scheduleList}>
+      {matches.map((row, index) => (
+        <li key={row.scheduledCashflowId ?? index}>
+          <span>
+            {new Date(row.expectedAt!).toLocaleDateString('ko-KR', {
+              timeZone: 'Asia/Seoul',
+              month: 'numeric',
+              day: 'numeric',
+            })}{' '}
+            · {categoryLabels[row.category as TransactionCategory] ?? '기타'}
+            <small>
+              {row.reconciliationStatus === 'UNMATCHED'
+                ? '등록된 예정 금액'
+                : '등록된 예정 금액 · 정산 확인 필요'}
+            </small>
+          </span>
+          <strong>{money(row.amount)}</strong>
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -19,6 +19,8 @@ import type {
 import './history.css'
 
 interface Props extends Scope {
+  /** Read-only example list with local schedule details. */
+  exampleList?: boolean
   load: HistoryLoader
   onOpenResult?: (resultId: string) => void
   loadResult?: ComparisonLoader
@@ -34,6 +36,8 @@ const statusLabel = {
   DRAFT: '작성 중',
   ARCHIVED: '보관된 계획',
 }
+const seasonLabel = (baseMonth: string) =>
+  `${baseMonth.slice(0, 4)} ${Number(baseMonth.slice(5)) <= 6 ? '상반기' : '하반기'}`
 const monthLabel = (month: string) => `${Number(month.slice(5))}월`
 const periodLabel = (baseMonth: string) =>
   `${baseMonth.replace('-', '.')} ~ ${monthAt(baseMonth, 11).replace('-', '.')}`
@@ -131,14 +135,18 @@ function HistoryContent({
   reevaluation,
   reevaluationView,
   management,
+  exampleList = false,
 }: Props & { initial: HistorySnapshot; onReload: () => void }) {
   const [data, setData] = useState(initial)
   const [selectedId, setSelectedId] = useState(
-    (
-      initial.plans.find((p) => p.status === 'ACTIVE') ??
-      [...initial.plans].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0]
-    )?.scenarioId,
+    exampleList
+      ? undefined
+      : (
+          initial.plans.find((p) => p.status === 'ACTIVE') ??
+          [...initial.plans].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))[0]
+        )?.scenarioId,
   )
+  const [season, setSeason] = useState('전체')
   const [cardId, setCardId] = useState<string | null>(null)
   const [report, setReport] = useState<{ resultId: string; name: string; when: string } | null>(
     null,
@@ -164,7 +172,11 @@ function HistoryContent({
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   const plans = [...data.plans].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt))
-  const current = plans.find((p) => p.scenarioId === selectedId) ?? plans[0]
+  const seasons = ['전체', ...new Set(plans.map((plan) => seasonLabel(plan.baseMonth)))]
+  const visiblePlans =
+    season === '전체' ? plans : plans.filter((plan) => seasonLabel(plan.baseMonth) === season)
+  const current =
+    plans.find((p) => p.scenarioId === selectedId) ?? (exampleList ? undefined : plans[0])
   const select = (id: string) => {
     setSelectedId(id)
     setCardId(null)
@@ -234,8 +246,17 @@ function HistoryContent({
         <div className="sh-empty-icon" aria-hidden="true">
           ▤
         </div>
-        <h1>{data.unavailablePlans ? '저장한 계획의 근거 확인이 필요해요' : '아직 저장한 계획이 없어요'}</h1>
-        {!!data.unavailablePlans && <p role="alert">저장 근거를 확인할 수 없는 계획 {data.unavailablePlans}개가 있어요. 기존 자료는 보존되어 있지만 결과 조회·목표 변경·재평가는 할 수 없어요.</p>}
+        <h1>
+          {data.unavailablePlans
+            ? '저장한 계획의 근거 확인이 필요해요'
+            : '아직 저장한 계획이 없어요'}
+        </h1>
+        {!!data.unavailablePlans && (
+          <p role="alert">
+            저장 근거를 확인할 수 없는 계획 {data.unavailablePlans}개가 있어요. 기존 자료는 보존되어
+            있지만 결과 조회·목표 변경·재평가는 할 수 없어요.
+          </p>
+        )}
         <p>
           카드를 배치하고 시뮬레이션을 돌린 뒤,
           <br />
@@ -263,23 +284,30 @@ function HistoryContent({
           : ''
   return (
     <div className="sh-history">
-      <header className="sh-heading">
-        <div>
-          <h1>시뮬레이션 히스토리</h1>
-          <p>저장한 계획을 모아 보고, 지금의 계산 결과와 비교해요.</p>
-        </div>
-        <button className="sh-btn sh-primary" onClick={onNew} disabled={!onNew}>
-          새 계획 만들기 <span aria-hidden="true">›</span>
-        </button>
-      </header>
-      {data.isSample && (
+      {!exampleList && (
+        <header className="sh-heading">
+          <div>
+            <h1>시뮬레이션 히스토리</h1>
+            <p>저장한 계획을 모아 보고, 지금의 계산 결과와 비교해요.</p>
+          </div>
+          <button className="sh-btn sh-primary" onClick={onNew} disabled={!onNew}>
+            새 계획 만들기 <span aria-hidden="true">›</span>
+          </button>
+        </header>
+      )}
+      {data.isSample && !exampleList && (
         <p className="sh-sample" role="note">
           <span className="sh-sample-label">샘플</span> 실제 저장한 계획이 아니며, 저장·목표
           변경·계획 관리는 실행되지 않아요.
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      {!!data.unavailablePlans && <p role="alert">저장 근거를 확인할 수 없는 계획 {data.unavailablePlans}개가 있어요. 해당 계획의 결과 조회·목표 변경·재평가는 할 수 없어요. 확인된 계획만 아래에 표시해요.</p>}
+      {!!data.unavailablePlans && (
+        <p role="alert">
+          저장 근거를 확인할 수 없는 계획 {data.unavailablePlans}개가 있어요. 해당 계획의 결과
+          조회·목표 변경·재평가는 할 수 없어요. 확인된 계획만 아래에 표시해요.
+        </p>
+      )}
       {current && (
         <section className="sh-detail" aria-label="선택한 계획">
           <header className="sh-detail-heading">
@@ -297,49 +325,51 @@ function HistoryContent({
               </div>
               <h2>{current.name}</h2>
             </div>
-            <div className="sh-actions">
-              <PlanManagement
-                key={JSON.stringify([management?.userId, current.scenarioId])}
-                plan={current}
-                snapshot={data}
-                connection={management}
-                load={load}
-                onUpdated={(next, message) => {
-                  setData((previous) => mergeManagementSnapshot(previous, next))
-                  setSelectedId(
-                    (
-                      next.plans.find((p) => p.scenarioId === current.scenarioId) ??
-                      next.plans.find((p) => p.status === 'ACTIVE') ??
-                      [...next.plans].sort(
-                        (a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt),
-                      )[0]
-                    )?.scenarioId,
-                  )
-                  setNotice(message)
-                }}
-              />
-              {current.status === 'ACTIVE' ? (
-                <span className="sh-applied">
-                  <span aria-hidden="true">✓</span> 현재 적용 중
-                </span>
-              ) : (
+            {!exampleList && (
+              <div className="sh-actions">
+                <PlanManagement
+                  key={JSON.stringify([management?.userId, current.scenarioId])}
+                  plan={current}
+                  snapshot={data}
+                  connection={management}
+                  load={load}
+                  onUpdated={(next, message) => {
+                    setData((previous) => mergeManagementSnapshot(previous, next))
+                    setSelectedId(
+                      (
+                        next.plans.find((p) => p.scenarioId === current.scenarioId) ??
+                        next.plans.find((p) => p.status === 'ACTIVE') ??
+                        [...next.plans].sort(
+                          (a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt),
+                        )[0]
+                      )?.scenarioId,
+                    )
+                    setNotice(message)
+                  }}
+                />
+                {current.status === 'ACTIVE' ? (
+                  <span className="sh-applied">
+                    <span aria-hidden="true">✓</span> 현재 적용 중
+                  </span>
+                ) : (
+                  <button
+                    className="sh-btn sh-primary"
+                    disabled={!!activateReason || busy}
+                    title={activateReason}
+                    onClick={() => setConfirm(true)}
+                  >
+                    이 계획을 목표로
+                  </button>
+                )}
                 <button
-                  className="sh-btn sh-primary"
-                  disabled={!!activateReason || busy}
-                  title={activateReason}
-                  onClick={() => setConfirm(true)}
+                  className="sh-btn"
+                  disabled={!current.saved || (!loadResult && !onOpenResult)}
+                  onClick={() => openReport(current.saved, '저장 당시 결과')}
                 >
-                  이 계획을 목표로
+                  저장 결과 자세히 보기 ↗
                 </button>
-              )}
-              <button
-                className="sh-btn"
-                disabled={!current.saved || (!loadResult && !onOpenResult)}
-                onClick={() => openReport(current.saved, '저장 당시 결과')}
-              >
-                저장 결과 자세히 보기 ↗
-              </button>
-            </div>
+              </div>
+            )}
           </header>
           <div className="sh-metrics">
             <Metric
@@ -374,7 +404,7 @@ function HistoryContent({
               <span>저장 {timeLabel(current.savedAt)}</span>
               {current.latest && <span>최근 계산 {timeLabel(current.latest.evaluatedAt)}</span>}
             </div>
-            {current.latest && (
+            {current.latest && !exampleList && (
               <button
                 className="sh-link"
                 disabled={!loadResult && !onOpenResult}
@@ -389,36 +419,48 @@ function HistoryContent({
             selected={cardId}
             onSelect={(id) => setCardId(cardId === id ? null : id)}
           />
-          {reevaluationView ? (
-            reevaluationView(current, onReload)
-          ) : (
-            <SavedPlanReevaluation
-              key={JSON.stringify([
-                reevaluation?.userId,
-                businessId,
-                storeId,
-                current.scenarioId,
-                current.scenarioVersion,
-                current.status,
-                current.saved,
-              ])}
-              plan={current}
-              isSample={data.isSample}
-              businessId={businessId}
-              storeId={storeId}
-              load={load}
-              connection={reevaluation}
-              onUpdated={updateReevaluation}
-            />
-          )}
+          {!exampleList &&
+            (reevaluationView ? (
+              reevaluationView(current, onReload)
+            ) : (
+              <SavedPlanReevaluation
+                key={JSON.stringify([
+                  reevaluation?.userId,
+                  businessId,
+                  storeId,
+                  current.scenarioId,
+                  current.scenarioVersion,
+                  current.status,
+                  current.saved,
+                ])}
+                plan={current}
+                isSample={data.isSample}
+                businessId={businessId}
+                storeId={storeId}
+                load={load}
+                connection={reevaluation}
+                onUpdated={updateReevaluation}
+              />
+            ))}
         </section>
       )}
       <section className="sh-list" aria-label="저장 계획 목록">
         <header>
           <h2>
-            저장한 계획 <span>{plans.length}</span>
+            시뮬레이션 히스토리 <span>{visiblePlans.length}개</span>
           </h2>
-          <span className="sh-list-order">최근 저장순</span>
+          <div className="sh-season-filters">
+            {seasons.map((value) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={season === value}
+                onClick={() => setSeason(value)}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
         </header>
         <div
           className="sh-table-scroll"
@@ -428,13 +470,13 @@ function HistoryContent({
         >
           <div className="sh-list-head">
             <span>계획 · 무엇을 하는 계획인지</span>
-            <span>계획 기간 · 카드</span>
+            <span>카드 흐름</span>
             <span>저장할 때</span>
             <span className="sh-latest-heading">최근 계산</span>
             <span>달라진 만큼</span>
             <span>재계산</span>
           </div>
-          {plans.map((plan) => (
+          {visiblePlans.map((plan) => (
             <button
               key={plan.scenarioId}
               className={`sh-list-row ${plan.scenarioId === current?.scenarioId ? 'sh-row-selected' : ''}`}
@@ -453,9 +495,31 @@ function HistoryContent({
                   {plan.cards.map((card) => card.title).join(' · ') || '아직 담은 카드가 없어요'}
                 </small>
               </span>
-              <span className="sh-list-period">
-                <span>{periodLabel(plan.baseMonth)}</span>
-                <small>카드 {plan.cards.length}장</small>
+              <span
+                className="sh-mini-timeline"
+                aria-label={`${periodLabel(plan.baseMonth)} · 카드 ${plan.cards.length}장`}
+              >
+                <span className="sh-visually-hidden">
+                  {periodLabel(plan.baseMonth)} · 카드 {plan.cards.length}장
+                </span>
+                {plan.cards.map((card, row) => (
+                  <span key={card.cardId} className="sh-mini-track">
+                    {Array.from({ length: 12 }, (_, column) => monthAt(plan.baseMonth, column)).map(
+                      (month) => (
+                        <i
+                          key={month}
+                          style={{
+                            background: card.executionMonths.includes(month)
+                              ? row % 2
+                                ? 'var(--ink-300)'
+                                : 'var(--ink-900)'
+                              : undefined,
+                          }}
+                        />
+                      ),
+                    )}
+                  </span>
+                ))}
               </span>
               <span className="sh-saved-number">{money(plan.saved?.minimumBalance)}</span>
               <span className="sh-latest-number">{money(plan.latest?.minimumBalance)}</span>
@@ -597,79 +661,136 @@ function ExecutionSchedule({
   selected: string | null
   onSelect: (id: string) => void
 }) {
-  const months = Array.from({ length: 12 }, (_, index) => monthAt(plan.baseMonth, index))
-    .map((month) => ({
-      month,
-      cards: plan.cards.filter((card) => card.executionMonths.includes(month)),
-    }))
-    .filter((group) => group.cards.length > 0)
+  const months = Array.from({ length: 12 }, (_, i) => monthAt(plan.baseMonth, i))
+  const lowMonth = (plan.latest ?? plan.saved)?.minimumBalanceAt.slice(0, 7)
+  const chosen = plan.cards.find((card) => card.cardId === selected)
+  const status = (card: HistoryPlan['cards'][number]) =>
+    card.completed === null
+      ? '완료 여부 미확인'
+      : card.executionMonths.length > 1
+        ? '반복'
+        : card.completed
+          ? '실행함'
+          : '예정'
   return (
     <section className="sh-schedule" aria-label="실행 일정">
       <header className="sh-schedule-heading">
-        <h3>
-          실행 일정 <span>카드 {plan.cards.length}장</span>
-        </h3>
-        <span>실행하는 달만 표시 · 카드에 입력한 금액</span>
+        <h3>카드 흐름</h3>
+        <span>카드를 누르면 자세히 볼 수 있어요</span>
       </header>
-      {months.length === 0 ? (
-        <p className="sh-schedule-empty">아직 배치된 카드가 없어요.</p>
-      ) : (
-        <div className="sh-execution-grid">
-          {months.map(({ month, cards }) => (
-            <div
-              className="sh-execution-month"
+      <div className="sh-timeline-scroll">
+        <div className="sh-timeline-axis" role="group" aria-label="12개월 실행 축">
+          {months.map((month) => (
+            <time
               key={month}
-              role="group"
-              aria-label={`${month.slice(0, 4)}년 ${monthLabel(month)} 실행`}
+              dateTime={month}
+              title={month}
+              className={month === lowMonth ? 'sh-timeline-low' : undefined}
             >
-              <h4>
-                <span>{month.slice(0, 4)}년</span>
-                <time dateTime={month}>{monthLabel(month)}</time>
-              </h4>
-              <div className="sh-month-cards">
-                {cards.map((card) => (
-                  <button
-                    type="button"
-                    key={card.cardId}
-                    className={`sh-card ${card.completed && card.executionMonths.length === 1 ? 'sh-card-completed' : ''} ${selected === card.cardId ? 'sh-card-selected' : ''}`}
-                    aria-pressed={selected === card.cardId}
-                    onClick={() => onSelect(card.cardId)}
-                  >
-                    <span className="sh-card-meta">
-                      <b
-                        title={
-                          card.executionMonths.length > 1
-                            ? '반복 카드의 회차별 완료 여부는 아직 제공되지 않아요.'
-                            : undefined
-                        }
-                      >
-                        {card.completed === null
-                          ? '완료 여부 미확인'
-                          : card.executionMonths.length > 1
-                            ? '반복'
-                            : card.completed
-                              ? '실행함'
-                              : '예정'}
-                      </b>
-                      {card.completed !== null && card.executionMonths.length > 1 && (
-                        <span>
-                          {card.executionMonths.filter((m) => m <= month).length}/
-                          {card.executionMonths.length}회
-                        </span>
-                      )}
-                    </span>
-                    <strong>{card.title}</strong>
-                    <span
-                      className={`sh-card-amount ${card.amount != null && card.amount < 0 ? 'sh-negative' : card.amount != null && card.amount > 0 ? 'sh-positive' : ''}`}
-                    >
-                      {money(card.amount, true)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+              {monthLabel(month)}
+            </time>
           ))}
         </div>
+        {plan.cards.every((card) => !card.executionMonths.length) ? (
+          <p className="sh-schedule-empty">아직 배치된 카드가 없어요.</p>
+        ) : (
+          <div className="sh-timeline">
+            {plan.cards.map((card, row) => (
+              <span
+                key={card.cardId}
+                aria-hidden="true"
+                className="sh-timeline-track"
+                style={{ gridRow: row + 1 }}
+              />
+            ))}
+            {months.map((month, column) => {
+              const cards = plan.cards.filter((card) => card.executionMonths.includes(month))
+              if (!cards.length) return null
+              return (
+                <div
+                  key={month}
+                  className="sh-timeline-month"
+                  role="group"
+                  aria-label={`${month.slice(0, 4)}년 ${monthLabel(month)} 실행`}
+                >
+                  {cards.map((card) => {
+                    const row = plan.cards.indexOf(card)
+                    const label = `${month.slice(0, 4)}년 ${monthLabel(month)} ${card.title} · ${money(card.amount, true)} · ${status(card)}`
+                    const start = !card.executionMonths.includes(months[column - 1] ?? '')
+                    return (
+                      <button
+                        key={card.cardId}
+                        type="button"
+                        className="sh-timeline-bar"
+                        style={{
+                          gridColumn: column + 1,
+                          gridRow: row + 1,
+                          zIndex: start ? 2 : 1,
+                          background:
+                            selected === card.cardId
+                              ? 'var(--brand)'
+                              : row % 2
+                                ? 'var(--ink-300)'
+                                : 'var(--ink-900)',
+                        }}
+                        aria-label={label}
+                        title={label}
+                        aria-pressed={selected === card.cardId}
+                        onClick={() => onSelect(card.cardId)}
+                      >
+                        <span className={start ? undefined : 'sh-visually-hidden'}>
+                          {card.title}
+                        </span>
+                        <span className="sh-visually-hidden">
+                          {money(card.amount, true)} · <span>{status(card)}</span>
+                          {card.completed !== null &&
+                            card.executionMonths.length > 1 &&
+                            ` ${card.executionMonths.filter((m) => m <= month).length}/${card.executionMonths.length}회`}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      <div className="sh-decision-cards">
+        {plan.cards
+          .filter((card) => card.executionMonths.length > 0)
+          .map((card) => (
+            <button
+              key={card.cardId}
+              type="button"
+              className="sh-decision-card"
+              aria-label={`카드 상세: ${card.title}`}
+              aria-pressed={selected === card.cardId}
+              data-completed={
+                (card.executionMonths.length === 1 && card.completed === true) || undefined
+              }
+              onClick={() => onSelect(card.cardId)}
+            >
+              <span className="sh-decision-meta">
+                <b>{status(card)}</b>
+                <span>{[...card.executionMonths].sort().map(monthLabel).join(' · ')}</span>
+              </span>
+              <strong>{card.title}</strong>
+              <span
+                className={
+                  card.amount == null ? '' : card.amount < 0 ? 'sh-negative' : 'sh-positive'
+                }
+              >
+                {money(card.amount, true)}
+              </span>
+            </button>
+          ))}
+      </div>
+      {chosen && (
+        <p className="sh-timeline-detail" role="status">
+          <strong>{chosen.title}</strong> · {money(chosen.amount, true)} · {status(chosen)}
+          {chosen.executionMonths.length > 1 && ' · 회차별 완료 여부는 아직 제공되지 않아요.'}
+        </p>
       )}
     </section>
   )

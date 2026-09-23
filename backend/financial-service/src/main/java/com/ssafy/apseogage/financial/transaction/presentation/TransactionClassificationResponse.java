@@ -1,7 +1,6 @@
 package com.ssafy.apseogage.financial.transaction.presentation;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.ssafy.apseogage.financial.integration.domain.MaskingRules;
 import com.ssafy.apseogage.financial.transaction.application.TransactionClassificationChange;
 
 /**
@@ -11,8 +10,8 @@ import com.ssafy.apseogage.financial.transaction.application.TransactionClassifi
  *                                 수 있고, 이미 그 값이면 {@code 0} 이다
  * @param twinRebuildRequired      재생성이 <b>필요하다는 신호</b>일 뿐 반영 완료가 아니다
  *
- * <p>{@code createdRule.counterpartyPattern} 은 {@code TX-05} 와 같은 마스킹({@code 박○○})이다.
- * 저장·매칭 원문은 그대로다 — 응답만 가린다.
+ * <p>{@code createdRule.counterpartyPattern} 은 {@code TX-05} 와 같은 거래처 원문 표시이다.
+ * 저장·매칭 원문과 같다 — 응답만 가린다.
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record TransactionClassificationResponse(
@@ -41,7 +40,7 @@ public record TransactionClassificationResponse(
 				r.affectedTransactionCount(),
 				r.createdRule() == null ? null : new CreatedRule(
 						r.createdRule().publicId(),
-						MaskingRules.personName(r.createdRule().counterparty()),
+						r.createdRule().counterparty(),
 						r.createdRule().revertible()),
 				r.memo(),
 				r.twinRebuildRequired(), r.oneTime());

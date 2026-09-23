@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
-/** A lease owns only Job completion. The writer's stable key independently fences duplicate capture. */
+/** Renewed ownership fences analysis writes and capture; a stable key makes capture recovery idempotent. */
 @Service
 @Profile("batch")
 public class TwinBuildWorker {
@@ -19,8 +19,14 @@ public class TwinBuildWorker {
     private final TwinVersionWriter writer;
     private final ObjectMapper mapper;
     private final Clock clock;
-    public TwinBuildWorker(TwinBuildRepository jobs,TwinVersionWriter writer,ObjectMapper mapper,Clock clock) {
+    private final com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring;
+    private final com.ssafy.apseogage.financial.transaction.application.BulkClassificationPass classification;
+    private static final class LeaseLost extends RuntimeException {}
+    public TwinBuildWorker(TwinBuildRepository jobs,TwinVersionWriter writer,ObjectMapper mapper,Clock clock,
+            com.ssafy.apseogage.financial.pattern.application.RecurringDetectionPipeline recurring,
+            com.ssafy.apseogage.financial.transaction.application.BulkClassificationPass classification) {
         this.jobs=jobs;this.writer=writer;this.mapper=mapper;this.clock=clock;
+        this.recurring=recurring;this.classification=classification;
     }
     public void process(EventEnvelope event) {
         var payload=mapper.valueToTree(event.payload());
@@ -51,11 +57,25 @@ public class TwinBuildWorker {
         var job=claim.get();
         var log=org.slf4j.LoggerFactory.getLogger(TwinBuildWorker.class);
         log.info("twin.build.started jobId={} attempt={}",job.jobId(),job.attempt());
+        Runnable checkpoint=()->{if(!jobs.renew(job,clock.instant()))throw new LeaseLost();};
         try {
-            var version=writer.create(new TwinScope(job.businessId(),job.storeId()),job.generationReason(),job.generationKey(),
-                    jobs.captureContext(job.jobId()).orElse(null));
+            checkpoint.run();
+            var scope=new TwinScope(job.businessId(),job.storeId());
+            var prior=writer.existing(scope,job.generationReason(),job.generationKey());
+            TwinVersionWriter.CreatedVersion version;
+            if(prior.isPresent()) {
+                version=prior.get();
+            } else {
+                recurring.beforeAnalysis(job.businessId(),job.storeId(),checkpoint);
+                classification.run(job.businessId(),job.storeId(),checkpoint);
+                checkpoint.run();
+                version=writer.create(scope,job.generationReason(),job.generationKey(),
+                        jobs.captureContext(job.jobId()).orElse(null),checkpoint);
+            }
             boolean committed=jobs.complete(job,version.versionNo(),clock.instant());
             log.info("twin.build.finished jobId={} committed={} twinVersion={}",job.jobId(),committed,version.versionNo());
+        } catch(LeaseLost lost) {
+            log.info("twin.build.lease-lost jobId={}",job.jobId());
         } catch(BusinessException failure) {
             log.warn("twin.build.failed jobId={} code=TWIN_BUILD_INPUT_INVALID",job.jobId());
             jobs.fail(job,false,"TWIN_BUILD_INPUT_INVALID",clock.instant());

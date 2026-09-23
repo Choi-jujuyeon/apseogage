@@ -22,7 +22,7 @@ public class TransactionListReader {
 	}
 	public record Row(String eventId, String eventType, String direction, long amount, String status,
 			OffsetDateTime occurredAt, OffsetDateTime expectedAt, String category, String counterparty,
-			String memo, String sourceType, String sourceId, String recurringPatternId,
+			String memo, String description, String sourceType, String sourceId, String recurringPatternId,
 			BigDecimal confidence, String classificationSource, boolean needsReview, boolean excluded,
 			Long twinVersion, boolean oneTime) { }
 	public record Summary(long totalIn, long totalOut, long unclassifiedCount, long totalCount) { }
@@ -36,7 +36,7 @@ public class TransactionListReader {
 	public List<Row> list(Filter filter, long offset, int size) {
 		Bound query = bind("""
 				 SELECT e.public_id event_id, e.event_type, e.direction, e.amount, e.flow_status,
-				        e.occurred_at, e.expected_at, e.category, e.counterparty_name, e.memo,
+				        e.occurred_at, e.expected_at, e.category, e.counterparty_name, e.memo, e.description,
 				        e.source_type, sr.external_record_id source_id,
 				        (SELECT rp.public_id FROM financial.recurring_pattern_event rpe
 				           JOIN financial.recurring_pattern rp ON rp.recurring_pattern_id = rpe.recurring_pattern_id
@@ -62,7 +62,8 @@ public class TransactionListReader {
 				rs.getString("event_id"), rs.getString("event_type"), rs.getString("direction"), rs.getLong("amount"),
 				rs.getString("flow_status"), rs.getObject("occurred_at", OffsetDateTime.class),
 				rs.getObject("expected_at", OffsetDateTime.class), rs.getString("category"),
-				rs.getString("counterparty_name"), rs.getString("memo"), rs.getString("source_type"),
+				rs.getString("counterparty_name"), rs.getString("memo"), rs.getString("description"),
+				rs.getString("source_type"),
 				rs.getString("source_id"), rs.getString("recurring_pattern_id"), rs.getBigDecimal("classification_confidence"),
 				rs.getString("classification_source"), rs.getBoolean("needs_review"), rs.getBoolean("is_excluded"),
 				(Long) rs.getObject("twin_version"), rs.getBoolean("is_one_time"))).list();
