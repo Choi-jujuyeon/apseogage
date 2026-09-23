@@ -302,6 +302,55 @@
   display: flex;
   justify-content: space-between;
   gap: 20px;
+  align-items: center;
+}
+.sim-guide-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+.sim-guide-progress {
+  display: flex;
+  gap: 4px;
+}
+.sim-guide-progress button {
+  border: 0;
+  background: transparent;
+  padding: 16px 4px;
+  cursor: pointer;
+}
+.sim-guide-progress button span {
+  display: block;
+  width: 28px;
+  height: 3px;
+  background: #d8d4ce;
+  transition: background 0.2s;
+}
+.sim-guide-progress button[aria-current] span {
+  background: var(--brand, #c94d35);
+}
+.sim-guide-playback-note,
+.sim-guide-entry-note {
+  color: var(--text-muted, #77736d);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.sim-guide-playback-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+.sim-guide-entry-note {
+  margin-top: 22px;
+}
+.sim-guide-paging .sim-guide-pause {
+  width: auto;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.sim-guide-start:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 .sim-guide-paging {
   display: flex;
