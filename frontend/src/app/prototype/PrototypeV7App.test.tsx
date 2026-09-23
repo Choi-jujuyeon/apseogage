@@ -79,7 +79,7 @@ describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates
     const user = userEvent.setup()
     mount()
 
-    await user.click(screen.getByRole('button', { name: /카드 고르러 가기/ }))
+    await user.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
     expect(window.location.hash).toBe('#sim-pick')
     expect(screen.getByRole('button', { name: /2장으로 시작/ })).toBeInTheDocument()
 
@@ -88,7 +88,7 @@ describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
     expect(window.location.hash).toBe('#sim-intro')
-    expect(screen.getByRole('button', { name: /카드 고르러 가기/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /시뮬레이션 시작하기/ })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
