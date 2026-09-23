@@ -2,7 +2,15 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ScheduledCards } from './ScheduledCards'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
-import { daysBetween, daysLeftLabel, scheduledName, scheduledSubtitle, shortDate } from './scheduledView'
+import {
+  daysBetween,
+  daysLeftLabel,
+  recurringRows,
+  replacedPatternIds,
+  scheduledName,
+  scheduledSubtitle,
+  shortDate,
+} from './scheduledView'
 
 afterEach(cleanup)
 
@@ -13,6 +21,20 @@ it('computes calendar-day differences and labels without time-of-day drift', () 
   expect(shortDate('2026-08-05')).toBe('8.5')
   expect(daysLeftLabel(0)).toBe('오늘')
   expect(daysLeftLabel(23)).toBe('23일 뒤')
+})
+
+it('prefers the frozen description, then display name, then the category label', () => {
+  expect(
+    scheduledName({ source: 'USER', direction: 'OUT', category: 'MATERIAL_COST', description: '9월 원두 발주대금', displayName: '○○커피로스터스' }),
+  ).toBe('9월 원두 발주대금')
+  expect(
+    scheduledName({ source: 'USER', direction: 'OUT', category: 'MATERIAL_COST', description: '  ', displayName: '○○커피로스터스' }),
+  ).toBe('○○커피로스터스')
+  expect(scheduledName({ source: 'USER', direction: 'OUT', category: 'MATERIAL_COST', description: null, displayName: null })).toBe('식자재비')
+  // 정산 예정의 설명은 "정산 예정 CARD 날짜" 형식이라 이름으로 쓰지 않는다.
+  expect(
+    scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', description: '정산 예정 CARD 2026-09-25' }),
+  ).toBe('카드 매출 정산')
 })
 
 it('names POS settlement expectations instead of showing them as unclassified', () => {
@@ -151,4 +173,52 @@ it('falls back to the largest item as full width when the total is unknown', () 
   expect(fills[0]!.style.width).toBe('100%')
   expect(fills[1]!.style.width).toBe('50%')
   expect(screen.getAllByText('비중 확인 전')).toHaveLength(2)
+})
+
+it('projects recurring outflows with a next date as estimated rows and skips replaced patterns', () => {
+  const rows = recurringRows(
+    [
+      { patternId: 'rp_rent', label: '망원빌딩', category: 'FIXED_OPEX', amount: 1800000, nextExpectedAt: '2026-10-01' },
+      { patternId: 'rp_payroll', label: null, category: 'PAYROLL', amount: null, averageAmount: 2500000, nextExpectedAt: '2026-09-25' },
+      { patternId: 'rp_weekly', label: '주간 발주', category: 'MATERIAL_COST', amount: 300000, nextExpectedAt: null },
+      { patternId: 'rp_replaced', label: '대출 원리금', category: 'DEBT_PRINCIPAL', amount: 450000, nextExpectedAt: '2026-09-25' },
+    ],
+    replacedPatternIds({ costs: [{ replacesRecurringPatternId: 'rp_replaced' }, { replacesRecurringPatternId: null }] } as never),
+  )
+  expect(rows.map((row) => row.key)).toEqual(['rp_rent', 'rp_payroll'])
+  expect(rows[1]).toMatchObject({ name: '인건비', amount: 2500000, date: '2026-09-25', recurring: true, subtitle: '반복 지출 · 최근 평균' })
+})
+
+it('fills the outgoing card with recurring estimates, includes them in the sum, and keeps them out of incoming', () => {
+  render(
+    <ScheduledCards
+      baseDate="2026-09-23"
+      rows={[
+        { scheduledCashflowId: 'out-1', direction: 'OUT', category: 'FIXED_OPEX', amount: 380000, expectedAt: '2026-09-29T15:00:00Z', source: 'USER', reconciliationStatus: 'UNMATCHED', description: '전기·수도·가스', displayName: null },
+        { scheduledCashflowId: 'in-1', direction: 'IN', category: 'UNKNOWN', amount: 1170000, expectedAt: '2026-09-24T15:00:00Z', source: 'POS', reconciliationStatus: 'UNMATCHED', description: '정산 예정 CARD 2026-09-23', displayName: null },
+      ]}
+      recurringOutflows={[
+        { patternId: 'rp_rent', label: '망원빌딩', category: 'FIXED_OPEX', amount: 1800000, nextExpectedAt: '2026-10-01' },
+      ]}
+      assumptions={null}
+    />,
+  )
+  const out = screen.getByRole('region', { name: '앞으로 나갈 돈' })
+  const outItems = within(out).getAllByRole('listitem')
+  expect(outItems).toHaveLength(2)
+  expect(outItems[0]).toHaveTextContent('9.30')
+  expect(outItems[0]).toHaveTextContent('전기·수도·가스')
+  expect(outItems[0]).toHaveTextContent('-380,000원')
+  expect(outItems[1]).toHaveTextContent('10.1')
+  expect(outItems[1]).toHaveTextContent('망원빌딩')
+  expect(outItems[1]).toHaveTextContent('반복 지출 · 최근 평균')
+  expect(outItems[1]).toHaveTextContent('-1,800,000원')
+  expect(within(out).getByText('-2,180,000원')).toBeInTheDocument()
+  expect(within(out).getByText('반복 예상 1건 포함')).toBeInTheDocument()
+
+  const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
+  expect(within(incoming).getAllByRole('listitem')).toHaveLength(1)
+  expect(within(incoming).getByText('카드 매출 정산')).toBeInTheDocument()
+  expect(within(incoming).queryByText(/반복/)).not.toBeInTheDocument()
+  expect(within(incoming).getAllByText('+1,170,000원')).toHaveLength(2)
 })

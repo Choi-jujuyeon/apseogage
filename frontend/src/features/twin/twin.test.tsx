@@ -318,6 +318,10 @@ describe('public partial Twin', () => {
       '인건비',
     )
     expect(screen.getByText('+1,623,750원')).toBeInTheDocument()
+    expect(screen.getByText('9월 들어온 돈')).toBeInTheDocument()
+    expect(screen.getByText('9월 나간 돈')).toBeInTheDocument()
+    expect(screen.getByText('-10,000원')).toBeInTheDocument()
+    expect(screen.getByText('9월 남은 돈')).toBeInTheDocument()
     expect(screen.getByText('현재 확인된 통장 잔액')).toBeInTheDocument()
     // 카드 합계와 행 금액 둘 다 부호를 붙여 표시된다. 기준일(9.16) 이전 미정산 행은 목록에 없다.
     const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
@@ -1092,9 +1096,12 @@ describe('public partial Twin', () => {
     expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
     expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
-    expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
+    // 돈 흐름 탭은 AI 한 줄 대신 달 이름 제목을 쓴다 (S15P21A308-492).
+    expect(await screen.findByText('9월 현금흐름 요약')).toBeVisible()
+    expect(screen.queryByText('서버가 확인한 이전 월 진단')).not.toBeInTheDocument()
     const summary = screen.getByRole('region', { name: '한 줄 진단' })
     expect(summary).toHaveTextContent('2026년 9월')
+    expect(summary).toHaveTextContent('9월 현금흐름 요약')
     expect(summary).not.toHaveTextContent('진단에 사용한 자료와 기준')
     expect(summary).not.toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
     expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)

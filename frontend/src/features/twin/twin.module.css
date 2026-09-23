@@ -660,6 +660,23 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.scheduleSum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.scheduleSum small {
+  font: var(--fw-regular) 10px/1 var(--font-ui);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.recurringRow .scheduleWhat > span {
+  color: var(--text-body);
+}
+.recurringRow strong {
+  color: var(--text-body);
+}
 .moneyOut {
   color: var(--money-out);
 }
