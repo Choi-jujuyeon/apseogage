@@ -19,11 +19,11 @@ public class PlannedCashSnapshotReader {
         return details(versionId,asOf).stream().map(PlannedFlow::cash).toList();
     }
 
-    public record PlannedFlow(ScheduledCash cash, String category) {}
+    public record PlannedFlow(ScheduledCash cash, String category, String displayName, String description) {}
 
     public List<PlannedFlow> details(long versionId, Instant asOf) {
         return jdbc.sql("""
-                SELECT source_public_id, direction, amount, expected_at, planned_schedule::text, category
+                SELECT source_public_id, direction, amount, expected_at, planned_schedule::text, category, display_name, description
                 FROM financial.financial_twin_cash_flow
                 WHERE twin_version_id=:version AND flow_status='PLANNED' AND source_type='USER'
                   AND planned_schedule IS NOT NULL AND affects_cash_balance=true AND source_known_at<=:asOf
@@ -36,9 +36,11 @@ public class PlannedCashSnapshotReader {
                     var recurrence=schedule.get("recurrence");
                     var rule=recurrence.isNull()?null:json.treeToValue(recurrence,RecurrenceRule.class);
                     var category=rs.getString(6);
+                    var displayName=rs.getString(7);
+                    var description=rs.getString(8);
                     return new PlannedCashProjector().project(rs.getString(1),rs.getString(2),rs.getLong(3),
                             rs.getObject(4,OffsetDateTime.class).atZoneSameInstant(ZoneId.of("Asia/Seoul")).toLocalDate(),rule,asOf)
-                            .stream().map(cash->new PlannedFlow(cash,category)).toList();
+                            .stream().map(cash->new PlannedFlow(cash,category,displayName,description)).toList();
                 }).list().stream().flatMap(List::stream).toList();
     }
 }

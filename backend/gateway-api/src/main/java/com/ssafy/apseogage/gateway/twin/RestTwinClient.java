@@ -179,7 +179,7 @@ public class RestTwinClient {
         for(JsonNode recurring:array(node,"recurringOutflows"))validateRecurring(recurring);
         for(JsonNode recurring:array(node,"recurringInflows"))validateRecurring(recurring);
         for(JsonNode scheduled:array(node,"scheduledCashflows")) {
-            money(scheduled,"amount");
+            money(scheduled,"amount");optionalText(scheduled,"displayName","description");
             if(!scheduled.has("scheduledCashflowId") || !(scheduled.path("scheduledCashflowId").isNull()
                 || validScheduledReference(scheduled.path("scheduledCashflowId").asText(""))))throw unavailable();
         }
@@ -262,8 +262,15 @@ public class RestTwinClient {
     private static void text(JsonNode parent,String field) {
         if(!parent.path(field).isTextual() || parent.path(field).asText().isBlank())throw unavailable();
     }
+    /** 없거나 null 이면 통과, 있으면 문자열이어야 한다 (S15P21A308-492 표시용 필드). */
+    private static void optionalText(JsonNode parent,String... fields) {
+        for(String field:fields) {
+            JsonNode value=parent.get(field);
+            if(value!=null && !value.isNull() && !value.isTextual())throw unavailable();
+        }
+    }
     private static void validateRecurring(JsonNode recurring) {
-        money(recurring,"amount","averageAmount");text(recurring,"patternId");
+        money(recurring,"amount","averageAmount");text(recurring,"patternId");optionalText(recurring,"label","nextExpectedAt");
         if(!recurring.path("patternId").asText().matches("rp_[0-9A-HJKMNP-TV-Z]{26}"))throw unavailable();
     }
     private static void references(JsonNode parent,String field,Set<String> componentIds) {

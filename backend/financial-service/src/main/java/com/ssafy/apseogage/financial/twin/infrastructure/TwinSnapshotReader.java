@@ -89,16 +89,21 @@ public class TwinSnapshotReader {
 	 * 빈 배열을 상수로 돌려주면 나중에 채워지는지 확인할 방법이 없다.
 	 */
 	public record ExpectedFlow(long cashFlowEventId, String direction, String category,
-			long amount, Instant expectedAt, String sourceType, String reconciliationStatus,String publicId) {
+			long amount, Instant expectedAt, String sourceType, String reconciliationStatus,String publicId,
+			String displayName, String description) {
 		public ExpectedFlow(long cashFlowEventId,String direction,String category,long amount,Instant expectedAt,String sourceType,String reconciliationStatus) {
 			this(cashFlowEventId,direction,category,amount,expectedAt,sourceType,reconciliationStatus,null);
+		}
+		public ExpectedFlow(long cashFlowEventId,String direction,String category,long amount,Instant expectedAt,String sourceType,String reconciliationStatus,String publicId) {
+			this(cashFlowEventId,direction,category,amount,expectedAt,sourceType,reconciliationStatus,publicId,null,null);
 		}
 	}
 
 	public List<ExpectedFlow> expectedFlows(long twinVersionId) {
 		return jdbcClient.sql("""
 				SELECT cf.source_cash_flow_event_id, cf.direction, cf.category, cf.amount,
-				       cf.expected_at, cf.source_type, COALESCE(cf.reconciliation_status,'UNKNOWN') AS reconciliation_status,cf.source_public_id
+				       cf.expected_at, cf.source_type, COALESCE(cf.reconciliation_status,'UNKNOWN') AS reconciliation_status,cf.source_public_id,
+				       cf.display_name, cf.description
 				  FROM financial.financial_twin_cash_flow cf
 				 WHERE cf.twin_version_id = :twinVersionId
 				   AND cf.flow_status     = 'EXPECTED'
@@ -111,7 +116,8 @@ public class TwinSnapshotReader {
 						rs.getString("category"),
 						rs.getLong("amount"),
 						instant(rs.getObject("expected_at", OffsetDateTime.class)),
-						rs.getString("source_type"), rs.getString("reconciliation_status"),rs.getString("source_public_id")))
+						rs.getString("source_type"), rs.getString("reconciliation_status"),rs.getString("source_public_id"),
+						rs.getString("display_name"), rs.getString("description")))
 				.list();
 	}
 
@@ -132,13 +138,18 @@ public class TwinSnapshotReader {
 	 */
 	public record RecurringFlow(long recurringPatternId, String publicId, String direction,
 			String category, long amount, Integer dayOfMonth, LocalDate effectiveFrom,
-			LocalDate effectiveTo, String frequency, int intervalValue) {}
+			LocalDate effectiveTo, String frequency, int intervalValue, String merchantName) {
+		public RecurringFlow(long recurringPatternId, String publicId, String direction, String category, long amount,
+				Integer dayOfMonth, LocalDate effectiveFrom, LocalDate effectiveTo, String frequency, int intervalValue) {
+			this(recurringPatternId, publicId, direction, category, amount, dayOfMonth, effectiveFrom, effectiveTo, frequency, intervalValue, null);
+		}
+	}
 
 	public List<RecurringFlow> recurringFlows(long twinVersionId) {
 		return jdbcClient.sql("""
 				SELECT p.source_recurring_pattern_id, p.source_pattern_public_id, p.direction, p.category,
 				       p.average_amount, p.expected_day, p.effective_from, p.effective_to,
-				       p.frequency, p.interval_value
+				       p.frequency, p.interval_value, p.merchant_name_normalized
 				  FROM financial.financial_twin_pattern p
 				 WHERE p.twin_version_id = :twinVersionId
 				 ORDER BY p.source_recurring_pattern_id
@@ -153,7 +164,8 @@ public class TwinSnapshotReader {
 						(Integer) rs.getObject("expected_day"),
 						rs.getObject("effective_from", LocalDate.class),
 						rs.getObject("effective_to", LocalDate.class),
-						rs.getString("frequency"), rs.getInt("interval_value")))
+						rs.getString("frequency"), rs.getInt("interval_value"),
+						rs.getString("merchant_name_normalized")))
 				.list();
 	}
 
