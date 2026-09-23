@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './simulationGuide.css'
 
 const steps = [
@@ -119,8 +119,8 @@ export function SimulationGuide({
 }) {
   const [step, setStep] = useState(0)
   const [paused, setPaused] = useState(false)
-  const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
+  const pointerFocus = useRef(false)
   const [reduced, setReduced] = useState(false)
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -131,23 +131,34 @@ export function SimulationGuide({
     return () => media.removeEventListener('change', update)
   }, [])
   useEffect(() => {
-    if (paused || hovered || focused || reduced) return
+    if (paused || focused || reduced) return
     const timer = window.setInterval(() => {
       if (!document.hidden) setStep((v) => (v + 1) % steps.length)
     }, 5000)
     return () => window.clearInterval(timer)
-  }, [paused, hovered, focused, reduced, step])
+  }, [paused, focused, reduced, step])
   const current = steps[step]!
   return (
     <section
-      className={'sim-guide' + (review ? ' sim-guide-review' : '')}
+      className={'sim-guide sim-guide-centered' + (review ? ' sim-guide-review' : '')}
       aria-label="시뮬레이션 사용 가이드"
       aria-roledescription="캐러셀"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocusCapture={() => setFocused(true)}
+      onFocusCapture={() => {
+        if (!pointerFocus.current) setFocused(true)
+      }}
+      onPointerDownCapture={() => {
+        pointerFocus.current = true
+        setFocused(false)
+      }}
+      onKeyDownCapture={() => {
+        pointerFocus.current = false
+        setFocused(true)
+      }}
       onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          pointerFocus.current = false
+          setFocused(false)
+        }
       }}
     >
       <header className="sim-guide-header">
@@ -225,7 +236,10 @@ export function SimulationGuide({
               type="button"
               className="sim-guide-pause"
               aria-label={paused ? '자동 넘김 재생' : '자동 넘김 일시정지'}
-              onClick={() => setPaused((v) => !v)}
+              onClick={() => {
+                if (paused) setFocused(false)
+                setPaused((v) => !v)
+              }}
             >
               {paused ? '▶ 재생' : 'Ⅱ 일시정지'}
             </button>
@@ -235,8 +249,8 @@ export function SimulationGuide({
               ? '화살표로 원하는 안내를 살펴보세요.'
               : paused
                 ? '자동 넘김을 멈췄어요. 화살표로 천천히 살펴보세요.'
-                : hovered || focused
-                  ? '읽는 동안 잠시 멈췄어요.'
+                : focused
+                  ? '키보드로 살펴보는 동안 잠시 멈췄어요.'
                   : '5초마다 다음 안내로 넘어가요.'}
           </p>
         </div>

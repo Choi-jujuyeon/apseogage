@@ -23,16 +23,20 @@ it('automatically advances while preserving a single start action and unnumbered
   fireEvent.click(screen.getByRole('button', { name: /카드 고르러 가기/ }))
   expect(start).toHaveBeenCalledOnce()
 })
-it('pauses while reading and honors the pause control', () => {
+it('continues on hover and resumes even when the play button has focus', () => {
   vi.useFakeTimers()
   render(<SimulationGuide />)
   fireEvent.mouseEnter(screen.getByLabelText('시뮬레이션 사용 가이드'))
-  act(() => vi.advanceTimersByTime(10000))
-  expect(screen.getByRole('heading', { name: /하고 싶은 일을/ })).toBeInTheDocument()
+  act(() => vi.advanceTimersByTime(5000))
+  expect(screen.getByRole('heading', { name: /언제부터, 얼마나/ })).toBeInTheDocument()
   fireEvent.mouseLeave(screen.getByLabelText('시뮬레이션 사용 가이드'))
   fireEvent.click(screen.getByRole('button', { name: '자동 넘김 일시정지' }))
   act(() => vi.advanceTimersByTime(10000))
-  expect(screen.getByRole('heading', { name: /하고 싶은 일을/ })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: /언제부터, 얼마나/ })).toBeInTheDocument()
+  fireEvent.focus(screen.getByRole('button', { name: '자동 넘김 재생' }))
+  fireEvent.click(screen.getByRole('button', { name: '자동 넘김 재생' }))
+  act(() => vi.advanceTimersByTime(5000))
+  expect(screen.getByRole('heading', { name: /우리 가게에 맞는/ })).toBeInTheDocument()
 })
 it('review returns to editing without creating a plan', () => {
   const close = vi.fn(),
@@ -64,7 +68,7 @@ it('keeps manual navigation available when reduced motion disables automatic adv
 it('pauses automatic advance while a guide control has keyboard focus', () => {
   vi.useFakeTimers()
   render(<SimulationGuide />)
-  fireEvent.focus(screen.getByRole('button', { name: '다음 안내' }))
+  act(() => screen.getByRole('button', { name: '다음 안내' }).focus())
   act(() => vi.advanceTimersByTime(15000))
   expect(screen.getByRole('heading', { name: /하고 싶은 일을/ })).toBeInTheDocument()
   fireEvent.blur(screen.getByRole('button', { name: '다음 안내' }), { relatedTarget: null })
