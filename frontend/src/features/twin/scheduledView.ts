@@ -1,5 +1,23 @@
 /** 예정 수입·지출 카드 표시용 순수 계산. 날짜는 모두 서울 기준 YYYY-MM-DD 문자열로 다룬다. */
 import { categoryLabels, type TransactionCategory } from '@/features/transaction-review/model'
+import type { ApprovedAssumptions } from './assumptions'
+import type { Twin } from './model'
+
+export type Scheduled = NonNullable<Twin['scheduledCashflows']>[number]
+export type Recurring = NonNullable<Twin['recurringOutflows']>[number]
+
+/** 카드 한 행. 등록 예정과 반복 예상을 같은 모양으로 맞춘다. */
+export type CardRow = {
+  key: string
+  direction: 'IN' | 'OUT'
+  /** 서울 날짜 YYYY-MM-DD. 없으면 날짜 확인 전 */
+  date?: string
+  name: string
+  subtitle?: string
+  amount: number | null
+  /** 분석이 잡은 반복 패턴에서 온 예상 행 */
+  recurring: boolean
+}
 
 export const seoulDate = (iso: string) =>
   new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' })
@@ -17,14 +35,72 @@ export function daysBetween(base: string, target: string) {
 
 export const daysLeftLabel = (days: number) => (days <= 0 ? '오늘' : `${days}일 뒤`)
 
-/* 트윈 응답의 예정 항목에는 설명·거래처가 없다(gateway TwinResponses.Scheduled).
-   그래서 부제 자리는 비워 두고, 정산 확인이 필요한 상태에만 표시를 남긴다 (S15P21A308-491). */
+/* 부제 자리는 비워 두고, 정산 확인이 필요한 상태에만 표시를 남긴다 (S15P21A308-491). */
 export const scheduledSubtitle = (status?: string) =>
   status === 'UNMATCHED' ? undefined : '정산 확인 필요'
 
-/* POS 매출에서 만든 정산 입금 예정은 저장 분류가 항상 UNKNOWN 이다
-   (SettlementExpectationNormalizer · BR-004). 저장값은 두고 화면 이름만 뜻이 맞게 적는다. */
-export const scheduledName = (row: { source?: string; direction?: string; category?: string }) =>
-  row.source === 'POS' && row.direction === 'IN'
-    ? '카드 매출 정산'
-    : (categoryLabels[row.category as TransactionCategory] ?? '기타')
+const categoryName = (category?: string) =>
+  categoryLabels[category as TransactionCategory] ?? '기타'
+
+/* 이름은 등록 설명 → 동결된 거래처 표시명 → 분류 라벨 순이다 (S15P21A308-492).
+   POS 매출에서 만든 정산 입금 예정은 설명이 "정산 예정 CARD 날짜" 형식이고 저장 분류가
+   항상 UNKNOWN 이라(SettlementExpectationNormalizer · BR-004) 화면 이름을 "카드 매출 정산" 으로 둔다. */
+export function scheduledName(row: {
+  source?: string
+  direction?: string
+  category?: string
+  description?: string | null
+  displayName?: string | null
+}) {
+  if (row.source === 'POS' && row.direction === 'IN') return '카드 매출 정산'
+  const text = (value?: string | null) => (value && value.trim() ? value.trim() : undefined)
+  return text(row.description) ?? text(row.displayName) ?? categoryName(row.category)
+}
+
+export function scheduledRow(row: Scheduled, index: number): CardRow {
+  return {
+    key: row.scheduledCashflowId ?? `scheduled-${index}`,
+    direction: row.direction === 'OUT' ? 'OUT' : 'IN',
+    date: row.expectedAt ? seoulDate(row.expectedAt) : undefined,
+    name: scheduledName(row),
+    subtitle: scheduledSubtitle(row.reconciliationStatus),
+    amount: row.amount ?? null,
+    recurring: false,
+  }
+}
+
+/** 가정 확인에서 "이 반복 패턴을 대체한다" 고 등록한 지급의 패턴 ID 들. 같은 임대료가 두 번 보이지 않게 한다. */
+export function replacedPatternIds(assumptions?: ApprovedAssumptions | null) {
+  return new Set(
+    (assumptions?.costs ?? [])
+      .map((cost) => cost.replacesRecurringPatternId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  )
+}
+
+/* 반복 지출 패턴 중 다음 발생일이 계산된 것만 나갈 돈 카드에 예상 행으로 올린다 (S15P21A308-492).
+   금액은 분석이 잡은 최근 평균이라 등록 예정과 구분해 표시한다. 들어올 돈에는 넣지 않는다 —
+   정산 예정이 이미 개별 입금 예정을 담고 있어 겹친다. */
+export function recurringRows(
+  patterns: Recurring[] | null | undefined,
+  replaced: ReadonlySet<string>,
+): CardRow[] {
+  return (patterns ?? [])
+    .filter(
+      (pattern) =>
+        pattern.nextExpectedAt && !(pattern.patternId && replaced.has(pattern.patternId)),
+    )
+    .map((pattern, index) => ({
+      key: pattern.patternId ?? `recurring-${index}`,
+      direction: 'OUT' as const,
+      date: pattern.nextExpectedAt!,
+      name: pattern.label?.trim() || categoryName(pattern.category),
+      subtitle: '반복 지출 · 최근 평균',
+      amount: pattern.amount ?? pattern.averageAmount ?? null,
+      recurring: true,
+    }))
+}
+
+/** 날짜순. 날짜 없는 행은 뒤로. */
+export const byDate = (a: CardRow, b: CardRow) =>
+  (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.key.localeCompare(b.key)

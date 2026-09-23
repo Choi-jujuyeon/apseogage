@@ -77,7 +77,10 @@ export function DiagnosticSummary({
                 ? error
                 : data
                   ? verified
-                    ? (data.headline ?? '요약 문장이 제공되지 않았어요.')
+                    ? compact
+                      // 돈 흐름 탭은 선택한 달의 요약이라 "이번 달" 같은 상대 표현 대신 달을 적는다 (S15P21A308-492).
+                      ? `${Number(data.month.slice(5))}월 현금흐름 요약`
+                      : (data.headline ?? '요약 문장이 제공되지 않았어요.')
                     : (data.notice ?? '진단 설명이 아직 제공되지 않았어요.')
                   : '가게의 진단 요약을 불러오고 있어요.')}
           </div>

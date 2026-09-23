@@ -291,9 +291,13 @@ export function TwinDiagnosticFlow({
       </div>
       <CashRow
         rows={[
-          [`${month?.month ?? '선택 월'} 들어온 돈`, month?.cashIn, '계좌 관측'],
-          ['나간 돈', month?.cashOut, '계좌 관측'],
-          ['남은 돈', month?.netCashFlow, '계좌 관측 순현금흐름'],
+          [`${monthLabel(month.month)} 들어온 돈`, month?.cashIn, '계좌 관측'],
+          [
+            `${monthLabel(month.month)} 나간 돈`,
+            month?.cashOut == null ? null : `-${money(month.cashOut)}`,
+            '계좌 관측',
+          ],
+          [`${monthLabel(month.month)} 남은 돈`, month?.netCashFlow, '계좌 관측 순현금흐름'],
           [
             '평균보다',
             difference == null
@@ -378,7 +382,13 @@ export function TwinDiagnosticFlow({
         </TwinSection>
       )}
       {isCurrent && (
-        <ScheduledCards rows={scheduled} baseDate={twin.baseDate ?? ''} onPlanned={onPlanned} />
+        <ScheduledCards
+          rows={scheduled}
+          recurringOutflows={twin.recurringOutflows}
+          assumptions={twin.assumptions}
+          baseDate={twin.baseDate ?? ''}
+          onPlanned={onPlanned}
+        />
       )}
       <TwinSection
         title={isCurrent ? '무엇에 쓰나요' : `${monthLabel(month?.month ?? '')}에 무엇에 썼나요`}
