@@ -213,7 +213,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'dash-plan': {
-        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={true} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onGuideStart={() => setView('sim-pick')} onCreate={requestNew} onHistory={() => setView('saved')} canCreate={true} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.

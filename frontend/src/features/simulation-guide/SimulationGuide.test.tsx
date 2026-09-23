@@ -71,3 +71,18 @@ it('pauses automatic advance while a guide control has keyboard focus', () => {
   act(() => vi.advanceTimersByTime(5000))
   expect(screen.getByRole('heading', { name: /언제부터, 얼마나/ })).toBeInTheDocument()
 })
+it('offers direct selection and explains the current automatic playback state', () => {
+  vi.useFakeTimers()
+  render(<SimulationGuide />)
+  expect(screen.getByText('5초마다 다음 안내로 넘어가요.')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '결과 보기 안내로 이동' }))
+  expect(screen.getByRole('heading', { name: /결과를 확인하고/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: '결과 보기 안내로 이동' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '자동 넘김 일시정지' }))
+  expect(screen.getByText('자동 넘김을 멈췄어요. 화살표로 천천히 살펴보세요.')).toBeVisible()
+  act(() => vi.advanceTimersByTime(10000))
+  expect(screen.getByRole('heading', { name: /결과를 확인하고/ })).toBeVisible()
+})

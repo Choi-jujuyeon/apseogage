@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppProviders } from '@/app/providers'
@@ -86,6 +86,23 @@ it('distinguishes an empty active plan from failure', async () => {
   show()
   expect(await screen.findByText(/현재 적용한 계획이 없어요/)).toBeVisible()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+it('shows the five-part guide at the empty dashboard and starts preparation without repeating the intro', async () => {
+  stub(async () => Response.json(page([])))
+  const start = vi.fn()
+  render(
+    <AppProviders>
+      <ActivePlanDashboard onGuideStart={start} canCreate />
+    </AppProviders>,
+  )
+  expect(await screen.findByLabelText('시뮬레이션 사용 가이드')).toBeVisible()
+  expect(screen.queryByText('A PLAN FOR YOUR NEXT CHAPTER')).not.toBeInTheDocument()
+  for (let index = 0; index < 4; index++)
+    fireEvent.click(screen.getByRole('button', { name: '다음 안내' }))
+  expect(screen.getByRole('heading', { name: /결과를 확인하고/ })).toBeVisible()
+  expect(start).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /계획 준비하기/ }))
+  expect(start).toHaveBeenCalledOnce()
 })
 it('retries errors and never shows old data when a refetch loses access', async () => {
   let fail = true
