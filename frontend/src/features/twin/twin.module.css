@@ -468,13 +468,16 @@
 .costBars {
   display: flex;
   align-items: flex-end;
+  justify-content: safe center;
   gap: 14px;
   height: 210px;
   padding-top: 4px;
 }
 .costBar {
-  flex: 1;
+  /* 분류가 적을 때 막대 하나가 화면 전체를 덮지 않도록 폭을 제한한다 */
+  flex: 1 1 0;
   min-width: 0;
+  max-width: 120px;
   display: flex;
   flex-direction: column;
   align-items: center;
