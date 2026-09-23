@@ -53,11 +53,8 @@ export function ActivePlanDashboard({
         <section aria-label="시뮬레이션 시작 안내">
           <SimulationGuide
             onStart={canCreate ? (onGuideStart ?? onCreate) : undefined}
-            startLabel="계획 준비하기"
+            startLabel="시뮬레이션 시작하기"
           />
-          <p className="sim-guide-entry-note">
-            현재 적용한 계획이 없어요. 안내를 살펴본 뒤 첫 번째 계획을 만들어 보세요.
-          </p>
         </section>
       ) : reason ? (
         <>

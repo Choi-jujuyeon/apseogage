@@ -84,7 +84,8 @@ it('renders the actual plan, month-end risk, timeline and stale notice without f
 it('distinguishes an empty active plan from failure', async () => {
   stub(async () => Response.json(page([])))
   show()
-  expect(await screen.findByText(/현재 적용한 계획이 없어요/)).toBeVisible()
+  expect(await screen.findByLabelText('시뮬레이션 사용 가이드')).toBeVisible()
+  expect(screen.queryByText(/현재 적용한 계획이 없어요/)).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 it('shows the five-part guide at the empty dashboard and starts preparation without repeating the intro', async () => {
@@ -101,7 +102,7 @@ it('shows the five-part guide at the empty dashboard and starts preparation with
     fireEvent.click(screen.getByRole('button', { name: '다음 안내' }))
   expect(screen.getByRole('heading', { name: /결과를 확인하고/ })).toBeVisible()
   expect(start).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: /계획 준비하기/ }))
+  fireEvent.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
   expect(start).toHaveBeenCalledOnce()
 })
 it('retries errors and never shows old data when a refetch loses access', async () => {
@@ -136,7 +137,8 @@ it('clears the previous business immediately and ignores its late response', asy
     expect(fetcher.mock.calls.some((call) => String(call[0]).includes('/scenarios?'))).toBe(true),
   )
   act(() => useSelectedBusiness.getState().select('biz_other'))
-  expect(await screen.findByText(/현재 적용한 계획이 없어요/)).toBeVisible()
+  expect(await screen.findByLabelText('시뮬레이션 사용 가이드')).toBeVisible()
+  expect(screen.queryByText(/현재 적용한 계획이 없어요/)).not.toBeInTheDocument()
   await act(async () => {
     finish(Response.json(page()))
     await pending

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './simulationGuide.css'
 
 const steps = [
@@ -7,35 +7,30 @@ const steps = [
     title: '하고 싶은 일을\n카드로 골라요.',
     description:
       '직원 채용, 장비 구입, 광고 시작 중 생각하던 일을 골라보세요. 카드에 새로 쓸 금액을 적으면 계획에 담을 수 있어요.',
-    tip: '예를 들어 월급 200만원인 직원을 더 뽑는다면, 기존 인건비가 아닌 추가할 200만원만 입력해요.',
   },
   {
     label: '기간 정하기',
     title: '언제부터, 얼마나\n할지 정해요.',
     description:
       '한 번만 하는 일인지, 여러 달 이어지는 일인지 정하세요. 시작할 달과 지속 기간을 선택하면 계획의 일정이 만들어져요.',
-    tip: '장비 구입은 한 번, 직원 채용은 여러 달처럼 실제 계획에 맞춰요.',
   },
   {
     label: '유형 정하기',
     title: '우리 가게에 맞는\n운영 기준을 골라요.',
     description:
       '여유 자금을 우선하는 지키기형, 매출 기회를 우선하는 최고 매출형 중 내 상황에 맞는 기준을 골라요. 같은 계획도 기준에 따라 추천 일정이 달라질 수 있어요.',
-    tip: '처음이라면 지키기형부터 살펴보세요. 선택한 기준은 배치 화면에서도 바꿀 수 있어요.',
   },
   {
     label: '카드 배치하기',
     title: '달력에 놓고,\n변화를 비교해요.',
     description:
       '카드를 실행할 달에 놓아보세요. 장비 구입을 한 달 늦추거나 채용 시기를 바꾸며, 준비된 미리보기에서 월말 예상 잔액을 비교할 수 있어요.',
-    tip: '미리보기 자료가 준비되면 그래프가 표시돼요. 고정한 카드는 추천 배치에서도 위치를 유지해요.',
   },
   {
     label: '결과 보기',
     title: '결과를 확인하고\n내 계획으로 저장해요.',
     description:
       '결과 보기를 누르면 계산이 시작되고, 완료되면 결과 화면으로 이동해요. 돈이 가장 적게 남는 달을 확인하고 마음에 드는 계획은 이름을 붙여 저장하세요.',
-    tip: '저장한 계획은 시뮬레이션 히스토리에서 다시 볼 수 있어요. 예상 금액은 입력한 자료와 조건에 따라 달라져요.',
   },
 ]
 
@@ -110,7 +105,7 @@ export function SimulationGuide({
   onStart,
   onClose,
   review = false,
-  startLabel = '카드 고르러 가기',
+  startLabel = '시뮬레이션 시작하기',
 }: {
   onStart?: () => void
   onClose?: () => void
@@ -118,9 +113,18 @@ export function SimulationGuide({
   startLabel?: string
 }) {
   const [step, setStep] = useState(0)
-  const [paused, setPaused] = useState(false)
-  const [focused, setFocused] = useState(false)
-  const pointerFocus = useRef(false)
+  const [holding, setHolding] = useState(false)
+  useEffect(() => {
+    const release = () => setHolding(false)
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+    window.addEventListener('blur', release)
+    return () => {
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [])
   const [reduced, setReduced] = useState(false)
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -131,41 +135,24 @@ export function SimulationGuide({
     return () => media.removeEventListener('change', update)
   }, [])
   useEffect(() => {
-    if (paused || focused || reduced) return
+    if (holding || reduced) return
     const timer = window.setInterval(() => {
       if (!document.hidden) setStep((v) => (v + 1) % steps.length)
     }, 5000)
     return () => window.clearInterval(timer)
-  }, [paused, focused, reduced, step])
+  }, [holding, reduced, step])
   const current = steps[step]!
   return (
     <section
       className={'sim-guide sim-guide-centered' + (review ? ' sim-guide-review' : '')}
       aria-label="시뮬레이션 사용 가이드"
       aria-roledescription="캐러셀"
-      onFocusCapture={() => {
-        if (!pointerFocus.current) setFocused(true)
-      }}
-      onPointerDownCapture={() => {
-        pointerFocus.current = true
-        setFocused(false)
-      }}
-      onKeyDownCapture={() => {
-        pointerFocus.current = false
-        setFocused(true)
-      }}
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          pointerFocus.current = false
-          setFocused(false)
-        }
-      }}
+      onPointerDownCapture={() => setHolding(true)}
     >
       <header className="sim-guide-header">
         <div>
           <span className="sim-guide-eyebrow">SIMULATION GUIDE</span>
           <h2>생각하던 계획, 먼저 돌려보세요.</h2>
-          <p>카드를 고르고 일정을 정하면, 앞으로 가게에 남을 돈을 미리 비교할 수 있어요.</p>
         </div>
         {review && (
           <button
@@ -178,10 +165,7 @@ export function SimulationGuide({
           </button>
         )}
       </header>
-      <div
-        className="sim-guide-viewport"
-        aria-live={paused || focused || reduced ? 'polite' : 'off'}
-      >
+      <div className="sim-guide-viewport" aria-live={holding || reduced ? 'polite' : 'off'}>
         <div
           className="sim-guide-body sim-guide-slide"
           key={step}
@@ -193,17 +177,21 @@ export function SimulationGuide({
             <span className="sim-guide-eyebrow">{current.label}</span>
             <h3>{current.title}</h3>
             <p>{current.description}</p>
-            <div className="sim-guide-tip">
-              <b>알아두면 좋아요</b>
-              <span>{current.tip}</span>
-            </div>
           </div>
           <GuideArt step={step} />
         </div>
       </div>
       <footer className="sim-guide-footer">
-        <div className="sim-guide-controls">
-          <nav className="sim-guide-progress" aria-label="안내 바로가기">
+        <nav className="sim-guide-navigation" aria-label="안내 선택">
+          <button
+            type="button"
+            className="sim-guide-arrow"
+            aria-label="이전 안내"
+            onClick={() => setStep((v) => (v + steps.length - 1) % steps.length)}
+          >
+            ←
+          </button>
+          <div className="sim-guide-progress">
             {steps.map((item, index) => (
               <button
                 key={item.label}
@@ -216,44 +204,16 @@ export function SimulationGuide({
                 <span />
               </button>
             ))}
-          </nav>
-          <nav className="sim-guide-paging" aria-label="안내 선택">
-            <button
-              type="button"
-              aria-label="이전 안내"
-              onClick={() => setStep((v) => (v + steps.length - 1) % steps.length)}
-            >
-              ←
-            </button>
-            <button
-              type="button"
-              aria-label="다음 안내"
-              onClick={() => setStep((v) => (v + 1) % steps.length)}
-            >
-              →
-            </button>
-            <button
-              type="button"
-              className="sim-guide-pause"
-              aria-label={paused ? '자동 넘김 재생' : '자동 넘김 일시정지'}
-              onClick={() => {
-                if (paused) setFocused(false)
-                setPaused((v) => !v)
-              }}
-            >
-              {paused ? '▶ 재생' : 'Ⅱ 일시정지'}
-            </button>
-          </nav>
-          <p className="sim-guide-playback-note">
-            {reduced
-              ? '화살표로 원하는 안내를 살펴보세요.'
-              : paused
-                ? '자동 넘김을 멈췄어요. 화살표로 천천히 살펴보세요.'
-                : focused
-                  ? '키보드로 살펴보는 동안 잠시 멈췄어요.'
-                  : '5초마다 다음 안내로 넘어가요.'}
-          </p>
-        </div>
+          </div>
+          <button
+            type="button"
+            className="sim-guide-arrow"
+            aria-label="다음 안내"
+            onClick={() => setStep((v) => (v + 1) % steps.length)}
+          >
+            →
+          </button>
+        </nav>
         <button
           type="button"
           className="sim-guide-start"
