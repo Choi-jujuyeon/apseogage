@@ -318,11 +318,18 @@ describe('public partial Twin', () => {
       '인건비',
     )
     expect(screen.getByText('+1,623,750원')).toBeInTheDocument()
+    // 비교 기준은 기준월 앞 12개월 평균이라 달력 연도("작년")가 아닌 "최근 1년" 으로 적는다.
+    expect(screen.getByText('최근 1년 평균보다')).toBeInTheDocument()
+    expect(screen.getByText('최근 1년은 한 달에 366,250원씩 남았어요.')).toBeInTheDocument()
+    expect(screen.queryByText(/완료된 달에는 평균|보통 달/)).not.toBeInTheDocument()
     expect(screen.getByText('9월 들어온 돈')).toBeInTheDocument()
     expect(screen.getByText('9월 나간 돈')).toBeInTheDocument()
     expect(screen.getByText('-10,000원')).toBeInTheDocument()
     expect(screen.getByText('9월 남은 돈')).toBeInTheDocument()
     expect(screen.getByText('현재 확인된 통장 잔액')).toBeInTheDocument()
+    // 잔액(1,990,032원)과 9월 남은 돈(1,990,000원)은 다른 지표다. 차이를 "시작 잔액" 으로 계산해
+    // 내보내지도, 별도 안내 줄을 붙이지도 않는다 — 잔액·거래의 계좌 범위가 다를 수 있다.
+    expect(screen.queryByText(/시작 잔액|이전부터 있던 잔액/)).not.toBeInTheDocument()
     // 카드 합계와 행 금액 둘 다 부호를 붙여 표시된다. 기준일(9.16) 이전 미정산 행은 목록에 없다.
     const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
     expect(within(incoming).getAllByText('+54,321원')).toHaveLength(2)
@@ -1102,6 +1109,8 @@ describe('public partial Twin', () => {
     const summary = screen.getByRole('region', { name: '한 줄 진단' })
     expect(summary).toHaveTextContent('2026년 9월')
     expect(summary).toHaveTextContent('9월 현금흐름 요약')
+    // 돈 흐름 탭은 AI 본문 문장을 내지 않는다. 아래 현금 행과 숫자가 겹친다 (S15P21A308-492).
+    expect(summary).not.toHaveTextContent('8월 확정 자료의 설명이에요.')
     expect(summary).not.toHaveTextContent('진단에 사용한 자료와 기준')
     expect(summary).not.toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
     expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)

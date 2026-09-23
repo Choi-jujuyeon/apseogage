@@ -288,6 +288,10 @@ export function TwinDiagnosticFlow({
               : `${missing.join('·') || '현금 범위'} 확인 후 쓸 수 있는 돈을 계산해요. 위 금액은 지출 예정액을 빼기 전 잔액이에요.`
             : '선택한 달에 관측된 들어온 돈에서 나간 돈을 뺀 금액이에요.'}
         </p>
+        {/* 이번 달 큰 숫자(잔액)와 아래 "N월 남은 돈"(순현금흐름)은 다른 지표라 값이 다를 수 있다.
+            잔액 − 순현금흐름을 "시작 잔액" 으로 계산해 내보내지 않는다 — 잔액이 잡힌 계좌 범위와 거래가
+            관측된 범위가 다를 수 있어 그 차이는 시작 잔액이 아닐 수 있다. 서버가 월초 잔액을 내려 주면
+            그때 실제 값으로 안내를 붙인다 (S15P21A308-492 후속). */}
       </div>
       <CashRow
         rows={[
@@ -298,14 +302,16 @@ export function TwinDiagnosticFlow({
             '계좌 관측',
           ],
           [`${monthLabel(month.month)} 남은 돈`, month?.netCashFlow, '계좌 관측 순현금흐름'],
+          // 기준은 기준월 앞 12개월 중 자료가 온전한 달의 순현금흐름 평균(monthlyAverageNetCashFlow).
+          // "작년" 은 달력 연도로 읽혀 어긋나고 "보통 달" 은 기간이 없어 모호해 "최근 1년" 으로 적는다.
           [
-            '평균보다',
+            '최근 1년 평균보다',
             difference == null
               ? '비교 기준 확인 필요'
               : `${difference > 0 ? '+' : ''}${money(difference)}`,
             d?.monthlyAverageNetCashFlow != null
-              ? `완료된 달에는 평균 ${money(d.monthlyAverageNetCashFlow)}이 남았어요.`
-              : '선택한 달과 완료된 달의 현금흐름이 확인되면 비교할 수 있어요.',
+              ? `최근 1년은 한 달에 ${money(d.monthlyAverageNetCashFlow)}씩 남았어요.`
+              : '최근 1년 자료가 아직 없어 비교할 수 없어요.',
           ],
         ]}
       />
