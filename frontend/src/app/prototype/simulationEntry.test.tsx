@@ -9,6 +9,7 @@ vi.mock('@/features/scenario-draft/useLiveScenario', () => ({
   useLiveScenario: () => ({
     draft: { scenarioId: 'saved', scenarioVersion: 1, name: '이전 계획', twinVersion: 3, cards: [] },
     loading: false,
+    dismiss: vi.fn(),
   }),
 }))
 
