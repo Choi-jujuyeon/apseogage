@@ -6,10 +6,13 @@ import '@/pages'
 import { twinApi } from '@/features/twin/api'
 import { LiveScenarioEditor } from '../LiveScenarioEditor'
 
+const dismiss = () => {}
 vi.mock('../useLiveScenario', () => ({
   useLiveScenario: () => ({
     draft: { scenarioId: 'scn_1', scenarioVersion: 1, twinVersion: 2, cards: [], operatingPolicy: null },
     loading: false, busy: false,
+    // 편집기가 단계를 옮길 때마다 부른다. 실제 훅과 같이 참조가 안정적이어야 효과가 매 렌더 돌지 않는다.
+    dismiss,
   }),
 }))
 afterEach(() => { cleanup(); vi.restoreAllMocks() })

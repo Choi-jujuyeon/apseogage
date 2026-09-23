@@ -6,7 +6,7 @@ import { SimulationExecution } from '@/features/job-status/SimulationExecution'
 import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
 import { placementChanges, type PlacementLayout } from './livePlacementInput'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { parseManWonInput } from '@/shared/lib/money'
 import { twinApi } from '@/features/twin/api'
 import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
@@ -55,6 +55,12 @@ function ScopedEditor({
 }: Props) {
   const state = useLiveScenario(scope, twinVersion, true)
   const doc = state.draft
+  // 단계를 옮기면 이전 단계의 저장 실패 문구를 내린다. 이 컴포넌트는 scope 가 같으면
+  // 리마운트되지 않아, 내리지 않으면 한 번의 실패가 모든 단계에 남는다.
+  const dismiss = state.dismiss
+  useEffect(() => {
+    dismiss()
+  }, [view, dismiss])
   const frozen = useQuery({
     queryKey: [
       'scenario-baseline',
