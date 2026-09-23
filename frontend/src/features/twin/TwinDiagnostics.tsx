@@ -10,8 +10,8 @@ import { MonthlyCashChart } from './MonthlyCashChart'
 import { averageDifference, loadMonthCashflow } from './cashflowData'
 import { ObservedCashChart } from './ObservedCashChart'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
+import { ScheduledCards } from './ScheduledCards'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
-import { categoryLabels, type TransactionCategory } from '@/features/transaction-review/model'
 
 function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
@@ -378,17 +378,7 @@ export function TwinDiagnosticFlow({
         </TwinSection>
       )}
       {isCurrent && (
-        <div className={styles.columns}>
-          <TwinSection
-            title="앞으로 나갈 돈"
-            right={<TwinMoreLink onClick={onPlanned}>＋ 예정 추가</TwinMoreLink>}
-          >
-            <ScheduledList direction="OUT" rows={scheduled} />
-          </TwinSection>
-          <TwinSection title="앞으로 들어올 돈">
-            <ScheduledList direction="IN" rows={scheduled} />
-          </TwinSection>
-        </div>
+        <ScheduledCards rows={scheduled} baseDate={twin.baseDate ?? ''} onPlanned={onPlanned} />
       )}
       <TwinSection
         title={isCurrent ? '무엇에 쓰나요' : `${monthLabel(month?.month ?? '')}에 무엇에 썼나요`}
@@ -446,43 +436,5 @@ export function TwinDiagnosticFlow({
         />
       )}
     </>
-  )
-}
-
-function ScheduledList({
-  direction,
-  rows,
-}: {
-  direction: string
-  rows: NonNullable<import('./model').Twin['scheduledCashflows']>
-}) {
-  const matches = rows.filter((row) => row.direction === direction)
-  if (!matches.length)
-    return (
-      <p className={styles.note}>
-        현재 등록된 {direction === 'OUT' ? '지급' : '입금'} 예정이 없어요.
-      </p>
-    )
-  return (
-    <ul className={styles.scheduleList}>
-      {matches.map((row, index) => (
-        <li key={row.scheduledCashflowId ?? index}>
-          <span>
-            {new Date(row.expectedAt!).toLocaleDateString('ko-KR', {
-              timeZone: 'Asia/Seoul',
-              month: 'numeric',
-              day: 'numeric',
-            })}{' '}
-            · {categoryLabels[row.category as TransactionCategory] ?? '기타'}
-            <small>
-              {row.reconciliationStatus === 'UNMATCHED'
-                ? '등록된 예정 금액'
-                : '등록된 예정 금액 · 정산 확인 필요'}
-            </small>
-          </span>
-          <strong>{money(row.amount)}</strong>
-        </li>
-      ))}
-    </ul>
   )
 }

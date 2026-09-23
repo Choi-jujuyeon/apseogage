@@ -97,11 +97,10 @@ export function DiagnosticSummary({
                 </p>
               ))}
             {verified && data.notice && <p style={{ margin: 0 }}>{data.notice}</p>}
+            {/* 돈 흐름 탭의 한 줄 요약(compact)에서는 근거 토글을 내지 않는다 (S15P21A308-491). */}
+            {!compact && (
             <details>
               <summary>진단에 사용한 자료와 기준</summary>
-              {compact &&
-                verified &&
-                data.body?.slice(1).map((line, index) => <p key={index}>{line}</p>)}
               <p>
                 자료 기준 {displayTime(data.basis.asOf)} · 마지막 수집{' '}
                 {displayTime(data.basis.sourceSyncedAt)}
@@ -128,6 +127,7 @@ export function DiagnosticSummary({
                 <p key={index}>{line}</p>
               ))}
             </details>
+            )}
           </div>
         )}
         {retry && (
