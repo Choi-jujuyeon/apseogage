@@ -23,6 +23,50 @@ class ApprovedBaselineProjectorTest {
         assertThat(result.projection().monthlyBaseline().getFirst().cost()).isNull();
     }
 
+    /**
+     * 금액과 상태가 어긋나지 않는다.
+     *
+     * <p>고치기 전에는 월별 상태를 {@code input.costCoverage()}·{@code input.cashCoverage()} 로 적었다.
+     * 그 값은 운영 경로에서 항상 {@code INCOMPLETE} 라, <b>이 경로가 실제로 계산해 낸 금액이</b>
+     * 화면에서 "미제공" 으로 버려졌다 — 소비자({@code rippleBasis.usableAmount})는 금액보다
+     * 상태를 먼저 본다. 이 경로는 무엇이 준비됐는지 이미 알고 있으므로 그 값을 그대로 적는다.
+     */
+    @Test void monthlyStatusMatchesWhetherTheAmountWasComputed() {
+        var result = new Fixture().project();
+        var months = result.projection().monthlyBaseline();
+        var expenses = result.projection().baselineOperatingExpenseMonthly();
+        assertThat(months).isNotEmpty();
+        for (int i = 0; i < months.size(); i++) {
+            var month = months.get(i);
+            assertThat(month.dataStatus().cost())
+                    .isEqualTo(month.cost() == null ? Coverage.INCOMPLETE : Coverage.AVAILABLE);
+            assertThat(month.dataStatus().cash())
+                    .isEqualTo(month.cashIn() == null ? Coverage.INCOMPLETE : Coverage.AVAILABLE);
+            assertThat(expenses.get(i).dataStatus()).isEqualTo(month.dataStatus().cost());
+        }
+        // 입력이 INCOMPLETE 여도 계산된 달은 AVAILABLE 이다 — 입력 값을 그대로 베끼지 않는다는 증거.
+        assertThat(months.get(1).cost()).isNotNull();
+        assertThat(months.get(1).dataStatus().cost()).isEqualTo(Coverage.AVAILABLE);
+        assertThat(expenses.get(1).dataStatus()).isEqualTo(Coverage.AVAILABLE);
+    }
+
+    /** 막힌 승인은 금액을 만들지 않고, 상태도 그 사실을 그대로 말한다. */
+    @Test void blockedApprovalReportsIncompleteInsteadOfAnAmount() {
+        var f = new Fixture();
+        f.confirmations = new Confirmations(Confirmation.UNKNOWN, Confirmation.UNKNOWN, Confirmation.UNKNOWN,
+                Confirmation.UNKNOWN, Confirmation.UNKNOWN, Confirmation.UNKNOWN, Confirmation.UNKNOWN);
+        var result = f.project();
+        assertThat(result.readiness().monthly()).isFalse();
+        assertThat(result.projection().monthlyBaseline()).allSatisfy(month -> {
+            assertThat(month.cost()).isNull();
+            assertThat(month.dataStatus().cost()).isEqualTo(Coverage.INCOMPLETE);
+            assertThat(month.cashIn()).isNull();
+            assertThat(month.dataStatus().cash()).isEqualTo(Coverage.INCOMPLETE);
+        });
+        assertThat(result.projection().baselineOperatingExpenseMonthly())
+                .allSatisfy(expense -> assertThat(expense.dataStatus()).isEqualTo(Coverage.INCOMPLETE));
+    }
+
     @Test void literalGoldenForecastHasDistinctProfitAndRemainingCash() {
         var result = new Fixture().project();
         var november = result.projection().monthlyBaseline().get(1);

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ssafy.apseogage.financial.PostgresTestSupport;
 import com.ssafy.apseogage.financial.RedisTestSupport;
 import com.ssafy.apseogage.financial.common.api.PublicId;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput.Coverage;
 import com.ssafy.apseogage.financial.twin.domain.TwinScope;
 import com.ssafy.apseogage.financial.twin.infrastructure.BaselineInputReader;
 import java.time.Instant;
@@ -128,8 +129,58 @@ class BaselineCompleteMonthsTest {
 		assertThat(read().completeCashMonths()).isEmpty();
 	}
 
+	// --- Coverage 판정 (FR-TWIN-008) — 리터럴이 아니라 출처의 진술로 정한다 ---
+
+	/**
+	 * 평균 창 12개월이 <b>전부</b> 완전할 때만 현금을 안다고 말한다.
+	 *
+	 * <p>고치기 전에는 세 Coverage 가 {@code INCOMPLETE} 리터럴이라, 자료가 아무리 많아도
+	 * 기준 미래 12칸의 {@code dataStatus} 가 전부 미제공이었다 (2026-09-22 운영 확인).
+	 */
+	@Test void cashIsKnownOnlyWhenAllTwelveAveragingMonthsAreComplete() {
+		bankSource("2020-01-01T00:00:00+09:00", "2030-01-01T00:00:00+09:00");
+
+		assertThat(read().cashCoverage()).isEqualTo(Coverage.AVAILABLE);
+	}
+
+	/** 11개월만 완전하면 부분 인정하지 않는다. */
+	@Test void elevenCompleteMonthsAreNotEnoughForCash() {
+		bankSource("2025-10-01T00:00:00+09:00", "2030-01-01T00:00:00+09:00");
+
+		assertThat(read().completeCashMonths()).hasSize(11);
+		assertThat(read().cashCoverage()).isEqualTo(Coverage.INCOMPLETE);
+	}
+
+	@Test void cashIsUnknownWithoutAConnectedAccount() {
+		assertThat(read().cashCoverage()).isEqualTo(Coverage.INCOMPLETE);
+	}
+
+	/**
+	 * 비용은 사용자가 가정을 확인 저장했을 때만 안다고 말한다.
+	 *
+	 * <p>비용에는 출처가 진술할 수집 구간이 없다 — 그래서 {@code OPERATING_COST_COVERAGE_UNKNOWN}
+	 * 이 항상 붙는다. 사용자의 확인(TWIN-04)이 그 자리를 대신하는 유일한 진술이다.
+	 */
+	@Test void costIsKnownOnlyAfterTheUserConfirmedTheAssumptions() {
+		bankSource("2020-01-01T00:00:00+09:00", "2030-01-01T00:00:00+09:00");
+
+		assertThat(read().costCoverage()).isEqualTo(Coverage.INCOMPLETE);
+		assertThat(readApproved().costCoverage()).isEqualTo(Coverage.AVAILABLE);
+	}
+
+	/** POS 관측이 없으면 매출을 안다고 말하지 않는다 — 은행 수집 구간이 대신해 주지 않는다. */
+	@Test void revenueIsUnknownWithoutPosObservations() {
+		bankSource("2020-01-01T00:00:00+09:00", "2030-01-01T00:00:00+09:00");
+
+		assertThat(read().revenueCoverage()).isEqualTo(Coverage.INCOMPLETE);
+	}
+
 	private com.ssafy.apseogage.financial.twin.domain.BaselineInput read() {
 		return reader.read(-1L, new TwinScope(BUSINESS, STORE), AS_OF, 0L, false);
+	}
+
+	private com.ssafy.apseogage.financial.twin.domain.BaselineInput readApproved() {
+		return reader.read(-1L, new TwinScope(BUSINESS, STORE), AS_OF, 0L, false, true);
 	}
 
 	private void bankSource(String from, String to) {

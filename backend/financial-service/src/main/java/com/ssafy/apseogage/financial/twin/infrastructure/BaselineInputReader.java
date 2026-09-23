@@ -11,6 +11,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class BaselineInputReader {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    /** 평균 창 base-12 .. base-1 의 길이. cashCoverage 판정과 후보 순회가 같은 값을 써야 한다. */
+    private static final int AVERAGING_MONTHS = 12;
     private final JdbcClient jdbc;
     private final TwinSnapshotReader snapshots;
     private final PlannedCashSnapshotReader planned;
@@ -75,10 +77,19 @@ public class BaselineInputReader {
                         rs.getString(5) == null ? Reconciliation.UNKNOWN : Reconciliation.valueOf(rs.getString(5)))).list();
         var scheduled = new ArrayList<>(expected);
         scheduled.addAll(planned.read(versionId, asOf));
+        var completeCash = completeCashMonths(scope, asOf);
+        // Coverage 는 출처의 진술이다 — 행이 존재한다는 사실로 판정하지 않는다 (BaselineInput 계약).
+        //  매출: 예보기가 이미 내리는 판정(90일 이상 · 구간에 구멍 없음)을 그대로 쓴다. FR-TWIN-008 의 3개월 경계다.
+        //  비용: 진술할 수집 구간이 없다. 사용자가 TWIN-04 로 가정을 확인 저장한 것을 그 진술로 본다
+        //        (approved). 확인 전에는 비용을 안다고 말하지 않는다.
+        //  현금: 평균 창 12개월이 전부 완전할 때만 인정한다. 부분 인정하지 않는다.
         return new BaselineInput(asOf, scope.businessId(), scope.storeId(), currentCash,
                 hasNoAccount ? Coverage.INCOMPLETE : Coverage.AVAILABLE, pos, days, costs, assumptions, settlementTerms(scope, asOf),
-                actual, scheduled, Coverage.INCOMPLETE, Coverage.INCOMPLETE, Coverage.INCOMPLETE,
-                completeCashMonths(scope, asOf), recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
+                actual, scheduled,
+                RevenueForecaster.sufficientHistory(asOf, days) ? Coverage.AVAILABLE : Coverage.INCOMPLETE,
+                approved ? Coverage.AVAILABLE : Coverage.INCOMPLETE,
+                completeCash.size() == AVERAGING_MONTHS ? Coverage.AVAILABLE : Coverage.INCOMPLETE,
+                completeCash, recurring.size(), List.copyOf(limitations),DataProvenance.from(origins),heldCards);
     }
 
     /**
@@ -114,7 +125,7 @@ public class BaselineInputReader {
         var complete = new ArrayList<YearMonth>();
         // base-12 .. base-1 — BaselineAssembler 가 평균에 쓰는 completed 창과 같은 범위다.
         // base(이번 달)는 아직 끝나지 않아 후보가 아니다.
-        for (int i = 12; i >= 1; i--) {
+        for (int i = AVERAGING_MONTHS; i >= 1; i--) {
             var month = base.minusMonths(i);
             Instant from = month.atDay(1).atStartOfDay(SEOUL).toInstant();
             Instant to = month.plusMonths(1).atDay(1).atStartOfDay(SEOUL).toInstant();

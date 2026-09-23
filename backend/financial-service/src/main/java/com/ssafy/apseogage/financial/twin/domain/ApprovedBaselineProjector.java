@@ -98,11 +98,16 @@ public final class ApprovedBaselineProjector {
             }
             long actualIn = month.equals(base) ? observed.diagnostic().actualCashIn() : 0;
             long actualOut = month.equals(base) ? observed.diagnostic().actualCashOut() : 0;
-            var status = new DataStatus(input.revenueCoverage(), input.costCoverage(), input.cashCoverage());
+            // 이 경로는 무엇이 준비됐는지 이미 안다 — cost 는 costsReady && amounts.complete() 일 때만,
+            // 현금은 blocker 가 없을 때만 계산된다. 상태를 입력의 값으로 적으면 금액은 있는데
+            // INCOMPLETE 인 조합이 생겨 소비자가 계산된 금액을 버린다. 금액과 상태를 같은 근거로 적는다.
+            Coverage costStatus = cost == null ? Coverage.INCOMPLETE : Coverage.AVAILABLE;
+            Coverage cashStatus = ready ? Coverage.AVAILABLE : Coverage.INCOMPLETE;
+            var status = new DataStatus(input.revenueCoverage(), costStatus, cashStatus);
             monthly.add(new MonthlyBaseline(month.toString(), sale.revenue(), cost, ready ? add(actualIn, remainingIn) : null,
                     ready ? add(actualOut, remainingOut) : null, ready ? remainingIn : null, ready ? remainingOut : null,
                     status, input.revenueCoverage() == Coverage.INCOMPLETE ? "LOW" : forecast.forecast().confidence(), amounts.included()));
-            expenses.add(new OperatingExpense(month.toString(), cost, input.costCoverage(), amounts.included(), amounts.excluded()));
+            expenses.add(new OperatingExpense(month.toString(), cost, costStatus, amounts.included(), amounts.excluded()));
             profits.add(new Profitability(month.toString(), cost == null ? null : amounts.variable(),
                     cost == null ? null : signed(sale.revenue() - amounts.variable()), cost == null ? null : amounts.fixed(),
                     cost == null ? null : signed(sale.revenue() - cost), null));
