@@ -326,7 +326,7 @@ describe('public partial Twin', () => {
     expect(within(incoming).getByText('9.16')).toBeInTheDocument()
     expect(within(incoming).getByText('오늘')).toBeInTheDocument()
     expect(within(incoming).getByText('매출')).toBeInTheDocument()
-    expect(within(incoming).getByText('등록된 예정 금액')).toBeInTheDocument()
+    expect(within(incoming).queryByText(/예정 금액|정산 확인/)).not.toBeInTheDocument()
     expect(screen.getByRole('region', { name: '앞으로 나갈 돈' })).toHaveTextContent(
       '현재 등록된 지급 예정이 없어요.',
     )

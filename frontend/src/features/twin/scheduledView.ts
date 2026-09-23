@@ -18,9 +18,9 @@ export function daysBetween(base: string, target: string) {
 export const daysLeftLabel = (days: number) => (days <= 0 ? '오늘' : `${days}일 뒤`)
 
 /* 트윈 응답의 예정 항목에는 설명·거래처가 없다(gateway TwinResponses.Scheduled).
-   그래서 이름은 분류 라벨, 부제는 기존 목록의 문구를 그대로 쓴다 (S15P21A308-491). */
+   그래서 부제 자리는 비워 두고, 정산 확인이 필요한 상태에만 표시를 남긴다 (S15P21A308-491). */
 export const scheduledSubtitle = (status?: string) =>
-  status === 'UNMATCHED' ? '등록된 예정 금액' : '등록된 예정 금액 · 정산 확인 필요'
+  status === 'UNMATCHED' ? undefined : '정산 확인 필요'
 
 /* POS 매출에서 만든 정산 입금 예정은 저장 분류가 항상 UNKNOWN 이다
    (SettlementExpectationNormalizer · BR-004). 저장값은 두고 화면 이름만 뜻이 맞게 적는다. */

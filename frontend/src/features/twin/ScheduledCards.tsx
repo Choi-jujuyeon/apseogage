@@ -61,6 +61,7 @@ function ScheduledCard({
         <ul className={styles.scheduleRows}>
           {matches.map((row, index) => {
             const date = row.expectedAt ? seoulDate(row.expectedAt) : undefined
+            const subtitle = scheduledSubtitle(row.reconciliationStatus)
             return (
               <li key={row.scheduledCashflowId ?? index}>
                 <span className={styles.scheduleWhen}>
@@ -69,7 +70,7 @@ function ScheduledCard({
                 </span>
                 <span className={styles.scheduleWhat}>
                   <span>{scheduledName(row)}</span>
-                  <small>{scheduledSubtitle(row.reconciliationStatus)}</small>
+                  {subtitle && <small>{subtitle}</small>}
                 </span>
                 <strong className={direction === 'OUT' ? undefined : styles.moneyIn}>
                   {row.amount == null ? money(row.amount) : signed(row.amount)}
