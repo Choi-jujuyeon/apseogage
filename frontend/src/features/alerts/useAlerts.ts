@@ -140,9 +140,10 @@ export function useAlerts(filters: AlertFilters = {}) {
   }
 }
 
-export function useAlertPreferences() {
+export function useAlertPreferences({ alwaysEnableInApp = false } = {}) {
   const scope = useScope()
   const client = useQueryClient()
+  const activationAttempt = useRef<string | null>(null)
   const key = [...scope.key, 'preferences']
   const query = useQuery({
     queryKey: key,
@@ -152,12 +153,36 @@ export function useAlertPreferences() {
     staleTime: 15_000,
   })
   const save = useScopedMutation(
-    alertsApi.save,
+    async (businessId, input: PreferenceInput, signal) => {
+      const data = await alertsApi.save(businessId,
+        alwaysEnableInApp ? { ...input, inAppAlertEnabled: true } : input, signal)
+      if (alwaysEnableInApp && data.inAppAlertEnabled !== true)
+        throw new Error('앱 알림 설정이 적용되지 않았어요. 다시 시도해 주세요.')
+      return data
+    },
     (data) => {
       client.setQueryData(key, data)
     },
     'preferences-write',
   )
-  return { query, save, enabled: scope.enabled, scopeId: scope.id }
+  const saved = query.data
+  const mutate = save.mutate
+  useEffect(() => { activationAttempt.current = null }, [scope.id])
+  const canActivate = alwaysEnableInApp && scope.enabled && query.isSuccess && !query.isFetching
+    && !query.isError && saved?.inAppAlertEnabled === false && !save.isPending
+  const activateInApp = () => {
+    if (!canActivate || !saved) return
+    activationAttempt.current = scope.id
+    // Omit typeSettings: the API preserves existing choices under its row lock.
+    mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: true })
+  }
+  useEffect(() => {
+    if (!canActivate || !saved || activationAttempt.current === scope.id) return
+    activationAttempt.current = scope.id
+    mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: true })
+  }, [canActivate, saved, scope.id, mutate])
+  const inAppReady = scope.enabled && query.isSuccess && !query.isError
+    && saved?.inAppAlertEnabled === true
+  return { query, save, enabled: scope.enabled, scopeId: scope.id, inAppReady, activateInApp }
 }
 export type { PreferenceInput }

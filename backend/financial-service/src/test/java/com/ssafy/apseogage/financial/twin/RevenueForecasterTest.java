@@ -283,6 +283,81 @@ class RevenueForecasterTest {
 		return days;
 	}
 
+	// --- sufficientHistory — BaselineInputReader 가 revenueCoverage 를 이 판정으로 정한다 (FR-TWIN-008) ---
+
+	/** 2026-09-01 기준으로 2026-06-03 은 정확히 90일 전이다. FR-TWIN-008 의 "3개월" 경계다. */
+	@Test
+	void ninetyDaysOfUninterruptedHistoryIsSufficient() {
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, flat("2026-06-03", "2026-08-31", 100))).isTrue();
+	}
+
+	@Test
+	void eightyNineDaysIsNotSufficient() {
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, flat("2026-06-04", "2026-08-31", 100))).isFalse();
+	}
+
+	/** 길이만 채우고 중간이 비면 충분하지 않다 — 빠진 날을 0 으로 읽으면 평균이 낮아진다. */
+	@Test
+	void aGapInsideTheObservedRangeIsNotSufficient() {
+		var days = new ArrayList<>(flat("2026-05-01", "2026-08-31", 100));
+		days.removeIf(day -> day.date().equals(LocalDate.of(2026, 7, 15)));
+
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, days)).isFalse();
+	}
+
+	@Test
+	void absentHistoryIsNotSufficient() {
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, List.of())).isFalse();
+	}
+
+	/** 아직 알려지지 않은 관측(knownAt > asOf)은 이력에 넣지 않는다 — 예보와 같은 창을 본다. */
+	@Test
+	void observationsKnownAfterAsOfDoNotCountTowardHistory() {
+		var days = new ArrayList<SalesDay>();
+		for (var day = LocalDate.of(2026, 6, 3); !day.isAfter(LocalDate.of(2026, 8, 31)); day = day.plusDays(1)) {
+			days.add(new SalesDay(day, 100, true, true, SEPTEMBER.plusSeconds(1)));
+		}
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, days)).isFalse();
+	}
+
+	/**
+	 * 중복 날짜를 예외로 거부하지 않는다.
+	 *
+	 * <p>{@code forecastDaily} 는 중복을 던지지만, 판정만 하는 이 자리에서 던지면 호출자
+	 * ({@code BaselineInputReader})가 Coverage 를 정하지 못해 Twin 생성 전체가 깨진다.
+	 */
+	@Test
+	void duplicateDatesDoNotBreakTheJudgement() {
+		var days = new ArrayList<>(flat("2026-06-03", "2026-08-31", 100));
+		days.add(days.getFirst());
+
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, days)).isTrue();
+	}
+
+	/** 같은 입력 두 번 → 같은 판정 (NFR-001). */
+	@Test
+	void theJudgementIsDeterministic() {
+		var days = flat("2026-06-03", "2026-08-31", 100);
+
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, days))
+				.isEqualTo(RevenueForecaster.sufficientHistory(SEPTEMBER, days));
+	}
+
+	/** 예보의 limitations 와 이 판정이 서로 다른 말을 하지 않는다 — 규칙이 한 곳이라는 뜻이다. */
+	@Test
+	void theJudgementAgreesWithTheForecastLimitation() {
+		var enough = flat("2026-06-03", "2026-08-31", 100);
+		var tooShort = flat("2026-08-01", "2026-08-31", 100);
+
+		assertThat(forecaster.forecast(SEPTEMBER, enough, Map.of()).limitations())
+				.doesNotContain("SHORT_OR_INCOMPLETE_HISTORY");
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, enough)).isTrue();
+
+		assertThat(forecaster.forecast(SEPTEMBER, tooShort, Map.of()).limitations())
+				.contains("SHORT_OR_INCOMPLETE_HISTORY");
+		assertThat(RevenueForecaster.sufficientHistory(SEPTEMBER, tooShort)).isFalse();
+	}
+
 	@Test
 	void dailyProjectionUsesSelectedModelAndAggregatesToTheSameMonthlyAmounts() {
 		var days = flat("2026-03-01", "2026-08-31", 0);

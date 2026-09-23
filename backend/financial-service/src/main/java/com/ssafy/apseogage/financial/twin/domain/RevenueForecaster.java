@@ -133,9 +133,7 @@ public final class RevenueForecaster {
 			}
 			months.add(new RevenueMonth(month, Math.addExact(actual, remaining), actual, remaining));
 		}
-		LocalDate firstKnown = known.firstKey();
-		boolean sufficientHistory = ChronoUnit.DAYS.between(firstKnown, today) >= 90
-				&& completeRange(known, firstKnown, today.minusDays(1));
+		boolean sufficientHistory = sufficientHistory(known, today);
 		if (!sufficientHistory) limitations.add("SHORT_OR_INCOMPLETE_HISTORY");
 		String confidence = sufficientHistory && currentComplete && !validation.isEmpty()
 				&& validation.getFirst().folds().size() >= 2 && approvedSeasonality.isEmpty() && approvedGrowth == null && closed.isEmpty() ? "MEDIUM" : "LOW";
@@ -199,6 +197,37 @@ public final class RevenueForecaster {
 					denominator.signum() > 0 ? RevenueModels.divide(error, denominator) : null));
 		}
 		return List.copyOf(result);
+	}
+
+	/**
+	 * 관측 이력이 기본 예상의 근거로 쓸 만한가 — {@code FR-TWIN-008} 의 "3개월 미만 자료" 경계다.
+	 *
+	 * <p>{@code BaselineInputReader} 가 {@code revenueCoverage} 를 이 판정으로 정한다. 같은 규칙을
+	 * 그쪽에 한 번 더 적으면 한쪽만 고쳐졌을 때 화면의 {@code dataStatus} 와 예보의
+	 * {@code SHORT_OR_INCOMPLETE_HISTORY} 가 서로 다른 말을 한다. 판정은 이 한 곳이다.
+	 *
+	 * <p>{@link #forecastDaily} 와 같은 관측 창을 본다 — {@code asOf} 까지 알려진 날만 센다.
+	 * 중복 날짜는 첫 값을 쓴다. {@code forecastDaily} 는 중복을 예외로 거부하지만 이 판정은 거부하지
+	 * 않는다 — 판정만 하는 자리에서 던지면 호출자가 할 수 있는 일이 없고, 중복이 있다는 사실이
+	 * 이력의 길이·연속성을 바꾸지도 않는다.
+	 */
+	public static boolean sufficientHistory(Instant asOf, List<SalesDay> days) {
+		Objects.requireNonNull(asOf, "asOf");
+		Objects.requireNonNull(days, "days");
+		LocalDate today = asOf.atZone(SEOUL).toLocalDate();
+		var all = new TreeMap<LocalDate, SalesDay>();
+		for (SalesDay day : days) {
+			if (day != null) all.putIfAbsent(day.date(), day);
+		}
+		return sufficientHistory(knownDays(all, today, asOf), today);
+	}
+
+	/** 관측 시작일부터 90일 이상이고 그 구간에 빠진 날이 없다. */
+	private static boolean sufficientHistory(TreeMap<LocalDate, SalesDay> known, LocalDate today) {
+		if (known.isEmpty()) return false;
+		LocalDate firstKnown = known.firstKey();
+		return ChronoUnit.DAYS.between(firstKnown, today) >= 90
+				&& completeRange(known, firstKnown, today.minusDays(1));
 	}
 
 	private static boolean completeRange(Map<LocalDate, SalesDay> known, LocalDate first, LocalDate last) {

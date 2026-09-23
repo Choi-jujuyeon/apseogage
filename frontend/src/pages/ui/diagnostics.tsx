@@ -961,18 +961,18 @@ const ALERT_TYPE_OPTIONS = [
     const [connection, setConnection] = React.useState(null);
     const [connectionNotice, setConnectionNotice] = React.useState('');
     const sessionToken = useSession(s => s.accessToken);
-    const notificationSettings = useAlertPreferences();
+    const [tab, setTab] = React.useState('연결');
+    const notificationSettings = useAlertPreferences({ alwaysEnableInApp: tab === '알림' });
     const changeConsent = (field) => {
       const saved = notificationSettings.query.data;
-      if (!saved || notificationSettings.save.isPending) return;
-      notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: saved.inAppAlertEnabled, [field]: !saved[field] });
+      if (!saved || !notificationSettings.inAppReady || notificationSettings.save.isPending) return;
+      notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, [field]: !saved[field], inAppAlertEnabled: true });
     };
     const changeType = (type) => {
       const saved = notificationSettings.query.data;
-      if (typeof saved?.typeSettings?.[type] !== 'boolean' || notificationSettings.save.isPending) return;
-      notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: saved.inAppAlertEnabled, typeSettings: { [type]: !saved.typeSettings[type] } });
+      if (typeof saved?.typeSettings?.[type] !== 'boolean' || !notificationSettings.inAppReady || notificationSettings.save.isPending) return;
+      notificationSettings.save.mutate({ autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: true, typeSettings: { [type]: !saved.typeSettings[type] } });
     };
-    const [tab, setTab] = React.useState('연결');
     /* AUTH-07 — 서버 응답과 무관하게 메모리 세션을 지우고 로그인 화면으로 보낸다 */
     const logout = useLogout();
     const doLogout = () => { if (!logout.isPending) logout.mutate(undefined, { onSettled: () => onLogout && onLogout() }); };
@@ -1097,12 +1097,12 @@ const ALERT_TYPE_OPTIONS = [
       </span>
     );
 
-    /* 승인된 두 수신 동의만 서버 응답으로 표시한다. */
+    /* 앱 수신 활성화 확인 후 유형·재평가 선택만 편집한다. */
     const Toggle = ({ label, note, reason, badge, field, type }) => {
       const saved = notificationSettings.query.data;
       const supported = !!field || typeof saved?.typeSettings?.[type] === 'boolean';
       const checked = field ? !!saved?.[field] : saved?.typeSettings?.[type] === true;
-      const enabled = supported && notificationSettings.query.isSuccess && !notificationSettings.query.isError && !notificationSettings.save.isPending;
+      const enabled = supported && notificationSettings.inAppReady && !notificationSettings.save.isPending;
       return (
       <span style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '15px 2px', borderTop: '1px solid var(--line-soft)' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -1385,7 +1385,7 @@ const ALERT_TYPE_OPTIONS = [
           </div>
         ) : tab === '알림' ? (
           <div key="alert" style={{
-            display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 44, alignItems: 'start',
+            width: '100%', maxWidth: 760, marginInline: 'auto',
             animation: 'lfRise .28s cubic-bezier(.22,.8,.2,1) both'
           }}>
             <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1393,32 +1393,18 @@ const ALERT_TYPE_OPTIONS = [
                 right={<button type="button" onClick={onAlerts} style={{
                   all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--brand)'
                 }}>지금 알림 보기 ›</button>} />
+              <p style={{ margin: 0, font: 'var(--fw-regular) var(--fs-sm)/1.7 var(--font-ui)', color: 'var(--text-muted)' }}>
+                선택한 알림은 앞서가게 화면에서 확인할 수 있어요.
+              </p>
               {/* ALT-05·06 — 실제 조회/저장 상태 */}
               <span style={{ display: 'flex', flexDirection: 'column' }}>
                 <span role={notificationSettings.query.isError || notificationSettings.save.isError ? 'alert' : 'status'} style={{ padding: '0 2px 4px', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {!notificationSettings.enabled ? '로그인 후 가게를 선택해 주세요.' : notificationSettings.query.isPending ? '알림 설정을 불러오는 중이에요.' : notificationSettings.query.isError ? '알림 설정을 불러오지 못했어요.' : notificationSettings.save.isPending ? '알림 설정을 저장하는 중이에요.' : notificationSettings.save.isError ? '알림 설정을 저장하지 못했어요. 다시 눌러 주세요.' : notificationSettings.save.isSuccess ? '저장했어요. 다음 탐지부터 적용돼요.' : '두 수신 설정을 모두 켜면 새 재평가 알림을 받을 수 있어요.'}
+                  {!notificationSettings.enabled ? '로그인 후 가게를 선택해 주세요.' : notificationSettings.query.isPending ? '알림 설정을 불러오는 중이에요.' : notificationSettings.query.isError ? '알림 설정을 불러오지 못했어요.' : notificationSettings.save.isPending ? '알림 설정을 저장하는 중이에요.' : notificationSettings.save.isError ? '알림 설정을 저장하지 못했어요. 다시 시도해 주세요.' : !notificationSettings.inAppReady ? '앱에서 알림을 받을 수 있도록 준비하고 있어요.' : notificationSettings.save.isSuccess ? '저장했어요. 다음 알림부터 적용돼요.' : '알림 종류별로 켜고 끌 수 있어요.'}
                   {notificationSettings.query.isError && <button type="button" onClick={() => notificationSettings.query.refetch()}>다시 시도</button>}
-                  <br />유형 선택은 전체 수신 동의가 켜져 있을 때 적용돼요. 탐지 자료가 있는 유형만 알림이 생성돼요.
+                  {notificationSettings.save.isError && !notificationSettings.inAppReady && <button type="button" onClick={notificationSettings.activateInApp} disabled={notificationSettings.query.isFetching}>다시 시도</button>}
                 </span>
                 {ALERT_TYPE_OPTIONS.map(([type,label]) => <Toggle key={type} type={type} label={label} />)}
                 <Toggle label="활성 계획 재평가 알림" note="재평가로 위험이 커졌을 때 받는 알림 · 자동 계산 중단 설정은 아니에요" field="autoReevaluationEnabled" />
-                <span style={{ borderTop: '1px solid var(--line)' }} />
-              </span>
-            </span>
-
-            <span style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <Head title="어떻게 받을까요" />
-              {/*
-                앱 알림만 Highest 다 (FR-ALERT-002~007). 모바일 Push 는 Medium(FR-ALERT-009),
-                사용자 임계값·쿨다운 편집은 437 승인 범위에서 제외했다.
-                카카오 알림톡·이메일은 **대응하는 Requirement 가 없다** — OQ-013. 구획은
-                남기되 채널 값(전화번호·메일 주소)은 출처가 없으므로 표시하지 않는다.
-              */}
-              <span style={{ display: 'flex', flexDirection: 'column' }}>
-                <Toggle label="앱 알림" note="앞서가게 화면 위쪽 알림" field="inAppAlertEnabled" />
-                <Toggle label="모바일 Push" note="휴대폰 알림으로 받기" reason="모바일 Push는 아직 지원하지 않아요." badge />
-                <Toggle label="카카오 알림톡" note="아직 지원하지 않는 알림 채널이에요" badge />
-                <Toggle label="이메일" note="아직 지원하지 않는 알림 채널이에요" badge />
                 <span style={{ borderTop: '1px solid var(--line)' }} />
               </span>
             </span>

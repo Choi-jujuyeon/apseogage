@@ -1081,6 +1081,12 @@ POST /devices
 - [ ]  응답에 내부 PK(BIGINT)가 없는가
 - [ ]  `X-Request-Id`가 응답 헤더에 있는가
 
+## 2026-09-23 · 마이페이지 채널 선택 제거
+
+공개 API 필드와 서버 기본값은 변경하지 않는다. 마이페이지 알림 탭은 ALT-05 조회 후 `inAppAlertEnabled=false`일 때 ALT-06에 현재 `autoReevaluationEnabled`, `inAppAlertEnabled=true`, `pushEnabled=false`를 전달한다. `typeSettings`는 생략해 기존 유형 선택을 보존한다. 사용자 설정 변경도 인앱 true·Push false를 유지한다. 조회 실패·범위 변경 시 저장하지 않고 저장 실패는 같은 화면에서 명시적으로 재시도한다. 성공 응답의 인앱 값이 true가 아니면 활성화 완료로 처리하지 않는다.
+
+이미 인앱 true인 경우 진입만으로 PUT하지 않는다. 서버에서 일괄 기본값 변경/기존 행 갱신을 수행하는 정책이 아니며, 설정에 진입하지 않은 기존 OFF 계정의 전환은 이번 범위 밖이다. 미지원 Push·카카오·이메일과 인앱 토글은 화면에서 제거한다. 기존 dedup·쿨다운·과거 알림 보존·부분 유형 업데이트 계약은 유지한다.
+
 ## 2026-09-19 · 437 / FE-022-1 유형 선택 확장 (사용자 승인)
 
 ALT-05·06 / NOTI-I03에 `typeSettings`를 추가한다. 사용자·사업장별 설정이며 Notification만 저장한다.

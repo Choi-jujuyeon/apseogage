@@ -189,7 +189,8 @@ describe('알림 동의 조회 실패와 미지원 기능', () => {
 
     const toggle = await screen.findByRole('switch', { name: '현금이 부족해질 것 같을 때' })
     expect(toggle).toBeDisabled()
-    expect(screen.getByText(/유형 선택은 전체 수신 동의/)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('알림 설정을 불러오지 못했어요')
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeEnabled()
   })
 
   it('조회에 실패하면 누른다고 켜지지 않는다 — 가짜 저장 성공을 만들지 않는다', async () => {
@@ -198,21 +199,25 @@ describe('알림 동의 조회 실패와 미지원 기능', () => {
     at('/#mypage')
     await openTab('알림')
 
-    const toggle = await screen.findByRole('switch', { name: '앱 알림' })
+    const toggle = await screen.findByRole('switch', { name: '활성 계획 재평가 알림' })
+    expect(toggle).toBeDisabled()
     await userEvent.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-checked', 'false')
   })
 
-  it('Push·알림톡·이메일은 Medium 으로 표시된다 (FR-ALERT-008·009)', async () => {
+  it('미지원 채널과 채널 선택 구획은 표시하지 않는다', async () => {
     stubApi({ list: page([MANGWON]), detail: DETAIL })
     signedIn()
     at('/#mypage')
     await openTab('알림')
 
-    await waitFor(() => expect(screen.getByRole('switch', { name: '모바일 Push' })).toBeInTheDocument())
-    // 앱 알림(Highest)에는 배지가 없고, Medium 항목에만 붙는다
-    expect(screen.getAllByText('Medium').length).toBeGreaterThanOrEqual(3)
+    expect(screen.getByText('어떤 걸 알려드릴까요')).toBeInTheDocument()
+    for (const name of ['앱 알림', '모바일 Push', '카카오 알림톡', '이메일']) {
+      expect(screen.queryByRole('switch', { name })).not.toBeInTheDocument()
+    }
+    expect(screen.queryByText('어떻게 받을까요')).not.toBeInTheDocument()
+    expect(screen.queryByText('Medium')).not.toBeInTheDocument()
   })
 
   it('데모 연락처를 보여주지 않는다', async () => {
@@ -221,7 +226,7 @@ describe('알림 동의 조회 실패와 미지원 기능', () => {
     at('/#mypage')
     await openTab('알림')
 
-    await waitFor(() => expect(screen.getByRole('switch', { name: '이메일' })).toBeInTheDocument())
+    expect(screen.getByText('어떤 걸 알려드릴까요')).toBeInTheDocument()
     expect(screen.queryByText('010-1234-5678')).not.toBeInTheDocument()
     expect(screen.queryByText(/chulsoo\.kim/)).not.toBeInTheDocument()
   })
