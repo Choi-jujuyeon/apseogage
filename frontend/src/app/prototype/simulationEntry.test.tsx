@@ -23,14 +23,17 @@ vi.mock('@/features/simulation-history', () => ({
 beforeEach(() => { window.scrollTo = vi.fn() })
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
 
-it('keeps restored drafts while exposing preparation from simulation intro', () => {
+it('keeps restored drafts while allowing the guide to open card selection before preparation', async () => {
+  const onGo = vi.fn()
   render(<QueryClientProvider client={new QueryClient()}>
-    <LiveScenarioEditor view="sim-intro" onGo={vi.fn()}
+    <LiveScenarioEditor view="sim-intro" onGo={onGo}
       scope={{ userId: 'u', businessId: 'b', storeId: 's' }}
       twinVersion={3} months={[]} simulationReady={false} />
   </QueryClientProvider>)
   expect(screen.getByText('이전 계획 · 저장된 초안')).toBeVisible()
-  expect(screen.getByText('분석 자료를 확인하고 있어요.')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
+  expect(onGo).toHaveBeenCalledWith('sim-pick')
+  expect(screen.queryByText('분석 자료를 확인하고 있어요.')).not.toBeInTheDocument()
 })
 
 it.each([

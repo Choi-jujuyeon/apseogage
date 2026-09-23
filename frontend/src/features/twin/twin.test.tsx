@@ -1041,7 +1041,7 @@ describe('public partial Twin', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('분석이 실패한 것은 아니에요')
     expect(screen.queryByRole('button', { name: '분석 다시 시도' })).not.toBeInTheDocument()
   })
-  it.each(['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'])(
+  it.each(['sim-when', 'sim-type', 'sim-place'])(
     'blocks direct new-plan route #%s for partial readiness',
     async (view) => {
       window.history.replaceState(null, '', `/#${view}`)
@@ -1236,7 +1236,12 @@ describe('public partial Twin', () => {
       await screen.findByRole('heading', { name: '아직 저장한 계획이 없어요', level: 1 }),
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /새 시뮬레이션 시작하기/ }))
-    expect(await screen.findByText('시뮬레이션 준비하기')).toBeVisible()
+    expect(await screen.findByRole('button', { name: /시뮬레이션 시작하기/ })).toBeVisible()
+    expect(screen.queryByText('새 시뮬레이션 만들기에서 필요한 가정을 확인할 수 있어요. 저장된 히스토리는 계속 확인할 수 있어요.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#sim-pick'))
+    expect(screen.queryByText('시뮬레이션 준비하기')).not.toBeInTheDocument()
+    expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
   })
   it('does not block the real alerts tab while Twin retrieval fails', async () => {
     const previous = route

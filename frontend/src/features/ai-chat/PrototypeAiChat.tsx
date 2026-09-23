@@ -492,8 +492,9 @@ export function PrototypeAiChat() {
         aria-label="AI 대화"
         aria-relevant="additions"
         style={{
-          flex: '0 0 auto',
+          flex: '1 1 0',
           minHeight: 0,
+          overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
@@ -687,7 +688,7 @@ export function PrototypeAiChat() {
           </Bubble>
         )}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, marginTop: 'auto', gap: 8 }}>
         <span style={small}>
           {chat.context?.retentionNotice || '대화는 이 화면을 벗어나면 사라집니다.'}
         </span>
@@ -756,9 +757,6 @@ export function PrototypeAiChat() {
             </span>
           )}
         </div>
-        <span style={small}>
-          AI에게는 계좌번호 없이 요약만 전달해요. 새로고침·화면 이탈·로그아웃 시 대화가 사라집니다.
-        </span>
       </div>
     </div>
   )

@@ -126,6 +126,23 @@ export function useLiveScenario(
       }
     }
   }
+  const begin = async () => {
+    if (draft) return true
+    if (!scope || !twinVersion || query.isPending || query.isError) return false
+    if (creation.current?.scope !== identity)
+      creation.current = {
+        scope: identity,
+        key: crypto.randomUUID(),
+        body: { name: '내 계획', baseTwinVersion: twinVersion },
+      }
+    const saved = creation.current
+    return execute(async (signal) => {
+      const id = await scenarioEditorApi.create(scope, saved.body, saved.key, signal)
+      const created = await scenarioEditorApi.detail(scope, id, signal)
+      if (creation.current === saved) creation.current = null
+      return created
+    })
+  }
   return {
     draft,
     loading: active && !!scope && query.isPending,
@@ -138,23 +155,7 @@ export function useLiveScenario(
       setCommand({ scope: identity, busy: false, error: null })
       return query.refetch()
     },
-    begin: async () => {
-      if (draft) return true
-      if (!scope || !twinVersion || query.isPending || query.isError) return false
-      if (creation.current?.scope !== identity)
-        creation.current = {
-          scope: identity,
-          key: crypto.randomUUID(),
-          body: { name: '내 계획', baseTwinVersion: twinVersion },
-        }
-      const saved = creation.current
-      return execute(async (signal) => {
-        const id = await scenarioEditorApi.create(scope, saved.body, saved.key, signal)
-        const doc = await scenarioEditorApi.detail(scope, id, signal)
-        if (creation.current === saved) creation.current = null
-        return doc
-      })
-    },
+    begin,
     discard: async (confirmed: boolean) => {
       if (!confirmed || !draft || !scope) return false
       return execute(async (signal) => {
@@ -177,11 +178,18 @@ export function useLiveScenario(
         return null
       })
     },
-    save: async (task: (draft: EditorScenario, signal: AbortSignal) => Promise<unknown>) => {
-      if (!draft || !scope) return false
+    save: async (
+      task: (draft: EditorScenario, signal: AbortSignal) => Promise<unknown>,
+      createIfMissing = false,
+    ) => {
+      if (!scope) return false
+      if (!draft && (!createIfMissing || !(await begin()))) return false
+      if (current.current !== identity) return false
+      const currentDraft = client.getQueryData<EditorScenario>(key)
+      if (!currentDraft) return false
       return execute(async (signal) => {
-        await task(draft, signal)
-        return scenarioEditorApi.detail(scope, draft.scenarioId, signal)
+        await task(currentDraft, signal)
+        return scenarioEditorApi.detail(scope, currentDraft.scenarioId, signal)
       })
     },
   }
