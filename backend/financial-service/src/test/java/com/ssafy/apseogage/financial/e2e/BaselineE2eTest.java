@@ -890,6 +890,12 @@ class BaselineE2eTest {
                 assertThat(cash.path("expectedAt").asString().substring(0, 10)).isEqualTo(date);
                 assertThat(OffsetDateTime.parse(cash.path("expectedAt").asString()).atZoneSameInstant(KST).toLocalDate().toString()).isEqualTo(date);
                 assertThat(cash.path("direction").asString()).isEqualTo(id.startsWith(ids.get(2) + ":") ? "OUT" : "IN");
+                // S15P21A308-492: 등록 시 설명이 버전에 동결돼 그대로 내려온다. 거래처는 주지 않았으니 null 이다.
+                String description = id.equals(ids.getFirst()) ? "FE-005 single planned receipt"
+                        : id.startsWith(ids.get(1) + ":") ? "FE-005 monthly planned receipt" : "FE-005 replaced monthly payment";
+                assertThat(cash.path("description").asString()).isEqualTo(description);
+                assertThat(cash.has("displayName")).isTrue();
+                assertThat(cash.path("displayName").isNull()).isTrue();
                 actual.put(id, cash.path("amount").asLong());
             }
             assertThat(actual).containsExactlyInAnyOrderEntriesOf(expected);

@@ -2936,7 +2936,7 @@ export interface components {
         };
         Recurring: {
             patternId?: string;
-            label?: string;
+            label?: string | null;
             category?: string;
             /** Format: int64 */
             amount?: number | null;
@@ -2948,6 +2948,11 @@ export interface components {
             /** Format: date */
             effectiveTo?: string;
             source?: string;
+            /**
+             * Format: date
+             * @description 기준 시각 이후 첫 발생일(월 주기만). 조회 안내용
+             */
+            nextExpectedAt?: string | null;
         };
         Scheduled: {
             scheduledCashflowId?: string;
@@ -2959,6 +2964,10 @@ export interface components {
             expectedAt?: string;
             source?: string;
             reconciliationStatus?: string;
+            /** @description 동결된 거래처 표시명. 없으면 null */
+            displayName?: string | null;
+            /** @description 동결된 원본 설명. V37 이전 버전은 null */
+            description?: string | null;
         };
         TwinDiagnostic: {
             /** Format: date-time */

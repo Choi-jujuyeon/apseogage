@@ -320,7 +320,17 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 | ...[].category | 분류. RecurringCategory | String(ENUM) | O | `RENT` |
 | ...[].amount | 금액(원) | number | O | 2500000 |
 | ...[].source | 값의 출처. `USER_INPUT` \| `FINANCIAL_DATA` \| `AI_INTERPRETED` \| `POLICY` | String(ENUM) | O | `USER_INPUT` |
+| ...[].nextExpectedAt | 기준 시각 이후 첫 발생일. 월 주기(`MONTHLY`)만 계산하고 그 외 주기·종료된 패턴은 null. 조회 안내용이며 계산 입력이 아님 | String(date) \| null | O | `2026-09-25` |
 | scheduledCashflows | 예정 수입·지출 | Array | O | `[{}]` |
+| ...[].scheduledCashflowId | 항목 ID. 단건 `cfe_…`, 월간 회차 `cfe_…:YYYY-MM-DD` | String | O | `cfe_01JB6` |
+| ...[].direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
+| ...[].category | 분류. 정산 예정은 항상 `UNKNOWN` (BR-004) | String(ENUM) | O | `MATERIAL_COST` |
+| ...[].amount | 금액(원) | number \| null | O | 1200000 |
+| ...[].expectedAt | 예정 시각 | String | O | `2026-09-10T00:00:00+09:00` |
+| ...[].source | 출처. 정산 예정 `POS`, 사용자 예정 `USER` | String | O | `USER` |
+| ...[].reconciliationStatus | 정산 상태. `MATCHED` \| `DELAYED` \| `AMOUNT_MISMATCH` \| `PENDING` \| `UNMATCHED` \| `UNKNOWN` | String(ENUM) | O | `UNMATCHED` |
+| ...[].displayName | 동결된 거래처 표시명. 사용자 예정의 `counterparty`. 없으면 null | String \| null | O | `○○커피로스터스` |
+| ...[].description | 동결된 원본 설명. 사용자 예정은 등록 시 설명, 정산 예정은 `정산 예정 CARD 2026-09-23` 형식. V37 이전 버전은 null | String \| null | O | `9월 원두 발주대금` |
 | settlementPattern.cardLagDays | 카드 정산 시차(일) | number | O | 2 |
 | settlementPattern.deliveryLagDays | 배달 정산 시차(일) | number | O | 3 |
 | settlementPattern.averageFeeRate | 평균 수수료율 | number | O | 0.022 |
@@ -335,6 +345,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 `source=USER`, `reconciliationStatus=UNMATCHED`는 사용자 예정의 아직 실적으로 확정되지 않은
 상태다. 당일 날짜는 아직 예정인 현금으로 포함한다. 과거 Twin은 변경하지 않는다.
 
+2026-09-23 S15P21A308-492: 예정 항목에 `displayName`·`description`, 반복 패턴에 `label`(동결된
+거래처 정규화명)·`nextExpectedAt` 을 추가했다. 넷 모두 화면 표기용이며 `BaselineInput.scheduledCash()`
+계산 입력에는 들어가지 않는다. `description` 은 V37 마이그레이션 이후 생성된 Twin 버전에만 있고
+이전 버전은 null 로 남는다(backfill 없음). `nextExpectedAt` 은 기준 시각 KST 당일을 포함해 첫 발생일을
+내고, 월 주기가 아닌 패턴은 지어내지 않고 null 이다.
+
 ```json
 {
   "twinVersion": 18,
@@ -345,14 +361,16 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
   "confidence": { "level": "HIGH", "reason": "12개월 계좌·POS 자료 확보", "insufficientAreas": [] },
   "recurringOutflows": [
     { "patternId": "rp_01JC9", "label": "임대료", "category": "RENT", "amount": 2500000,
-      "frequency": { "type": "MONTHLY", "dayOfMonth": 5 }, "source": "USER_INPUT" }
+      "frequency": { "type": "MONTHLY", "dayOfMonth": 5 }, "source": "USER_INPUT", "nextExpectedAt": "2026-10-05" }
   ],
   "recurringInflows": [
     { "patternId": "rp_01JD8", "label": "카드 정산", "category": "CARD_SETTLEMENT", "averageAmount": 1467000,
-      "frequency": { "type": "BUSINESS_DAY" }, "source": "FINANCIAL_DATA" }
+      "frequency": { "type": "BUSINESS_DAY" }, "source": "FINANCIAL_DATA", "nextExpectedAt": null }
   ],
   "scheduledCashflows": [
-    { "scheduledCashflowId": "cfe_01JB6", "description": "9월 원두 발주대금", "amount": 1200000, "expectedAt": "2026-09-10", "source": "USER_INPUT" }
+    { "scheduledCashflowId": "cfe_01JB6", "direction": "OUT", "category": "MATERIAL_COST", "amount": 1200000,
+      "expectedAt": "2026-09-10T00:00:00+09:00", "source": "USER", "reconciliationStatus": "UNMATCHED",
+      "displayName": "○○커피로스터스", "description": "9월 원두 발주대금" }
   ],
   "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
   "assumptions": {
