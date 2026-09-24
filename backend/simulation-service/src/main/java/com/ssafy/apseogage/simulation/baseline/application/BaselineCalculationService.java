@@ -37,7 +37,7 @@ public class BaselineCalculationService {
         if(!(payload.get("baselineCalculation") instanceof Map<?,?> context)) throw new IllegalArgumentException("Invalid baseline context");
         long business=positive(envelope.businessId()),store=positive(payload.get("storeId")),version=positive(payload.get("twinVersion"));
         long actor=positive(context.get("userId"));
-        if(ApprovedBaselineInputAdapter.integer(context.get("inputVersion"))!=2
+        if(!Set.of(2L,3L).contains(ApprovedBaselineInputAdapter.integer(context.get("inputVersion")))
                 || !(context.get("requestId") instanceof String request) || !request.matches("[A-Za-z0-9_.:-]{1,100}"))
             throw new IllegalArgumentException("Invalid baseline context");
         transaction.executeWithoutResult(tx -> {

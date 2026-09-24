@@ -57,7 +57,8 @@ public record TwinSnapshotResponse(
 		List<BaselineInput.CostComponent> costComponents,
 		List<BaselineProjection.OperatingExpense> baselineOperatingExpenseMonthly,
 		List<DebtItem> debtSchedule,
-		com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approvedBaseline) {
+		com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approvedBaseline,
+		com.ssafy.apseogage.financial.twin.domain.FrozenEstimatedBaseline estimatedBaseline) {
 
 	/**
 	 * 반복 현금흐름 한 건.
@@ -115,7 +116,7 @@ public record TwinSnapshotResponse(
 				.map(TwinSnapshotResponse::toRecurring)
 				.toList();
 		List<ExpectedFlow> expected = s.expectedFlows().stream()
-				.map(e->s.approvedBaseline()==null?toExpected(e):new ExpectedFlow(e.publicId(),e.direction(),e.category(),e.amount(),e.expectedAt(),e.sourceType(),e.reconciliationStatus()))
+				.map(e->s.approvedBaseline()==null && s.estimatedBaseline()==null?toExpected(e):new ExpectedFlow(e.publicId(),e.direction(),e.category(),e.amount(),e.expectedAt(),e.sourceType(),e.reconciliationStatus()))
 				.toList();
 		return new TwinSnapshotResponse(
 				s.twinVersionId(), s.versionNo(), businessId, s.storeId(),
@@ -128,7 +129,7 @@ public record TwinSnapshotResponse(
 				s.forecastBasis(), s.monthlyBaseline(), s.costComponents(), s.baselineOperatingExpenseMonthly(),
 				// null 이면 키가 빠진다. 빈 배열과 뜻이 다르다 (위 javadoc).
 				s.debtSchedule() == null ? null
-						: s.debtSchedule().stream().map(TwinSnapshotResponse::toDebt).toList(),s.approvedBaseline());
+						: s.debtSchedule().stream().map(TwinSnapshotResponse::toDebt).toList(),s.approvedBaseline(),s.estimatedBaseline());
 	}
 
 	private static RecurringFlow toRecurring(TwinSnapshotReader.RecurringFlow r) {

@@ -295,6 +295,13 @@ public class RestTwinClient {
     private <T> T decode(JsonNode node,Class<T> type) {
         if(node==null || !node.isObject())throw unavailable();
         if(node.has("assumptions"))assumptionMoney(node.path("assumptions"));
+        if(node.hasNonNull("estimatedAssumptions") || node.hasNonNull("estimationProvenance")) {
+            if(node.hasNonNull("assumptions") || !node.path("estimatedAssumptions").isObject()
+                    || node.path("estimatedAssumptions").has("confirmations") || node.path("estimatedAssumptions").has("userConfirmed")
+                    || !node.path("inputVersion").isIntegralNumber() || node.path("inputVersion").intValue()!=3)throw unavailable();
+            assumptionMoney(node.path("estimatedAssumptions"));
+            EstimatedMetadata.validate(node.path("estimationProvenance"),java.time.Instant.parse(node.path("asOf").asText()));
+        } else if(node.hasNonNull("inputVersion") && node.path("inputVersion").intValue()==3)throw unavailable();
         try {T value=mapper.treeToValue(node,type);if(value==null)throw unavailable();return value;}
         catch(RuntimeException bad){throw unavailable();}
     }

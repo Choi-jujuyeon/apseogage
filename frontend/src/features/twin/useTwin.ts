@@ -210,7 +210,10 @@ export function useTwin(enabled = true) {
       !!data &&
       !query.isFetching &&
       data.twin.simulationReady === true &&
-      data.baseline.simulationReady === true,
+      data.baseline.simulationReady === true &&
+      (!(data.twin.estimationProvenance || data.baseline.estimationProvenance) ||
+        (data.twin.calculation?.status === 'SUCCEEDED' &&
+          data.baseline.calculation?.status === 'SUCCEEDED')),
     refresh: () => {
       setPollEpoch((n) => n + 1)
       if (context.businesses.error) void context.businesses.refetch()

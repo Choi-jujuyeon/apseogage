@@ -40,6 +40,29 @@ class BaselineCompletionGatewayTest {
             .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
     @AfterEach void stop(){server.stop(0);}
+    @Test void estimatedResultMatchesFinancialProvenanceAndStaysSeparateFromApproval() throws Exception {
+        var mapper=JsonMapper.builder().build();
+        var f=(tools.jackson.databind.node.ObjectNode)mapper.readTree(readyBaseline());
+        var a=(tools.jackson.databind.node.ObjectNode)mapper.readTree(assumptions());
+        a.remove("confirmations");var revenue=(tools.jackson.databind.node.ObjectNode)a.path("revenue");
+        revenue.remove("acceptedPartialHistory");revenue.set("closedDates",revenue.remove("confirmedClosedDates"));
+        f.set("assumptions",tools.jackson.databind.node.NullNode.instance);f.set("estimatedAssumptions",a);f.put("inputVersion",3);
+        var p=mapper.readTree("""
+                {"inputVersion":3,"origin":"SYSTEM_ESTIMATED","evidence":[{"itemId":"revenue","origin":"SYSTEM_ESTIMATED",
+                 "method":"RECENT_OBSERVATIONS","sourceRefs":[{"sourceRef":"public_source","observedAt":"2026-09-15T00:00:00Z"}],"limitations":["ESTIMATE"]}]}
+                """);
+        f.set("estimationProvenance",p);financial=mapper.writeValueAsString(f);
+        var result=(tools.jackson.databind.node.ObjectNode)mapper.readTree(success());result.put("inputVersion",3);
+        result.set("estimationProvenance",p);simulation=mapper.writeValueAsString(result);
+        mvc.perform(get(base+"/baseline?twinVersion=18&include=monthly").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.simulationReady").value(true))
+                .andExpect(jsonPath("$.assumptions").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.estimationProvenance.origin").value("SYSTEM_ESTIMATED"))
+                .andExpect(jsonPath("$.estimatedAssumptions.confirmations").doesNotExist());
+        result.put("inputVersion",2);simulation=mapper.writeValueAsString(result);
+        mvc.perform(get(base+"/baseline?twinVersion=18&include=monthly").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isServiceUnavailable());
+    }
     @Test void manualBuildCapturesTrustedAuthReserve() throws Exception {
         financial="{\"jobId\":\"job_real\",\"type\":\"TWIN_BUILD\",\"status\":\"QUEUED\"}";
         mvc.perform(post(base+"/twins").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")

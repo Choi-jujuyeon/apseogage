@@ -24,6 +24,18 @@ class BaselineProvenanceSerializationTest {
         assertThat(result.get("twinVersion")).isEqualTo(18L);
         assertThat((List<?>)result.get("monthly")).hasSize(12);
     }
+    @Test void estimateVersionEvidenceAndFirstInputHashArePreserved() {
+        var body=com.ssafy.apseogage.simulation.engine.infrastructure.EstimatedBaselineInputAdapterTest.estimated();
+        var frozen=BaselineFrozenInput.validate(body,row(null),mapper);
+        var result=BaselineResult.calculate(row(null),frozen.adapted(),mapper);
+        assertThat(result.get("inputVersion")).isEqualTo(3);
+        assertThat(object(result,"estimationProvenance")).containsEntry("origin","SYSTEM_ESTIMATED");
+        assertThat(mapper.writeValueAsString(result)).doesNotContain("approvedByUserId","confirmedAt");
+        object(body,"estimatedBaseline").put("userId",8L);
+        assertThatThrownBy(()->BaselineFrozenInput.validate(body,row(null),mapper)).isInstanceOf(IllegalArgumentException.class);
+        object(body,"estimatedBaseline").put("userId",7L);object(body,"estimatedBaseline").put("minimumReserveAmount",1L);
+        assertThatThrownBy(()->BaselineFrozenInput.validate(body,row(frozen.hash()),mapper)).isInstanceOf(IllegalArgumentException.class);
+    }
     @Test void absentLegacyProvenanceRemainsUnknown() {
         var body=body();var frozen=BaselineFrozenInput.validate(body,row(null),mapper);
         var result=new LinkedHashMap<String,Object>();

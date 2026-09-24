@@ -379,7 +379,7 @@ export interface paths {
         put?: never;
         /**
          * 파일 검증 (IMP-01)
-         * @description DELIVERY_SETTLEMENT / COUPANG_EATS XLSX 또는 POS_STANDARD / POS_STANDARD CSV, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.
+         * @description COUPANG_EATS XLSX, POS_STANDARD CSV 또는 수집 근거가 있는 TEST_FIXTURE SEED_DOCUMENTED_V1 정산 JSON. 최대 20 MiB.
          */
         post: operations["validate"];
         delete?: never;
@@ -2046,7 +2046,7 @@ export interface components {
             /** @enum {string} */
             importType: "DELIVERY_SETTLEMENT" | "POS_STANDARD";
             /** @enum {string} */
-            platform: "COUPANG_EATS" | "POS_STANDARD";
+            platform: "COUPANG_EATS" | "POS_STANDARD" | "SEED_DOCUMENTED_V1";
             /** @description Optional JSON string: kind USER_FILE or TEST_FIXTURE, datasetVersion and manifestHash for fixtures */
             provenance?: string;
         };
@@ -2927,6 +2927,51 @@ export interface components {
             taxReserve?: string;
             availableCash?: string;
         };
+        EstimateEvidence: {
+            itemId?: string;
+            /** @enum {string} */
+            origin?: "SYSTEM_ESTIMATED" | "SOURCE_DOCUMENTED" | "USER_CONFIRMED";
+            method?: string;
+            sourceRefs?: components["schemas"]["EstimateSource"][];
+            limitations?: string[];
+        };
+        EstimateSource: {
+            sourceRef?: string;
+            /** Format: date-time */
+            observedAt?: string;
+        };
+        EstimatedAssumptions: {
+            /** Format: int32 */
+            schemaVersion?: number;
+            /** Format: date */
+            effectiveFrom?: string;
+            /** Format: date */
+            effectiveTo?: string;
+            revenue?: components["schemas"]["EstimatedRevenue"];
+            costs?: components["schemas"]["TwinApprovedCost"][];
+            receipts?: components["schemas"]["TwinApprovedReceipt"][];
+            otherPayments?: components["schemas"]["TwinApprovedPayment"][];
+            /** Format: int64 */
+            taxReserveAmount?: number;
+        };
+        EstimatedRevenue: {
+            /** @enum {string} */
+            sourceScope?: "POS_ONLY";
+            monthlyGrowthRate?: number;
+            seasonality?: {
+                [key: string]: number;
+            };
+            closedDates?: string[];
+            currentDay?: components["schemas"]["TwinCurrentDayApproval"];
+        };
+        EstimationProvenance: {
+            /** Format: int32 */
+            inputVersion?: number;
+            /** @enum {string} */
+            origin?: "SYSTEM_ESTIMATED" | "SOURCE_DOCUMENTED" | "USER_CONFIRMED";
+            evidence?: components["schemas"]["EstimateEvidence"][];
+            scheduleMode?: string;
+        };
         Frequency: {
             type?: string;
             /** Format: int32 */
@@ -3044,6 +3089,8 @@ export interface components {
             diagnostic?: components["schemas"]["TwinDiagnostic"];
             readiness?: components["schemas"]["TwinBaselineReadiness"];
             calculation?: components["schemas"]["TwinBaselineCalculation"];
+            estimatedAssumptions?: components["schemas"]["EstimatedAssumptions"];
+            estimationProvenance?: components["schemas"]["EstimationProvenance"];
         };
         Versions: {
             classificationVersion?: string;
@@ -3426,6 +3473,8 @@ export interface components {
             folds?: components["schemas"]["ValidationFold"][];
             mae?: number;
             wape?: number;
+            /** Format: int32 */
+            horizonMonths?: number;
         };
         ProvenanceDataset: {
             datasetVersion?: string;
@@ -3471,6 +3520,10 @@ export interface components {
             assumptions?: components["schemas"]["TwinBaselineAssumptions"] | components["schemas"]["TwinNull"];
             readiness?: components["schemas"]["TwinBaselineReadiness"];
             calculation?: components["schemas"]["TwinBaselineCalculation"];
+            /** Format: int32 */
+            inputVersion?: number;
+            estimatedAssumptions?: components["schemas"]["EstimatedAssumptions"];
+            estimationProvenance?: components["schemas"]["EstimationProvenance"];
         };
         TwinDailyRisk: {
             riskBasis: components["schemas"]["TwinRiskBasis"];

@@ -11,7 +11,10 @@ import org.springframework.transaction.annotation.*;
 public class TwinBaselineWriter {
     private final BaselineInputReader reader;
     private final TwinBaselineRepository repository;
-    public TwinBaselineWriter(BaselineInputReader reader,TwinBaselineRepository repository) { this.reader=reader; this.repository=repository; }
+    private final BaselineEvidenceReader evidence;
+    public TwinBaselineWriter(BaselineInputReader reader,TwinBaselineRepository repository,BaselineEvidenceReader evidence) {
+        this.reader=reader; this.repository=repository;this.evidence=evidence;
+    }
 
     @Transactional(propagation=Propagation.MANDATORY)
     public BaselineProjection create(long versionId,TwinScope scope,Instant asOf,String reason,long cash,boolean hasNoAccount) {
@@ -19,6 +22,7 @@ public class TwinBaselineWriter {
     }
 
     public java.util.Optional<FrozenApprovedBaseline> approved(long versionId){return repository.approved(versionId);}
+    public java.util.Optional<FrozenEstimatedBaseline> estimated(long versionId){return repository.estimated(versionId);}
 
     @Transactional(propagation=Propagation.MANDATORY)
     public BaselineProjection create(long versionId,TwinScope scope,Instant asOf,String reason,long cash,boolean hasNoAccount,
@@ -30,9 +34,17 @@ public class TwinBaselineWriter {
         else {
             var input=reader.read(versionId,scope,asOf,cash,hasNoAccount,approval!=null);
             if(approval==null) {
-                var revenue=new RevenueForecaster().forecast(asOf,input.salesDays(),Map.of());
-                result=new BaselineAssembler().assemble(input,revenue);
-                repository.insert(versionId,input,result);
+                if(context==null) {
+                    var revenue=new RevenueForecaster().forecast(asOf,input.salesDays(),Map.of());
+                    result=new BaselineAssembler().assemble(input,revenue);
+                    repository.insert(versionId,input,result);
+                } else {
+                    var revenue=new RevenueForecaster().forecastDaily(asOf,input.salesDays(),Map.of(),null,java.util.List.of(),
+                            RevenueForecaster.ValidationMode.CURRENT_VINTAGE_RETROSPECTIVE);
+                    var estimate=new AutomaticBaselineEstimator().estimate(input,evidence.read(scope,asOf),revenue).withContext(context);
+                    result=estimate.projection();
+                    repository.insertEstimated(versionId,input,result,estimate.freeze(context));
+                }
             } else {
                 if(newlyApproved) {
                     for(var cost:approval.assumptions().costs()) if(cost.replacesRecurringPatternId()!=null

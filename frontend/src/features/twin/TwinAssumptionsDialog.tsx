@@ -2,12 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { ApiError } from '@/shared/api'
-import { createDraft, draftPayload, proposeAssumptions, type ReceiptDraft } from './assumptions'
+import {
+  createDraft,
+  draftPayload,
+  manualReplacementDraft,
+  proposeAssumptions,
+  type ReceiptDraft,
+} from './assumptions'
 import { stringifyExact } from './decimal'
 import { twinApi } from './api'
 import { clearVersionCursor } from './selection'
 import { settlementApi } from '@/features/settlement-review/api'
-import { money, type Baseline, type Twin, type TwinScope } from './model'
+import { money, type Baseline, type EstimationProvenance, type Twin, type TwinScope } from './model'
 import { Confirmation, CostFields, Field, PaymentFields, ReceiptFields } from './AssumptionFields'
 import styles from './twin.module.css'
 import ui from './assumptionsDialog.module.css'
@@ -24,6 +30,64 @@ const costLabels: Record<string, string> = {
 }
 const amountText = (value: string) =>
   value ? value.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '원' : '금액 확인 필요'
+
+const limitationLabels: Record<string, string> = {
+  TWELVE_MONTH_ACCURACY_NOT_VALIDATED: '향후 12개월 예측 정확도는 검증되지 않았어요.',
+  CURRENT_VINTAGE_RETROSPECTIVE_NOT_POINT_IN_TIME:
+    '현재 수집된 과거 자료로 돌아본 결과이며, 당시 확보 가능했던 자료만으로 검증한 것은 아니에요.',
+  INTRADAY_PATTERN_NOT_MODELED: '하루 중 시간대별 매출 패턴은 반영하지 않았어요.',
+  RECURRENCE_CONTINUATION_ESTIMATED: '반복 지출이 앞으로도 이어진다고 추정했어요.',
+  PURCHASE_NOT_CONSUMPTION: '구매액과 실제 재료 소비액은 다를 수 있어요.',
+  FUTURE_PURCHASE_CADENCE_ESTIMATED: '향후 구매 주기는 추정값이에요.',
+  ONE_TIME_NOT_RECURRED: '일회성 비용은 이후 달에 반복하지 않았어요.',
+  ONE_TIME_ON_DUE_DATE: '원본 지급기일에 일회성 비용으로 반영했어요.',
+  INSURANCE_ACCRUAL_SIMPLIFIED_TO_PAYMENT_DATE:
+    '보험료를 보장 기간별로 나누지 않고 지급일에 반영했어요.',
+  GROUPED_WON_ROUNDING: '묶음 금액의 원 단위 반올림으로 차이가 날 수 있어요.',
+  SYNTHETIC_WEEKEND_ONLY_CALENDAR:
+    '합성 달력은 주말만 비영업일로 간주해요. 실제 공휴일은 반영되지 않았어요.',
+  SOURCE_SCHEDULE_UNKNOWN: '정산·카드·납부 일정의 근거를 확인하지 못했어요.',
+}
+
+function evidenceMethod(itemId: string, method: string) {
+  if (itemId === 'source-schedules' && /futureCash|SettlementTerms\[|CardTerms\[/.test(method))
+    return '원본 정산 기간과 카드 마감·결제일을 사용해 날짜별 입출금을 계산해요. 요약 지연일·지급일을 직접 입력한 조건으로 사용하지 않아요.'
+  return method
+}
+
+function evidenceGroups(evidence: EstimationProvenance['evidence']) {
+  const groups = new Map<string, {
+    key: string
+    origin: string
+    method: string
+    limitations: string[]
+    fields: number
+    references: number
+  }>()
+  for (const item of evidence) {
+    const method = evidenceMethod(item.itemId, item.method)
+    const limitations = [...new Set(item.limitations)].sort()
+    const key = JSON.stringify([item.origin, method, limitations])
+    const group = groups.get(key)
+    if (group) {
+      group.fields += 1
+      group.references += item.sourceRefs.length
+    } else {
+      groups.set(key, {
+        key, origin: item.origin, method, limitations,
+        fields: 1, references: item.sourceRefs.length,
+      })
+    }
+  }
+  return [...groups.values()]
+}
+
+function limitationText(code: string) {
+  if (limitationLabels[code]) return limitationLabels[code]
+  return /^[A-Z][A-Z0-9_:]+$/.test(code)
+    ? `해석되지 않은 계산 주의사항이 있어요 (코드: ${code}).`
+    : code
+}
 
 /** 같은 정산 조건인가. id 는 행마다 새로 만들므로 값만 본다. */
 function sameTerms(current: ReceiptDraft[], proposed: ReceiptDraft[]): boolean {
@@ -67,23 +131,48 @@ export function TwinAssumptionsDialog({
       }),
     [twin.baseDate, twin.recurringOutflows, settlements.data],
   )
-  const [draft, setDraft] = useState(() => createDraft(twin.baseDate!, twin.assumptions, proposal))
+  const [draft, setDraft] = useState(() =>
+    createDraft(
+      twin.baseDate!,
+      twin.assumptions,
+      proposal,
+      twin.estimatedAssumptions ?? baseline.estimatedAssumptions,
+    ),
+  )
   /**
    * 늦게 온 정산 제안을 한 번만 채운다.
    *
    * 저장된 가정이 있거나 사용자가 이미 채널을 넣었으면 건드리지 않는다 — 고친 값을 덮으면
    * 안 된다. 그 경우에는 칸 옆의 `시스템 추정 … [적용]` 이 담당한다.
    */
+  const [manualReplacement, setManualReplacement] = useState(false)
+  const documentedSchedule =
+    !twin.assumptions &&
+    Boolean(
+      twin.estimatedAssumptions || baseline.estimatedAssumptions || baseline.estimationProvenance,
+    )
   const filled = useRef(false)
   useEffect(() => {
-    if (filled.current || twin.assumptions || proposal.receipts.length === 0) return
+    if (
+      filled.current ||
+      twin.assumptions ||
+      documentedSchedule ||
+      manualReplacement ||
+      proposal.receipts.length === 0
+    )
+      return
     filled.current = true
     setDraft((current) =>
       current.receipts.length > 0 ? current : { ...current, receipts: proposal.receipts },
     )
-  }, [proposal, twin.assumptions])
+  }, [proposal, twin.assumptions, documentedSchedule, manualReplacement])
   const frozenEvidence = baseline.forecastBasis?.heldCardEvidence ?? []
+  const groupedEvidence = useMemo(
+    () => evidenceGroups(baseline.estimationProvenance?.evidence ?? []),
+    [baseline.estimationProvenance],
+  )
   const [confirmed, setConfirmed] = useState(false)
+  const sourceReadOnly = documentedSchedule && !manualReplacement
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
   const alive = useRef(true)
@@ -97,7 +186,7 @@ export function TwinAssumptionsDialog({
   }, [])
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (inFlight.current || !confirmed) return
+    if (inFlight.current || !confirmed || sourceReadOnly) return
     setError(undefined)
     try {
       const body = stringifyExact(draftPayload(draft))
@@ -131,7 +220,9 @@ export function TwinAssumptionsDialog({
         void client.invalidateQueries({
           queryKey: ['twin', scope.userId, scope.businessId, scope.storeId],
         })
-        setError('최신 기준으로 다시 불러왔어요. 입력은 그대로예요. 내용을 확인한 뒤 다시 저장해 주세요.')
+        setError(
+          '최신 기준으로 다시 불러왔어요. 입력은 그대로예요. 내용을 확인한 뒤 다시 저장해 주세요.',
+        )
         return
       }
       setError(
@@ -544,7 +635,9 @@ export function TwinAssumptionsDialog({
             <p className={ui.eyebrow}>시뮬레이션 준비</p>
             <PrototypeDialogTitle className={ui.title}>기본 예상 가정 확인</PrototypeDialogTitle>
             <p className={ui.intro}>
-              알고 있는 값은 채워 두었어요. 비어 있는 조건만 확인해 주세요.
+              {sourceReadOnly
+                ? '자동 예상의 근거를 살펴보고, 필요할 때만 직접 조건으로 바꿔 주세요.'
+                : '알고 있는 값은 채워 두었어요. 비어 있는 조건만 확인해 주세요.'}
             </p>
           </div>
           <button type="button" className={ui.close} onClick={onClose} aria-label="닫기">
@@ -560,108 +653,170 @@ export function TwinAssumptionsDialog({
                 ? ' · 출처 미확인 자료'
                 : ''}
           </p>
-          <fieldset disabled={pending} className={ui.fields}>
-            <div className={ui.cards}>
-              {summaries.map((summary, index) => (
-                <section key={summary.title} className={ui.card} aria-label={summary.title}>
-                  <div className={ui.cardHeading}>
-                    <h3>{summary.title}</h3>
-                    <span className={groups[index]!.missing ? ui.missing : ui.complete}>
-                      {groups[index]!.missing ? '확인 필요' : '확인됨'}
+          {baseline.estimationProvenance && (
+            <details className={styles.note}>
+              <summary>자동 예상의 근거</summary>
+              <p>관측 자료로 만든 예상이며, 사용자가 확인한 조건과는 구분해 보관해요.</p>
+              <ul>
+                {groupedEvidence.map((item) => (
+                  <li key={item.key}>
+                    <span>
+                      {item.origin === 'SOURCE_DOCUMENTED'
+                        ? '원본 자료'
+                        : item.origin === 'USER_CONFIRMED'
+                          ? '사용자 확인'
+                          : item.origin === 'SYSTEM_ESTIMATED'
+                            ? '자동 추정'
+                            : '출처 미확인'}{' '}
+                      ·{' '}
                     </span>
-                  </div>
-                  <ul className={ui.values}>
-                    {summary.lines.map((line, i) => (
-                      <li key={i}>{line}</li>
+                    <span>{item.method}</span>
+                    <span> · 항목 {item.fields}개 · 근거 연결 {item.references}건</span>
+                    {item.limitations.map((limitation) => (
+                      <p key={limitation}>{limitationText(limitation)}</p>
                     ))}
-                    {summary.count > 3 && <li>외 {summary.count - 3}건</li>}
-                  </ul>
-                  {summary.confirmation}
-                  <details className={ui.details}>
-                    <summary>
-                      {index === 0 && unresolvedCostPayments > 0
-                        ? `지급 상태 ${unresolvedCostPayments}건 확인`
-                        : `${summary.title} 상세 수정`}
-                    </summary>
-                    <div className={ui.detailBody}>{groups[index]!.content}</div>
-                  </details>
-                </section>
-              ))}
-            </div>
-            <section className={ui.checks} aria-label="시작 전 확인">
-              <div className={ui.checkHeading}>
-                <h3>시작 전 확인</h3>
-                <span>모르는 값은 비워 두셔도 돼요</span>
-              </div>
-              <div className={ui.checkGrid}>
-                <Confirmation
-                  name="cashScope"
-                  label="현금 범위 확인"
-                  draft={draft}
-                  onChange={setDraft}
-                  allowNone={false}
-                />
-                <Confirmation
-                  name="reconciliation"
-                  label="실제·예정 중복 대사 확인"
-                  draft={draft}
-                  onChange={setDraft}
-                  allowNone={false}
-                />
-                <Field
-                  label="당일 남은 매출 (원)"
-                  value={draft.remainingRevenue}
-                  onChange={(remainingRevenue) => setDraft({ ...draft, remainingRevenue })}
-                />
-              </div>
-              <p className={ui.hint}>
-                {draft.currentDayDate} 관측 매출에 더할 금액이에요. 남은 매출이 없으면 0을 입력해
-                주세요.
-              </p>
-              <label className={ui.checkbox}>
-                <input
-                  type="checkbox"
-                  checked={draft.partial}
-                  onChange={(e) => setDraft({ ...draft, partial: e.target.checked })}
-                />
-                불완전한 POS 과거 자료를 매출 전망에 사용하는 데 동의해요
-              </label>
-              {(groups[3]!.missing ||
-                groups[4]!.missing ||
-                groups.slice(0, 3).some((group) => group.missing)) && (
-                <p className={ui.hint}>미확인 조건이 있으면 저장 후에도 계산이 제한될 수 있어요.</p>
-              )}
-            </section>
-            <details className={ui.advanced}>
-              <summary>매출 전망·기간 상세 설정</summary>
-              <div className={ui.detailBody}>{groups[4]!.content}</div>
+                  </li>
+                ))}
+              </ul>
             </details>
-          </fieldset>
+          )}
+          {sourceReadOnly && (
+            <section className={ui.card} aria-label="원본 지급 일정">
+              <h3>
+                {baseline.estimationProvenance?.scheduleMode === 'SOURCE_DOCUMENTED'
+                  ? '원본 지급 일정을 사용하고 있어요'
+                  : '지급 일정의 근거가 부족해요'}
+              </h3>
+              <p>
+                {baseline.estimationProvenance?.scheduleMode === 'SOURCE_DOCUMENTED'
+                  ? '원본의 주간 정산·카드 청구 일정으로 입출금을 계산해요. 단순 입금 지연일이나 매월 지급일로 자동 변환하지 않아요.'
+                  : '근거가 없는 지급일은 임의로 채우지 않아요. 자료를 보완하거나 직접 조건을 입력해 주세요.'}
+              </p>
+              <p>
+                직접 조건으로 바꾸면 정산·카드대금·대출·세금 지급 조건을 새로 입력해야 해요. 저장
+                전까지 기존 자동 예상은 유지돼요.
+              </p>
+              <button
+                type="button"
+                className={ui.secondary}
+                onClick={() => {
+                  setDraft((current) => manualReplacementDraft(current))
+                  setConfirmed(false)
+                  setManualReplacement(true)
+                }}
+              >
+                직접 조건으로 바꾸기
+              </button>
+            </section>
+          )}
+          {!sourceReadOnly && (
+            <fieldset disabled={pending} className={ui.fields}>
+              <div className={ui.cards}>
+                {summaries.map((summary, index) => (
+                  <section key={summary.title} className={ui.card} aria-label={summary.title}>
+                    <div className={ui.cardHeading}>
+                      <h3>{summary.title}</h3>
+                      <span className={groups[index]!.missing ? ui.missing : ui.complete}>
+                        {groups[index]!.missing ? '확인 필요' : '확인됨'}
+                      </span>
+                    </div>
+                    <ul className={ui.values}>
+                      {summary.lines.map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                      {summary.count > 3 && <li>외 {summary.count - 3}건</li>}
+                    </ul>
+                    {summary.confirmation}
+                    <details className={ui.details}>
+                      <summary>
+                        {index === 0 && unresolvedCostPayments > 0
+                          ? `지급 상태 ${unresolvedCostPayments}건 확인`
+                          : `${summary.title} 상세 수정`}
+                      </summary>
+                      <div className={ui.detailBody}>{groups[index]!.content}</div>
+                    </details>
+                  </section>
+                ))}
+              </div>
+              <section className={ui.checks} aria-label="시작 전 확인">
+                <div className={ui.checkHeading}>
+                  <h3>시작 전 확인</h3>
+                  <span>모르는 값은 비워 두셔도 돼요</span>
+                </div>
+                <div className={ui.checkGrid}>
+                  <Confirmation
+                    name="cashScope"
+                    label="현금 범위 확인"
+                    draft={draft}
+                    onChange={setDraft}
+                    allowNone={false}
+                  />
+                  <Confirmation
+                    name="reconciliation"
+                    label="실제·예정 중복 대사 확인"
+                    draft={draft}
+                    onChange={setDraft}
+                    allowNone={false}
+                  />
+                  <Field
+                    label="당일 남은 매출 (원)"
+                    value={draft.remainingRevenue}
+                    onChange={(remainingRevenue) => setDraft({ ...draft, remainingRevenue })}
+                  />
+                </div>
+                <p className={ui.hint}>
+                  {draft.currentDayDate} 관측 매출에 더할 금액이에요. 남은 매출이 없으면 0을 입력해
+                  주세요.
+                </p>
+                <label className={ui.checkbox}>
+                  <input
+                    type="checkbox"
+                    checked={draft.partial}
+                    onChange={(e) => setDraft({ ...draft, partial: e.target.checked })}
+                  />
+                  불완전한 POS 과거 자료를 매출 전망에 사용하는 데 동의해요
+                </label>
+                {(groups[3]!.missing ||
+                  groups[4]!.missing ||
+                  groups.slice(0, 3).some((group) => group.missing)) && (
+                  <p className={ui.hint}>
+                    미확인 조건이 있으면 저장 후에도 계산이 제한될 수 있어요.
+                  </p>
+                )}
+              </section>
+              <details className={ui.advanced}>
+                <summary>매출 전망·기간 상세 설정</summary>
+                <div className={ui.detailBody}>{groups[4]!.content}</div>
+              </details>
+            </fieldset>
+          )}
           <p className={ui.reserve}>
             서버가 확인한 최소 유지 잔액: {money(baseline.minimumReserveAmount)} ·{' '}
             <a href="#mypage">설정에서 확인</a>
           </p>
         </div>
-        <footer className={ui.footer}>
-          {error && (
-            <p role="alert" className={ui.error}>
-              {error}
-            </p>
-          )}
-          <label className={ui.checkbox}>
-            <input
-              type="checkbox"
-              checked={confirmed}
-              disabled={pending}
-              onChange={(e) => setConfirmed(e.target.checked)}
-            />
-            입력한 가정을 확인했어요
-          </label>
-          <button className={ui.primary} disabled={!confirmed || pending}>
-            {pending ? '저장 중…' : '이 조건으로 시작하기'}
-          </button>
-          <p className={ui.hint}>저장 후 새 버전으로 계산해요. 기존 계획은 그대로 유지돼요.</p>
-        </footer>
+        {!sourceReadOnly && (
+          <footer className={ui.footer}>
+            {error && (
+              <p role="alert" className={ui.error}>
+                {error}
+              </p>
+            )}
+            <label className={ui.checkbox}>
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={pending}
+                onChange={(e) => setConfirmed(e.target.checked)}
+              />
+              입력한 가정을 확인했어요
+            </label>
+            <button className={ui.primary} disabled={!confirmed || pending}>
+              {pending ? '저장 중…' : '이 조건으로 시작하기'}
+            </button>
+            <p className={ui.hint}>저장 후 새 버전으로 계산해요. 기존 계획은 그대로 유지돼요.</p>
+          </footer>
+        )}
       </form>
     </PrototypeDialog>
   )

@@ -1,5 +1,10 @@
 # Internal — 파일 Import
 
+2026-09-23 합성 정산 확장: FIN-I11/12는 기존 multipart/Job 경로에서
+`DELIVERY_SETTLEMENT/SEED_DOCUMENTED_V1` JSON을 받는다. 같은 사업장·매장의 먼저 수집한
+MOCK 문서와 버전/manifestHash 및 정산 원본 전체가 일치해야 한다. 세부 조건과 결과의
+`APPLIED` 의미는 [공개 IMP 계약](../endpoints/imp.md)을 따른다. GET에 쓰기를 추가하지 않는다.
+
 2026-09-18 사용자 승인: FIN-I11의 선택 multipart `provenance` JSON 문자열과 검증/결과의
 `provenance` 객체는 [IMP 출처 계약](../endpoints/imp.md)을 따른다. V29의 파일별 kind/version/hash를
 원본 해시와 함께 재사용 검사하며 워커 저장도 POS 중복의 TEST_FIXTURE 출처를 확인한다.

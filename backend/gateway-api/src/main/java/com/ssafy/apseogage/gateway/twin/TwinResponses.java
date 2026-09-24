@@ -84,14 +84,43 @@ public final class TwinResponses {
         @Schema(nullable=true,types={"integer","null"}) Long currentCash,DataRange dataRange,Confidence confidence,List<Recurring> recurringOutflows,
         List<Recurring> recurringInflows,List<Scheduled> scheduledCashflows,@Schema(types={"null"}) Object settlementPattern,
         @Schema(implementation=Object.class,anyOf={BaselineAssumptions.class,NullValue.class}) BaselineAssumptions assumptions,
-        Versions versions,OffsetDateTime sourceWatermark,Diagnostic diagnostic,Readiness readiness,Calculation calculation) {}
+        Versions versions,OffsetDateTime sourceWatermark,Diagnostic diagnostic,Readiness readiness,Calculation calculation,
+        EstimatedAssumptions estimatedAssumptions,EstimationProvenance estimationProvenance) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record TrainingPeriod(LocalDate from,LocalDate through) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record DataQuality(String revenueCoverage,Boolean currentMonthComplete,
         String costCoverage,String cashCoverage) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record ValidationFold(String month,long actualRevenue,long predictedRevenue,
         LocalDate trainingFrom,LocalDate trainingThrough) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record ModelValidation(String model,List<ValidationFold> folds,
-        BigDecimal mae,BigDecimal wape) {}
+        BigDecimal mae,BigDecimal wape,Integer horizonMonths) {
+        public ModelValidation(String model,List<ValidationFold> folds,BigDecimal mae,BigDecimal wape) {this(model,folds,mae,wape,1);}
+        public ModelValidation {
+            if(horizonMonths==null)horizonMonths=1;
+            if(!List.of(1,3,12).contains(horizonMonths))throw new IllegalArgumentException("Invalid validation horizon");
+        }
+    }
+    public enum AssumptionOrigin { SYSTEM_ESTIMATED, SOURCE_DOCUMENTED, USER_CONFIRMED }
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record EstimateSource(String sourceRef,OffsetDateTime observedAt) {}
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record EstimateEvidence(String itemId,AssumptionOrigin origin,String method,List<EstimateSource> sourceRefs,List<String> limitations) {}
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record EstimationProvenance(int inputVersion,AssumptionOrigin origin,List<EstimateEvidence> evidence,String scheduleMode) {
+        public EstimationProvenance(int inputVersion,AssumptionOrigin origin,List<EstimateEvidence> evidence) {this(inputVersion,origin,evidence,null);}
+        public EstimationProvenance {
+            String supported=evidence!=null && evidence.stream().anyMatch(e->"source-schedules".equals(e.itemId()) && e.origin()==AssumptionOrigin.SOURCE_DOCUMENTED)
+                    ?"SOURCE_DOCUMENTED":"UNKNOWN";
+            if(scheduleMode==null)scheduleMode=supported;
+            if(!supported.equals(scheduleMode))throw new IllegalArgumentException("Schedule mode lacks matching frozen evidence");
+        }
+    }
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record EstimatedRevenue(BaselineAssumptions.SourceScope sourceScope,BigDecimal monthlyGrowthRate,
+            java.util.Map<Integer,BigDecimal> seasonality,List<LocalDate> closedDates,BaselineAssumptions.CurrentDay currentDay) {}
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    public record EstimatedAssumptions(int schemaVersion,LocalDate effectiveFrom,LocalDate effectiveTo,EstimatedRevenue revenue,
+            List<BaselineAssumptions.Cost> costs,List<BaselineAssumptions.Receipt> receipts,List<BaselineAssumptions.Payment> otherPayments,
+            Long taxReserveAmount) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record ProvenanceDataset(String datasetVersion,String manifestHash) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record DataProvenance(List<String> kinds,boolean testDataBased,List<ProvenanceDataset> datasets) {
         public static DataProvenance unknown(){return new DataProvenance(List.of("UNKNOWN"),false,List.of());}
@@ -144,7 +173,8 @@ public final class TwinResponses {
         @Schema(implementation=Object.class,anyOf={MonthlyRisk.class,NullValue.class}) MonthlyRisk monthlyRisk,
         List<CostComponent> costComponents,List<OperatingExpense> baselineOperatingExpenseMonthly,
         List<Monthly> monthly,@Schema(nullable=true,types={"array","null"}) List<Daily> daily,CurrentMonthBasis currentMonthBasis,String notice,
-        @Schema(implementation=Object.class,anyOf={BaselineAssumptions.class,NullValue.class}) BaselineAssumptions assumptions,Readiness readiness,Calculation calculation) {}
+        @Schema(implementation=Object.class,anyOf={BaselineAssumptions.class,NullValue.class}) BaselineAssumptions assumptions,Readiness readiness,Calculation calculation,
+        Integer inputVersion,EstimatedAssumptions estimatedAssumptions,EstimationProvenance estimationProvenance) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
     @Schema(name="TwinRiskBasis",requiredProperties={"from","to","resolution","limitations"})
     public record RiskBasis(String from,String to,String resolution,List<String> limitations) {}

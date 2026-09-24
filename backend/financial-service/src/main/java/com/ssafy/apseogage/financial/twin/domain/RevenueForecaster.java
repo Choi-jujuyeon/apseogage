@@ -18,7 +18,8 @@ import java.util.TreeMap;
 /** Stateless, Seoul-calendar forecast over frozen source-day aggregates. */
 public final class RevenueForecaster {
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
-	private static final String VERSION = "revenue-v1-56d-8w-phi0.8";
+	private static final String VERSION = "revenue-v2-seasonal-weekday";
+	public enum ValidationMode { POINT_IN_TIME, CURRENT_VINTAGE_RETROSPECTIVE }
 
 	/** Seasonal values are approved nonnegative multipliers, not percentage changes. */
 	public Forecast forecast(Instant asOf, List<SalesDay> days, Map<Integer, BigDecimal> approvedSeasonality) {
@@ -28,6 +29,14 @@ public final class RevenueForecaster {
 	/** The daily ledger and month totals share one model selection and one rounding pass. */
 	public DailyForecast forecastDaily(Instant asOf, List<SalesDay> days, Map<Integer, BigDecimal> approvedSeasonality,
 			BigDecimal approvedGrowth, List<LocalDate> confirmedClosedDates) {
+		return forecastDaily(asOf,days,approvedSeasonality,approvedGrowth,confirmedClosedDates,ValidationMode.POINT_IN_TIME);
+	}
+
+	/** Current-vintage folds keep the real availability cutoff and independently restrict observation dates. */
+	public DailyForecast forecastDaily(Instant asOf, List<SalesDay> days, Map<Integer, BigDecimal> approvedSeasonality,
+			BigDecimal approvedGrowth, List<LocalDate> confirmedClosedDates,ValidationMode mode) {
+		Objects.requireNonNull(mode);
+		String version=mode==ValidationMode.POINT_IN_TIME?VERSION:VERSION+"-current-vintage-v2";
 		if (approvedGrowth != null && (approvedGrowth.compareTo(BigDecimal.ONE.negate()) <= 0 || approvedGrowth.compareTo(BigDecimal.ONE) > 0))
 			throw new IllegalArgumentException("Invalid approved monthly growth");
 		Set<LocalDate> closed = Set.copyOf(confirmedClosedDates);
@@ -52,22 +61,25 @@ public final class RevenueForecaster {
 		boolean currentComplete = completeRange(known, base.atDay(1), today);
 		var limitations = new LinkedHashSet<String>();
 		limitations.add("TWELVE_MONTH_ACCURACY_NOT_VALIDATED");
+		if(mode==ValidationMode.CURRENT_VINTAGE_RETROSPECTIVE) limitations.add("CURRENT_VINTAGE_RETROSPECTIVE_NOT_POINT_IN_TIME");
 		limitations.add("FUTURE_OPEN_DAYS_UNKNOWN_CALENDAR_APPROXIMATION");
 		if (!approvedSeasonality.isEmpty()) {
 			limitations.add("APPROVED_SEASONALITY_APPLIED");
 			limitations.add("SEASONALITY_NOT_HISTORICALLY_VALIDATED");
 		}
-		var fits = RevenueModels.fit(known, today);
+		var fits = RevenueModels.fit(known, today, asOf);
+		// Explicit seasonal multipliers replace the system seasonal candidate, never multiply it twice.
+		if(!approvedSeasonality.isEmpty())fits.remove("SEASONAL_WEEKDAY");
 		if (fits.isEmpty()) {
 			limitations.add("NO_OBSERVED_OPEN_SALES_DAYS");
-			return new DailyForecast(new Forecast(List.of(), VERSION, "RECENT_LEVEL", "LOW", List.copyOf(limitations),
+			return new DailyForecast(new Forecast(List.of(), version, "RECENT_LEVEL", "LOW", List.copyOf(limitations),
 					currentComplete, null, null, List.of(), "NO_TRAINING_BASIS"), List.of());
 		}
 		if (known.values().stream().anyMatch(day -> day.open() && !day.complete()
 				&& day.date().isBefore(today) && !day.date().isBefore(today.minusDays(56)))) {
 			limitations.add("PARTIAL_OBSERVATION_APPROXIMATION");
 		}
-		var validation = validate(all, known, today, fits.size() == 3, limitations);
+		var validation = validate(all, known, today, fits.keySet(), limitations,asOf,mode);
 		String selected = "RECENT_LEVEL";
 		String reason = "INSUFFICIENT_COMMON_VALIDATION_MONTHS";
 		if (!validation.isEmpty() && validation.getFirst().folds().size() >= 2) {
@@ -83,11 +95,16 @@ public final class RevenueForecaster {
 			limitations.add(reason);
 		}
 		var chosen = fits.get(approvedGrowth == null ? selected : "RECENT_LEVEL");
+		limitations.add("MODEL_SELECTION_USES_ONE_MONTH_HORIZON");
 		if (approvedGrowth != null) {
 			selected = "USER_APPROVED_RECENT_LEVEL";
 			reason = "USER_APPROVED_GROWTH_REPLACES_SYSTEM_TREND";
 			limitations.add("APPROVED_GROWTH_NOT_HISTORICALLY_VALIDATED");
 			limitations.add("VALIDATION_DESCRIBES_UNMODIFIED_SYSTEM_MODELS");
+		}
+		if("SEASONAL_WEEKDAY".equals(selected)) {
+			limitations.add("SEASONAL_PATTERN_ESTIMATED_FROM_OBSERVATIONS");
+			limitations.add("ANNUAL_PATTERN_LIMITED_HISTORY");
 		}
 		if (!closed.isEmpty()) limitations.add("USER_APPROVED_CLOSED_DATES");
 		if (!currentComplete) {
@@ -104,7 +121,8 @@ public final class RevenueForecaster {
 				BigDecimal factor = approvedSeasonality.getOrDefault(date.getMonthValue(), BigDecimal.ONE);
 				if (approvedGrowth != null) factor = factor.multiply(BigDecimal.ONE.add(approvedGrowth).pow(offset));
 				SalesDay current = date.equals(today) ? known.get(date) : null;
-				boolean needsPrediction = date.isAfter(today) || date.equals(today) && (current == null || current.open() && current.complete());
+				boolean estimatePartialToday=mode==ValidationMode.CURRENT_VINTAGE_RETROSPECTIVE;
+				boolean needsPrediction = date.isAfter(today) || date.equals(today) && (current == null || current.open() && (current.complete() || estimatePartialToday));
 				long expected = !needsPrediction || closed.contains(date) ? 0 : predicted(chosen, date, Map.of(date.getMonthValue(), factor));
 				if (date.isBefore(today)) {
 					SalesDay observed = known.get(date);
@@ -124,6 +142,10 @@ public final class RevenueForecaster {
 							}
 						} else {
 							limitations.add("CURRENT_DAY_COVERAGE_UNKNOWN");
+							if(estimatePartialToday && observed.open()) {
+								limitations.add("CURRENT_DAY_REMAINDER_ESTIMATED_FROM_PARTIAL_OBSERVATION");
+								remaining=Math.addExact(remaining,Math.max(0,Math.subtractExact(expected,observed.revenue())));
+							}
 						}
 					}
 				} else {
@@ -137,8 +159,38 @@ public final class RevenueForecaster {
 		if (!sufficientHistory) limitations.add("SHORT_OR_INCOMPLETE_HISTORY");
 		String confidence = sufficientHistory && currentComplete && !validation.isEmpty()
 				&& validation.getFirst().folds().size() >= 2 && approvedSeasonality.isEmpty() && approvedGrowth == null && closed.isEmpty() ? "MEDIUM" : "LOW";
-		return new DailyForecast(new Forecast(months, VERSION, selected, confidence, List.copyOf(limitations), currentComplete,
-				chosen.from(), chosen.through(), validation, reason), daily);
+		var disclosedValidation=new ArrayList<>(validation);
+		for(int horizon:List.of(3,12)) {
+			var holdout=validateHorizon(all,known,today,horizon,fits.keySet(),asOf,mode);
+			disclosedValidation.addAll(holdout);
+			limitations.add(holdout.isEmpty()?"HORIZON_"+horizon+"_MONTH_VALIDATION_UNAVAILABLE":"HORIZON_"+horizon+"_MONTH_SINGLE_HOLDOUT_ONLY");
+		}
+		if(mode==ValidationMode.CURRENT_VINTAGE_RETROSPECTIVE)reason="CURRENT_VINTAGE_RETROSPECTIVE:"+reason;
+		return new DailyForecast(new Forecast(months, version, selected, confidence, List.copyOf(limitations), currentComplete,
+				chosen.from(), chosen.through(), disclosedValidation, reason), daily);
+	}
+
+	/** One fixed-origin holdout per longer horizon; disclosure, not independent repeated evidence. */
+	private static List<ModelValidation> validateHorizon(Map<LocalDate,SalesDay> all,Map<LocalDate,SalesDay> known,
+			LocalDate today,int horizon,Set<String> eligible,Instant asOf,ValidationMode mode) {
+		LocalDate end=YearMonth.from(today).atDay(1).minusDays(1);
+		LocalDate start=YearMonth.from(today).minusMonths(horizon).atDay(1);
+		Instant cutoff=mode==ValidationMode.POINT_IN_TIME?start.atStartOfDay(SEOUL).toInstant():asOf;
+		var training=knownDays(all,start.minusDays(1),cutoff);
+		// Long-horizon checks require an annual training basis; short histories retain legacy checks.
+		if(!completeRange(training,start.minusYears(1),start.minusDays(1)) || !completeRange(known,start,end))return List.of();
+		var fits=RevenueModels.fit(training,start,cutoff);var result=new ArrayList<ModelValidation>();
+		long actual=0;
+		for(var day=start;!day.isAfter(end);day=day.plusDays(1))actual=Math.addExact(actual,known.get(day).revenue());
+		for(var model:RevenueModels.ORDER) {
+			var fit=fits.get(model);if(fit==null || !eligible.contains(model))continue;
+			long predicted=0;
+			for(var day=start;!day.isAfter(end);day=day.plusDays(1))predicted=Math.addExact(predicted,predicted(fit,day,Map.of()));
+			BigDecimal error=BigDecimal.valueOf(predicted).subtract(BigDecimal.valueOf(actual)).abs();
+			result.add(new ModelValidation(model,List.of(new ValidationFold(YearMonth.from(start),actual,predicted,fit.from(),fit.through())),
+				error,actual==0?null:RevenueModels.divide(error,BigDecimal.valueOf(actual).abs()),horizon));
+		}
+		return List.copyOf(result);
 	}
 
 	private static TreeMap<LocalDate, SalesDay> knownDays(Map<LocalDate, SalesDay> all, LocalDate today, Instant cutoff) {
@@ -150,8 +202,8 @@ public final class RevenueForecaster {
 	}
 
 	private static List<ModelValidation> validate(Map<LocalDate, SalesDay> all, Map<LocalDate, SalesDay> known,
-			LocalDate today, boolean allCurrentlyEligible, Set<String> limitations) {
-		if (!allCurrentlyEligible) {
+			LocalDate today, Set<String> currentlyEligible, Set<String> limitations,Instant asOf,ValidationMode mode) {
+		if (currentlyEligible.size()<2) {
 			limitations.add("CANDIDATE_HISTORY_REQUIREMENTS_NOT_MET");
 			return List.of();
 		}
@@ -163,10 +215,10 @@ public final class RevenueForecaster {
 				limitations.add("VALIDATION_MONTH_ACTUALS_INCOMPLETE");
 				continue;
 			}
-			Instant origin = month.atDay(1).atStartOfDay(SEOUL).toInstant();
+			Instant origin = mode==ValidationMode.POINT_IN_TIME?month.atDay(1).atStartOfDay(SEOUL).toInstant():asOf;
 			var training = knownDays(all, month.atDay(1).minusDays(1), origin);
-			var candidates = RevenueModels.fit(training, month.atDay(1));
-			if (candidates.size() != 3 || !completeRange(training, month.atDay(1).minusDays(56), month.atDay(1).minusDays(1))) {
+			var candidates = RevenueModels.fit(training, month.atDay(1),origin);
+			if (!completeRange(training, month.atDay(1).minusDays(56), month.atDay(1).minusDays(1))) {
 				limitations.add("HISTORICAL_ORIGIN_TRAINING_INSUFFICIENT");
 				continue;
 			}
@@ -176,6 +228,7 @@ public final class RevenueForecaster {
 			}
 			for (String model : RevenueModels.ORDER) {
 				var fit = candidates.get(model);
+				if(fit==null || !currentlyEligible.contains(model))continue;
 				long predicted = 0;
 				for (LocalDate date = month.atDay(1); !date.isAfter(month.atEndOfMonth()); date = date.plusDays(1)) {
 					predicted = Math.addExact(predicted, predicted(fit, date, Map.of()));
@@ -186,7 +239,8 @@ public final class RevenueForecaster {
 		var result = new ArrayList<ModelValidation>();
 		for (String model : RevenueModels.ORDER) {
 			var modelFolds = folds.get(model);
-			if (modelFolds.isEmpty()) continue;
+			// Compare exactly the same origin months; a young seasonal model cannot win on easier folds.
+			if (modelFolds.isEmpty() || modelFolds.size()!=folds.get("RECENT_LEVEL").size()) continue;
 			BigDecimal error = BigDecimal.ZERO;
 			BigDecimal denominator = BigDecimal.ZERO;
 			for (var fold : modelFolds) {
@@ -269,8 +323,11 @@ public final class RevenueForecaster {
 	public record ValidationFold(YearMonth month, long actualRevenue, long predictedRevenue,
 			LocalDate trainingFrom, LocalDate trainingThrough) { }
 	/** WAPE is a ratio (not a percentage); null only when sum(abs(actual)) is zero. */
-	public record ModelValidation(String model, List<ValidationFold> folds, BigDecimal mae, BigDecimal wape) {
+	public record ModelValidation(String model, List<ValidationFold> folds, BigDecimal mae, BigDecimal wape,int horizonMonths) {
+		public ModelValidation(String model,List<ValidationFold> folds,BigDecimal mae,BigDecimal wape){this(model,folds,mae,wape,1);}
 		public ModelValidation {
+			if(horizonMonths==0)horizonMonths=1; // Historical JSON had only one-month folds.
+			if(!Set.of(1,3,12).contains(horizonMonths))throw new IllegalArgumentException("Invalid validation horizon");
 			folds = List.copyOf(folds);
 		}
 	}

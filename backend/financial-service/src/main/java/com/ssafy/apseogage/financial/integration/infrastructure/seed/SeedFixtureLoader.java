@@ -101,7 +101,45 @@ public final class SeedFixtureLoader {
 				readTransactions(transactions),
 				readPlannedExpenses(planned),
 				schemaVersion == 2 ? readHeldCards(source) : new SeedHeldCardData(
-						sha256(source.read("manifest.json")), List.of(), List.of(), List.of()));
+						sha256(source.read("manifest.json")), List.of(), List.of(), List.of()),
+				readBusinessEvidence(source,manifest));
+	}
+
+	private static SeedBusinessEvidence readBusinessEvidence(Source source,JsonNode manifest) {
+		boolean present=false;
+		for(var entry:manifest.path("files"))if("raw/business-evidence.json".equals(entry.path("path").asText())) {
+			if(!"INPUT".equals(entry.path("scope").asText()))throw new IllegalStateException("Business evidence must be hashed INPUT");
+			present=true;
+		}
+		if(!present)return null;
+		var evidence=readJson(source,"raw/business-evidence.json");
+		if(!"SOURCE_DOCUMENTED".equals(evidence.path("basis").asText())
+			|| !"TEST_FIXTURE".equals(evidence.path("provenance").asText())
+			|| !manifest.path("storeCode").asText().equals(evidence.path("storeCode").asText())
+			|| !manifest.path("period").equals(evidence.path("observationPeriod"))
+			|| !manifest.path("period").path("end").asText().equals(evidence.path("observationCutoff").asText()))
+			throw new IllegalStateException("Business evidence source/period mismatch");
+		for(var field:List.of("approvedByUserId","confirmedAt","userConfirmed","estimatedBaseline","readiness"))
+			if(evidence.findValue(field)!=null)throw new IllegalStateException("Source evidence cannot contain approval or calculation output");
+		if(!evidence.path("accountScope").isObject() || !evidence.path("taxNotices").isArray()
+			|| !evidence.path("cardBillingRules").isArray() || !evidence.path("settlementRules").isArray()
+			|| !evidence.path("futureLoanSchedule").path("installments").isArray())throw new IllegalStateException("Source evidence is incomplete");
+		// Retain raw source linkage for later comparison with actually imported records.
+		// This is a declaration, not proof of collection; consumers must match scoped DB rows.
+		// No account number, credential, or GOLDEN result is copied into the document.
+		var ledger=((com.fasterxml.jackson.databind.node.ObjectNode)evidence).putObject("sourceLedger");
+		var accounts=ledger.putArray("accounts");
+		for(var account:readJson(source,"raw/accounts.json").path("cashAccounts")) {
+			var safe=accounts.addObject();
+			for(String field:List.of("externalAccountId","bankCode","currency"))safe.set(field,account.path(field));
+		}
+		ledger.set("pos",readJson(source,"raw/pos-sales.json").path("rows"));
+		ledger.set("bank",readJson(source,"raw/bank-transactions.json").path("transactions"));
+		ledger.set("cardTransactions",readJson(source,"raw/held-card-transactions.json").path("transactions"));
+		ledger.set("cardBills",readJson(source,"raw/held-card-bills.json").path("bills"));
+		ledger.set("settlements",readJson(source,"raw/settlements.json").path("rows"));
+		ledger.set("plannedExpenses",readJson(source,"raw/planned-expenses.json").path("rows"));
+		return new SeedBusinessEvidence(sha256(source.read("manifest.json")),evidence.toString());
 	}
 
 	/**
@@ -132,6 +170,7 @@ public final class SeedFixtureLoader {
 		if (manifest.path("inputSchemaVersion").asInt() == 2) {
 			requiredPaths.addAll(List.of("raw/held-cards.json", "raw/held-card-transactions.json", "raw/held-card-bills.json"));
 		}
+		if("2.1.0".equals(manifest.path("seedVersion").asText()))requiredPaths.add("raw/business-evidence.json");
 		for (String path : requiredPaths) {
 			if (!inputs.containsKey(path)) missing.add(path);
 		}

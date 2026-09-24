@@ -136,6 +136,13 @@ QA-004 통합 검증에서 이 불일치를 확인했다(QA004-B). 사용자가 
 
 ## 저장 어휘 매핑 — 2026-09-15 (S15P21A308-300 · Spec 결정 ⑥)
 
+2026-09-23 자동 기본 예상 통합 확인: 현재 `CardEffectExpander`는 저장된 `costLink`·`changeCause`로
+매출 변화에 따른 재료비/수수료를 자동 재계산하지 않는다. 위 원가 연동 계산 정책의 구현 공백이며
+schema 3 지원이 이를 해결한 것은 아니다. 이번 합성 시연 검증은 기본 예상의 재료 구매 비율과
+원본 카드 지급 일정, 사용자가 별도로 확인한 `USER_ESTIMATE` 매출 효과·추가 비용·분할 지급을
+구분한다. 자동 재료비 연동 또는 정확한 공헌이익 검증 완료로 표시하지 않는다.
+`SETTLEMENT_DELAY`는 아래 표의 기존 MVP 제외/400 계약을 유지한다.
+
 위 문단이 "해당 CRUD 구현에서 계약 전체와 대조한다"고 넘긴 어댑터다. 구현은 `simulation-service`
 `card/presentation/CardEffectPayload` **한 곳**이고, 양방향 라운드트립 테스트(`CardEffectPayloadTest`)가 이 표를 고정한다.
 **표를 바꾸면 그 클래스와 테스트를 같이 바꾼다.** 각 행은 `CardInputValidator` 의 허용값 집합과 `CardPreset.EffectMeaning` 에서 도출했다.

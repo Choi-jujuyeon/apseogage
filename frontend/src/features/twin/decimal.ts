@@ -48,7 +48,7 @@ export function stringifyExact(value: unknown): string {
 
 // Tag all JSON string/number tokens before JSON.parse can round them. Original strings
 // (including keys) are separately tagged so response strings cannot impersonate numbers.
-// Only decimal fields inside approved assumptions receive ExactDecimal objects.
+// Only decimal fields inside approved/estimated assumptions receive ExactDecimal objects.
 export async function decodeTwinResponse(response: Response): Promise<unknown> {
   const text = await response.text()
   const tagged = text.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (token) =>
@@ -58,7 +58,7 @@ export async function decodeTwinResponse(response: Response): Promise<unknown> {
     if (typeof value === 'string') {
       if (value[0] === 's') return value.slice(1)
       const key = path.at(-1)
-      const approved = path.includes('assumptions') || path.includes('baselineAssumptions')
+      const approved = path.includes('assumptions') || path.includes('baselineAssumptions') || path.includes('estimatedAssumptions')
       return approved &&
         (['monthlyGrowthRate', 'rate', 'share', 'feeRate'].includes(key ?? '') ||
           path.includes('seasonality'))

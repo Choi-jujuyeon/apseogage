@@ -52,7 +52,9 @@ public class RestBaselineCalculationClient implements BaselineCalculationClient 
             for(String f:List.of("inputVersion","assumptionVersion","modelVersion","minimumReserveAmount"))require(n.path(f).isNull());
         } else {
             require(n.path("asOf").isTextual());OffsetDateTime.parse(n.path("asOf").asText());
-            require(n.path("inputVersion").intValue()==2 && n.path("assumptionVersion").asText("").matches("[a-f0-9]{64}"));
+            require(Set.of(2,3).contains(n.path("inputVersion").intValue()) && n.path("assumptionVersion").asText("").matches("[a-f0-9]{64}"));
+            if(n.path("inputVersion").intValue()==3) EstimatedMetadata.validate(n.path("estimationProvenance"),OffsetDateTime.parse(n.path("asOf").asText()).toInstant());
+            else require(n.path("estimationProvenance").isMissingNode() || n.path("estimationProvenance").isNull());
             text(n,"modelVersion");require(!n.path("minimumReserveAmount").isNull() && n.path("minimumReserveAmount").longValue()>=0);
         }
         if(!status.equals("SUCCEEDED")) {

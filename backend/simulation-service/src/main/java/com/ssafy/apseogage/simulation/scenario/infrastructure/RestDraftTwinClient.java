@@ -61,7 +61,7 @@ public class RestDraftTwinClient implements DraftTwinPort {
           || !"SUCCEEDED".equals(computed.path("status").asString()))throw new BusinessException(ErrorCode.TWIN_NOT_READY);
   boolean same=integer(computed,"businessId",scope.businessId()) && integer(computed,"storeId",scope.storeId())
           && integer(computed,"twinVersion",version) && integer(frozen,"twinVersion",version)
-          && integer(computed,"inputVersion",2)
+          && sameInputProvenance(frozen,computed)
           && sameInteger(frozen.path("minimumReserveAmount"),computed.path("minimumReserveAmount"))
           && frozen.path("assumptionVersion").isString() && frozen.path("assumptionVersion").equals(computed.path("assumptionVersion"))
           && frozen.path("forecastBasis").path("modelVersion").isString()
@@ -71,6 +71,16 @@ public class RestDraftTwinClient implements DraftTwinPort {
           .equals(java.time.OffsetDateTime.parse(computed.path("asOf").asString()).toInstant());}
   catch(RuntimeException malformed){same=false;}
   if(!same)throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+ }
+ static boolean sameInputProvenance(JsonNode frozen,JsonNode computed) {
+  if(frozen.hasNonNull("estimationProvenance")) return integer(frozen,"inputVersion",3) && integer(computed,"inputVersion",3)
+          && frozen.path("estimatedAssumptions").isObject() && !frozen.hasNonNull("assumptions")
+          && integer(frozen.path("estimationProvenance"),"inputVersion",3)
+          && "SYSTEM_ESTIMATED".equals(frozen.path("estimationProvenance").path("origin").asString())
+          && frozen.path("estimationProvenance").equals(computed.path("estimationProvenance"));
+  return (!frozen.hasNonNull("inputVersion") || integer(frozen,"inputVersion",2))
+          && integer(computed,"inputVersion",2) && !computed.hasNonNull("estimationProvenance")
+          && !frozen.hasNonNull("estimatedAssumptions");
  }
  private static boolean integer(JsonNode node,String field,long expected) {
   JsonNode value=node.path(field);return value.isIntegralNumber() && value.canConvertToLong() && value.longValue()==expected;

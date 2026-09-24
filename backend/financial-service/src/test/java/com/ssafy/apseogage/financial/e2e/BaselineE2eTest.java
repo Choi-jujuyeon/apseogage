@@ -38,14 +38,17 @@ class BaselineE2eTest {
     private static final boolean SEED_ACCEPTANCE = Boolean.getBoolean("baseline.e2e.seedAcceptance");
     private static final boolean HELD_CARD_E2E = Boolean.getBoolean("baseline.e2e.heldCard");
     private static final boolean CAFE_ANOMALY_E2E = Boolean.getBoolean("baseline.e2e.cafeAnomaly");
-    private static final boolean CAFE_SEED_E2E = Boolean.getBoolean("baseline.e2e.cafeSeed") || CAFE_ANOMALY_E2E;
-    private final String cafeVersion = CAFE_ANOMALY_E2E ? "2.1." + LocalDate.now(ZoneId.of("Asia/Seoul")).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) : "2.0.0";
+    private static final boolean CAFE_AUTO_E2E = Boolean.getBoolean("baseline.e2e.cafeAutoBaseline");
+    private static final boolean CAFE_SEED_E2E = Boolean.getBoolean("baseline.e2e.cafeSeed") || CAFE_ANOMALY_E2E || CAFE_AUTO_E2E;
+    private final String cafeVersion = CAFE_ANOMALY_E2E || CAFE_AUTO_E2E ? (CAFE_AUTO_E2E ? "2.2." : "2.1.") + LocalDate.now(ZoneId.of("Asia/Seoul")).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) : "2.0.0";
+    private final String cafeDirectory = System.getProperty(CAFE_AUTO_E2E ? "baseline.e2e.cafeAutoDirectory" : "baseline.e2e.cafeAnomalyDirectory", "");
     private static final String EMAIL = "baseline-owner@example.com";
     private static final String PASSWORD = "Baseline!2026";
     private static final String STORE_PUBLIC = "str_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
     private static final String SCENARIO_PUBLIC = "scn_" + com.github.f4b6a3.ulid.UlidCreator.getUlid();
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-    private final JsonMapper json = JsonMapper.builder().build();
+    private final JsonMapper json = JsonMapper.builder()
+            .enable(tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
     private final List<Process> children = new ArrayList<>();
     private final Map<String, ProcessBuilder> launchers = new HashMap<>();
@@ -62,9 +65,16 @@ class BaselineE2eTest {
     private GenericContainer<?> importStorage;
     private static final String LOCAL_BUCKET = "held-card-local-imports";
 
+    @Test void preservesExactMaterialRateFromPublicJson() {
+        var parsed = json.readTree("{\"rate\":0.289711911382889925}");
+        assertThat(new java.math.BigDecimal(parsed.path("rate").asString()))
+                .isEqualByComparingTo("0.289711911382889925");
+    }
+
     @Test void authenticatedApprovalFlowsThroughKafkaAndEngineAndPreservesFrozenEvidence() throws Exception {
         if (CAFE_SEED_E2E && (CORE_E2E || HELD_CARD_E2E || SEED_ACCEPTANCE || RECOVERY_E2E))
             throw new IllegalArgumentException("cafeSeedE2e must run separately");
+        if (CAFE_AUTO_E2E && CAFE_ANOMALY_E2E) throw new IllegalArgumentException("Cafe modes must run separately");
         if (ANOMALY_E2E && !CORE_E2E) throw new IllegalArgumentException("anomalyE2e requires coreE2e");
         if (HELD_CARD_E2E && (CORE_E2E || RECOVERY_E2E || SEED_ACCEPTANCE))
             throw new IllegalArgumentException("heldCardE2e must run separately from other modes");
@@ -171,8 +181,8 @@ class BaselineE2eTest {
                 "--apseogage.auth.jwt.enabled=true", "--apseogage.gateway.jwt.enabled=true",
                 "--apseogage.integration.financial.adapter=" + (HELD_CARD_E2E ? "real" : "mock"), "--apseogage.integration.pos.adapter=mock",
                 "--apseogage.integration.settlement.adapter=mock"));
-        if (CAFE_ANOMALY_E2E && module.equals("financial-service"))
-            command.add("--apseogage.integration.seed-directory=" + System.getProperty("baseline.e2e.cafeAnomalyDirectory"));
+        if ((CAFE_ANOMALY_E2E || CAFE_AUTO_E2E) && module.equals("financial-service"))
+            command.add("--apseogage.integration.seed-directory=" + cafeDirectory);
         if (HELD_CARD_E2E && module.equals("financial-service")) command.addAll(List.of(
                 "--apseogage.integration.financial.ssafy.base-url=" + heldCardProvider.baseUrl(),
                 "--apseogage.integration.financial.ssafy.api-key=synthetic-app-key",
@@ -422,8 +432,8 @@ class BaselineE2eTest {
     }
 
     private void verifyCafeSeedPublicChain() throws Exception {
-        var seed = CAFE_ANOMALY_E2E
-                ? com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromDirectory(Path.of(System.getProperty("baseline.e2e.cafeAnomalyDirectory")), cafeVersion)
+        var seed = CAFE_ANOMALY_E2E || CAFE_AUTO_E2E
+                ? com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromDirectory(Path.of(cafeDirectory), cafeVersion)
                 : com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromClasspath(cafeVersion);
         String bp = "/api/v1/businesses/" + businessPublic;
         var accounts = request("GET", bp + "/bank-accounts?provider=MOCK", null, 200).path("accounts");
@@ -480,6 +490,14 @@ class BaselineE2eTest {
                 201, "Idempotency-Key", UUID.randomUUID().toString());
         syncSource(loan.path("dataSourceId").asString());
         assertThat(jdbc.queryForObject("select count(*) from financial.loan_account where business_id=?", Long.class, business)).isEqualTo(1);
+        if (CAFE_AUTO_E2E) {
+            String statements = Files.readString(Path.of(cafeDirectory).resolve("raw/settlements.json"));
+            var statementSummary = json.valueToTree(Map.of("rows", json.readTree(statements).path("rows").size(),
+                    "provenance", summary.path("provenance")));
+            importSourceFile(statements, statementSummary, "DELIVERY_SETTLEMENT", "SEED_DOCUMENTED_V1", "settlements.json", "application/json");
+            verifyCafeAutomaticBaseline(balance);
+            return;
+        }
         // Collection only stores/normalizes. The user's first analysis runs detection/classification.
         assertThat(request("GET", scope + "/recurring-candidates?status=DETECTED", null, 200).path("content").isEmpty()).isTrue();
         buildSeedTwin("INITIAL");
@@ -559,6 +577,180 @@ class BaselineE2eTest {
         System.out.println("CAFE_SEED_E2E_VERIFIED historyMonths=24 cards=2 forecastMonths=12 noExternalMembership=true");
     }
 
+    private void verifyCafeAutomaticBaseline(long expectedCash) throws Exception {
+        long version=buildSeedTwin("INITIAL");
+        String path=scope+"/baseline?twinVersion="+version+"&include=monthly,daily";
+        var first=request("GET",path,null,200);
+        // Schema version is an internal frozen-input contract, not a public DTO field.
+        assertThat(jdbc.queryForObject("""
+                select b.schema_version from financial.financial_twin_baseline b
+                join financial.financial_twin_version v on v.twin_version_id=b.twin_version_id
+                join financial.financial_twin t on t.financial_twin_id=v.financial_twin_id
+                where t.business_id=? and t.store_id=? and v.version_no=?
+                """, Integer.class, business, store, version)).isEqualTo(3);
+        assertThat(first.path("assumptions").isNull() || first.path("assumptions").isMissingNode()).isTrue();
+        assertThat(first.path("estimationProvenance").path("origin").asString()).isEqualTo("SYSTEM_ESTIMATED");
+        if (!first.path("readiness").path("monthly").asBoolean()) printCafeCardAdmissionDiagnostic(first);
+        assertThat(first.path("readiness").path("monthly").asBoolean())
+                .as("automatic readiness: %s",first.path("readiness")).isTrue();
+        await().atMost(Duration.ofSeconds(120)).pollInterval(Duration.ofSeconds(1)).untilAsserted(() ->
+                assertThat(request("GET",path,null,200).path("calculation").path("status").asString()).isEqualTo("SUCCEEDED"));
+        var result=request("GET",path,null,200);
+        assertThat(result.path("simulationReady").asBoolean()).isTrue();
+        assertThat(result.path("monthly").size()).isEqualTo(12);
+        assertThat(result.path("forecastBasis").path("dataProvenance").path("testDataBased").asBoolean()).isTrue();
+        var twin=request("GET",scope+"/twins/"+version,null,200);
+        assertThat(twin.path("currentCash").asLong()).isEqualTo(expectedCash);
+        assertThat(twin.path("simulationReady").asBoolean()).isTrue();
+        assertThat(request("GET",path,null,200)).isEqualTo(result);
+        verifyAutomaticMaterialAndCardTiming(version,result);
+        verifyAutomaticBaselineCardPreview(version, result);
+        System.out.println("CAFE_AUTO_BASELINE_VERIFIED inputVersion=3 approvalWrites=0 months=12 twinVersion="+version);
+    }
+
+    private void verifyAutomaticBaselineCardPreview(long twinVersion, JsonNode baseline) throws Exception {
+        var scenario = request("POST", scope + "/scenarios", json.writeValueAsString(Map.of(
+                "name", "합성 카페 자동 예상 비교", "horizonMonths", 12, "baseTwinVersion", twinVersion)),
+                201, "Idempotency-Key", UUID.randomUUID().toString());
+        String scenarioPath = scope + "/scenarios/" + scenario.path("scenarioId").asString();
+        String executionMonth = baseline.path("monthly").get(1).path("month").asString();
+        String cardBody = """
+                {
+                  "kind":"DECISION", "actionType":"MARKETING_CAMPAIGN", "title":"합성 카페 일회성 광고",
+                  "effects":[{
+                    "effectRole":"DIRECT", "effectType":"ONE_TIME_EXPENSE", "enabled":true,
+                    "inputMode":"DIRECT", "value":300000, "valueUnit":"KRW",
+                    "direction":"INCREASE", "valueOperation":"DELTA", "rateBasis":null,
+                    "scope":{"type":"STORE","referenceKey":null}, "changeCause":"COST_CHANGE",
+                    "costLink":{"driver":"FIXED"}, "periodAnchor":"EACH_EXECUTION",
+                    "startOffsetMonths":0, "durationMonths":1, "recurrence":"NONE",
+                    "paymentTerms":{"mode":"LUMP_SUM","installmentMonths":1,"upfrontRate":0},
+                    "source":"USER_INPUT", "confirmedByUser":true
+                  }],
+                  "scheduleMode":"USER_SELECTED", "executionMonths":["%s"],
+                  "allowedMonths":[], "runDurationMonths":1, "locked":false
+                }
+                """.formatted(executionMonth);
+        var card = request("POST", scenarioPath + "/cards", cardBody, 201,
+                "Idempotency-Key", UUID.randomUUID().toString(),
+                "If-Match", "\"" + scenario.path("scenarioVersion").asLong() + "\"");
+        var preview = request("POST", scenarioPath + "/preview", json.writeValueAsString(Map.of(
+                "inputVersion", 1, "scenarioVersion", card.path("scenarioVersion").asLong(),
+                "twinVersion", twinVersion)), 200);
+        assertThat(preview.path("previewStatus").asString()).isEqualTo("READY");
+        assertThat(preview.path("twinVersion").asLong()).isEqualTo(twinVersion);
+        assertThat(preview.path("monthly").size()).isEqualTo(12);
+        assertThat(preview.path("diffFromBaseline").path("endingBalance").asLong()).isEqualTo(-300000);
+        assertAutomaticMonthDeltas(preview.path("monthly"),baseline,new long[]{0,-300000,0,0,0,0,0,0,0,0,0,0});
+        String cardPath=scenarioPath+"/cards/"+card.path("cardId").asString();
+        String movedMonth=baseline.path("monthly").get(2).path("month").asString();
+        var moved=request("PATCH",cardPath,json.writeValueAsString(Map.of("executionMonths",List.of(movedMonth))),200,
+                "If-Match",Long.toString(card.path("scenarioVersion").asLong()));
+        var movedPreview=automaticPreview(scenarioPath,twinVersion,moved.path("scenarioVersion").asLong());
+        assertAutomaticMonthDeltas(movedPreview.path("monthly"),baseline,new long[]{0,0,-300000,0,0,0,0,0,0,0,0,0});
+
+        // Supported aggregate USER_ESTIMATE: revenue +10% and a separately confirmed 90,000 extra purchase.
+        // This is not automatic costLink inference. The purchase is paid 45,000 in each of the next two months.
+        var direct=json.readTree(cardBody).path("effects").get(0);
+        var extra=(tools.jackson.databind.node.ObjectNode)direct.deepCopy();
+        extra.put("value",90000).put("changeCause","USER_ESTIMATE");
+        extra.putObject("paymentTerms").put("mode","INSTALLMENT").put("installmentMonths",3).put("upfrontRate",0);
+        var revenueEffect=json.readTree("""
+                {"effectRole":"BUTTERFLY","effectType":"REVENUE_RATE_CHANGE","enabled":true,"inputMode":"DIRECT",
+                 "value":0.1,"valueUnit":"RATE","direction":"INCREASE","valueOperation":"DELTA",
+                 "rateBasis":"BASELINE_REVENUE","scope":{"type":"STORE"},"changeCause":"USER_ESTIMATE",
+                 "periodAnchor":"FIRST_EXECUTION","startOffsetMonths":0,"durationMonths":1,"recurrence":"NONE",
+                 "source":"USER_INPUT","confirmedByUser":true}
+                """);
+        var withEffects=request("PATCH",cardPath,json.writeValueAsString(Map.of("effects",List.of(direct,revenueEffect,extra))),200,
+                "If-Match",Long.toString(moved.path("scenarioVersion").asLong()));
+        long scenarioVersion=withEffects.path("scenarioVersion").asLong();
+        var expected=new long[]{0,0,-300000, -45000,-45000,0,0,0,0,0,0,0};
+        expected[2]+=new java.math.BigDecimal(baseline.path("monthly").get(2).path("revenue").asString())
+                .multiply(new java.math.BigDecimal("0.10")).setScale(0,java.math.RoundingMode.HALF_UP).longValueExact();
+        var finalPreview=automaticPreview(scenarioPath,twinVersion,scenarioVersion);
+        assertAutomaticMonthDeltas(finalPreview.path("monthly"),baseline,expected);
+        var accepted=request("POST",scenarioPath+"/simulations",json.writeValueAsString(Map.of("scenarioVersion",scenarioVersion,
+                "twinVersion",twinVersion,"horizonMonths",12)),202,"Idempotency-Key",UUID.randomUUID().toString());
+        String resultId=awaitResult(accepted.path("jobId").asString());
+        var executed=request("GET",scope+"/simulation-results/"+resultId,null,200);
+        assertThat(executed.path("basis").path("twinVersion").asLong()).isEqualTo(twinVersion);
+        assertThat(executed.path("basis").path("scenarioVersion").asLong()).isEqualTo(scenarioVersion);
+        assertAutomaticMonthDeltas(executed.path("scenarioMonthly"),baseline,expected);
+        assertThat(executed.path("summary").path("endingBalance").asLong())
+                .isEqualTo(finalPreview.path("monthly").get(11).path("endingBalance").asLong());
+        // A decision card is confirmed by this test, not the automatically estimated baseline assumptions.
+        assertThat(request("GET", scope + "/baseline?twinVersion=" + twinVersion + "&include=monthly,daily", null, 200))
+                .isEqualTo(baseline);
+        System.out.println("CAFE_AUTO_CARD_EXECUTION_VERIFIED executionMonth="+movedMonth+" fixedExpense=300000 explicitExtraCost=90000 delayedPayments=45000,45000 normalAsyncSIM=SUCCEEDED immutableBaseline=true");
+    }
+
+    private JsonNode automaticPreview(String scenarioPath,long twinVersion,long scenarioVersion) throws Exception {
+        var preview=request("POST",scenarioPath+"/preview",json.writeValueAsString(Map.of("inputVersion",scenarioVersion,
+                "scenarioVersion",scenarioVersion,"twinVersion",twinVersion)),200);
+        assertThat(preview.path("previewStatus").asString()).isEqualTo("READY");return preview;
+    }
+    private static void assertAutomaticMonthDeltas(JsonNode actual,JsonNode baseline,long[] changes) {
+        assertThat(actual.size()).isEqualTo(12);long accumulated=0;
+        for(int i=0;i<12;i++) {
+            accumulated+=changes[i];
+            assertThat(actual.get(i).path("month").asString()).isEqualTo(baseline.path("monthly").get(i).path("month").asString());
+            assertThat(actual.get(i).path("endingBalance").asLong()).as("month %s cumulative delta",i)
+                    .isEqualTo(baseline.path("monthly").get(i).path("endingBalance").asLong()+accumulated);
+        }
+    }
+    private void verifyAutomaticMaterialAndCardTiming(long version,JsonNode baseline) throws Exception {
+        var fixture=com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromDirectory(Path.of(cafeDirectory),cafeVersion);
+        var ledger=json.readTree(fixture.businessEvidence().document()).path("sourceLedger");
+        var month=YearMonth.parse(baseline.path("monthly").get(0).path("month").asString());
+        var start=month.minusMonths(3).atDay(1);var through=month.atDay(1).minusDays(1);
+        long sales=0;var materials=new java.util.TreeMap<String,Long>();
+        for(var row:ledger.path("pos")) {
+            var date=LocalDate.parse(row.path("salesDate").asString());
+            if(!date.isBefore(start) && !date.isAfter(through))sales+=row.path("netSalesAmount").asLong();
+        }
+        for(var row:ledger.path("cardTransactions")) {
+            var date=LocalDate.parse(row.path("date").asString());
+            if(!date.isBefore(start) && !date.isAfter(through) && "APPROVED".equals(row.path("status").asString())
+                    && !row.path("oneTime").asBoolean() && java.util.Set.of("원두","우유","시럽","포장재").contains(row.path("categoryName").asString()))
+                materials.merge(row.path("cardRef").asString(),row.path("amount").asLong(),Math::addExact);
+        }
+        assertThat(sales).isPositive();assertThat(materials).isNotEmpty();
+        var expectedRates=new ArrayList<java.math.BigDecimal>();
+        for(long amount:materials.values())expectedRates.add(java.math.BigDecimal.valueOf(amount)
+                .divide(java.math.BigDecimal.valueOf(sales),18,java.math.RoundingMode.HALF_UP).stripTrailingZeros());
+        var actualRates=new ArrayList<java.math.BigDecimal>();
+        for(var cost:baseline.path("estimatedAssumptions").path("costs"))if("MATERIAL_COST".equals(cost.path("category").asString())
+                && cost.path("effectiveFrom").asString().equals(month.atDay(1).toString()))
+            actualRates.add(new java.math.BigDecimal(cost.path("rate").asString()).stripTrailingZeros());
+        assertThat(actualRates).containsExactlyInAnyOrderElementsOf(expectedRates);
+        var frozen=json.readTree(jdbc.queryForObject("""
+                select b.input_snapshot::text from financial.financial_twin_baseline b
+                join financial.financial_twin_version v using(twin_version_id)
+                join financial.financial_twin t using(financial_twin_id)
+                where t.business_id=? and t.store_id=? and v.version_no=?
+                """,String.class,business,store,version)).path("estimatedBaseline").path("futureCash");
+        var byKey=new HashMap<String,JsonNode>();frozen.forEach(row->byKey.put(row.path("sourceKey").asString(),row));
+        for(var bill:ledger.path("cardBills")) {
+            String key="card-bill:"+bill.path("sourceRecordId").asString();
+            if("PAID".equals(bill.path("status").asString()))assertThat(byKey).doesNotContainKey(key);
+            else if(!LocalDate.parse(bill.path("billingDate").asString()).isAfter(heldCardAsOf)) {
+                assertThat(byKey).containsKey(key);
+                assertThat(byKey.get(key).path("amount").asLong()).isEqualTo(bill.path("totalAmount").asLong());
+                assertThat(byKey.get(key).path("dueDate").asString()).isEqualTo(bill.path("scheduledPaymentDate").asString());
+            }
+        }
+        int datedCardPayments=0;
+        for(var row:frozen)if(row.path("sourceKey").asString().startsWith("card-unbilled:")) {
+            var parts=row.path("sourceKey").asString().split(":");
+            var due=YearMonth.parse(parts[2]).plusMonths(1).atDay(parts[1].equals("materials")?12:15);
+            while(due.getDayOfWeek()==java.time.DayOfWeek.SATURDAY || due.getDayOfWeek()==java.time.DayOfWeek.SUNDAY)due=due.plusDays(1);
+            assertThat(row.path("dueDate").asString()).isEqualTo(due.toString());datedCardPayments++;
+        }
+        assertThat(datedCardPayments).isGreaterThanOrEqualTo(12);
+        System.out.println("CAFE_AUTO_MATERIAL_TIMING_VERIFIED sourceRevenue="+sales+" sourceMaterialPurchases="+materials+" materialRates="+actualRates+" datedCardPayments="+datedCardPayments);
+    }
+
     private JsonNode readStoredBaselineResult(long version) {
         return json.readTree(jdbc.queryForObject("select result_json::text from simulation.baseline_calculation where business_id=? and store_id=? and twin_version=?",
                 String.class, business, store, version));
@@ -567,6 +759,38 @@ class BaselineE2eTest {
         // Boolean assertions deliberately avoid echoing the inspected DB/log/HTTP text on failure.
         for (String forbidden : List.of("1234567890123456", "synthetic-user-key", "\"cvc\"", "\"userKey\""))
             assertThat(text.contains(forbidden)).as("Provider credential leaked beyond adapter boundary").isFalse();
+    }
+
+    /** Read-only failure evidence: synthetic identities, statuses, bounds and counts; no credentials. */
+    private void printCafeCardAdmissionDiagnostic(tools.jackson.databind.JsonNode response) throws Exception {
+        var capturedAt=OffsetDateTime.parse(response.path("asOf").asString()).toInstant();
+        var read=new com.ssafy.apseogage.financial.twin.infrastructure.BaselineEvidenceReader(
+                org.springframework.jdbc.core.simple.JdbcClient.create(jdbc.getDataSource()))
+                .read(new com.ssafy.apseogage.financial.twin.domain.TwinScope(business,store),capturedAt);
+        System.out.println("CAFE_CARD_ADMISSION " + json.writeValueAsString(Map.of(
+                "asOf",capturedAt.toString(),"from",String.valueOf(read.observationFrom()),"through",String.valueOf(read.observationThrough()),
+                "cardComplete",read.cardComplete(),"purchases",read.purchases().size(),"bills",read.cardBills().size(),"blockers",read.blockers())));
+        var sources=jdbc.queryForList("""
+                select d.public_id,d.connection_status,d.seed_version,d.connected_at::text,d.last_success_at::text,
+                  j.sync_job_id,j.status,j.attempt_no,(j.worker_id is not null) worker_present,j.started_at::text,j.completed_at::text,
+                  j.requested_at::text,j.updated_at::text,j.range_start_at::text,j.range_end_at::text,j.failed_count,j.processed_count,
+                  d.last_success_at=j.completed_at completion_matches,j.started_at>=d.connected_at started_after_connection,
+                  l.manifest_hash=(select b.manifest_hash from financial.baseline_source_document b
+                    where b.business_id=d.business_id and b.store_id=d.store_id order by b.observed_at limit 1) manifest_matches,
+                  (select count(*) from financial.held_card_transaction t where t.data_source_id=d.data_source_id) transactions,
+                  (select count(*) from financial.held_card_bill b where b.data_source_id=d.data_source_id) bills,
+                  (select jsonb_agg(summary) from (
+                    select s->>'externalAccountId' kind,count(*) slices,min(s->>'requestedFrom') from_date,max(s->>'requestedTo') through_date,
+                      sum((s->>'receivedCount')::bigint) received,sum((s->>'declaredCount')::bigint) declared,
+                      bool_and((s->>'complete')::boolean) complete,s->'failure' failure
+                    from jsonb_array_elements(j.stage_progress->'slices') s group by s->>'externalAccountId',s->'failure'
+                  ) summary)::text slice_summary
+                from financial.data_source d join financial.held_card_link l using(data_source_id)
+                left join lateral(select x.* from financial.sync_job x where x.data_source_id=d.data_source_id
+                  order by x.requested_at desc,x.sync_job_id desc limit 1) j on true
+                where d.business_id=? and d.store_id=? and d.source_type='HELD_CARD' order by d.data_source_id
+                """,business,store);
+        System.out.println("CAFE_CARD_SOURCES " + json.writeValueAsString(sources));
     }
 
     private void syncSource(String source) throws Exception {
@@ -595,17 +819,20 @@ class BaselineE2eTest {
         return importPosCsv(Files.readString(fixtureDir.resolve("pos-fixture.csv")), summary);
     }
     private JsonNode importPosCsv(String csv, JsonNode summary) throws Exception {
+        return importSourceFile(csv,summary,"POS_STANDARD","POS_STANDARD","pos-fixture.csv","text/csv");
+    }
+    private JsonNode importSourceFile(String contents,JsonNode summary,String importType,String platform,String filename,String contentType) throws Exception {
         String boundary = "held-card-" + UUID.randomUUID();
-        String body = multipartField(boundary, "importType", "POS_STANDARD")
-                + multipartField(boundary, "platform", "POS_STANDARD")
+        String body = multipartField(boundary, "importType", importType)
+                + multipartField(boundary, "platform", platform)
                 + multipartField(boundary, "provenance", summary.path("provenance").toString())
-                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"pos-fixture.csv\"\r\nContent-Type: text/csv\r\n\r\n"
-                + csv + "\r\n--" + boundary + "--\r\n";
+                + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\nContent-Type: " + contentType + "\r\n\r\n"
+                + contents + "\r\n--" + boundary + "--\r\n";
         var response = http.send(HttpRequest.newBuilder(URI.create(base("gateway-api") + scope + "/imports/validate"))
                 .timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + token)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build(), HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).as("POS validation HTTP status").isEqualTo(200);
+        assertThat(response.statusCode()).as("%s validation HTTP: %s",platform,response.body()).isEqualTo(200);
         var validation = json.readTree(response.body());
         assertThat(validation.path("errorRows").asInt()).isZero();
         assertThat(validation.path("validRows").asInt()).isEqualTo(summary.path("rows").asInt());
@@ -1564,6 +1791,8 @@ class BaselineE2eTest {
         catch (Exception failure) { throw new IllegalStateException("Public Job read failed",failure); }
     }
     private JsonNode request(String method,String path,String body,int expected,String... headers) throws Exception {
+        if(CAFE_AUTO_E2E && "PUT".equals(method) && path.endsWith("/assumptions"))
+            throw new AssertionError("Automatic baseline acceptance must not submit user approval");
         var builder=HttpRequest.newBuilder(URI.create(base("gateway-api")+path)).timeout(Duration.ofSeconds(20));
         if(token!=null) builder.header("Authorization","Bearer "+token);
         if(headers.length>0) builder.headers(headers);
@@ -1572,6 +1801,10 @@ class BaselineE2eTest {
         lastHeaders=response.headers();
         // Success auth bodies contain tokens; never include them in diagnostic failures.
         assertThat(response.statusCode()).as(method+" "+path+" response="+(path.contains("/auth/")?"[auth body withheld]":response.body())).isEqualTo(expected);
+        if(CAFE_AUTO_E2E && "GET".equals(method) && path.contains("/baseline?")) {
+            var rates=java.util.regex.Pattern.compile("\"rate\"\\s*:\\s*([0-9]+(?:\\.[0-9]+)?)").matcher(response.body());
+            while(rates.find()) System.out.println("CAFE_AUTO_HTTP_RATE_TOKEN "+rates.group(1));
+        }
         return response.statusCode()==204 ? json.nullNode() : json.readTree(response.body());
     }
     private String base(String module) { return "http://127.0.0.1:"+ports.get(module); }

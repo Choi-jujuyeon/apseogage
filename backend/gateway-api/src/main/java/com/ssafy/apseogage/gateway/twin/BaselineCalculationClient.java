@@ -16,5 +16,5 @@ public interface BaselineCalculationClient {
     record Result(long businessId,long storeId,long twinVersion,String status,boolean retryable,
         OffsetDateTime asOf,Integer inputVersion,String assumptionVersion,String modelVersion,String engineVersion,
         Long minimumReserveAmount,List<CashMonth> monthly,MonthlyRisk monthlyRisk,List<Daily> daily,DailyRisk dailyRisk,
-        List<String> limitations) {}
+        List<String> limitations,EstimationProvenance estimationProvenance) {}
 }

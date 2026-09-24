@@ -49,6 +49,36 @@ class ApprovedBaselineStorageTest {
                 new Confirmations(Confirmation.NONE,Confirmation.NONE,Confirmation.NONE,Confirmation.NONE,Confirmation.NONE,
                         Confirmation.CONFIRMED,Confirmation.CONFIRMED),123L);
     }
+    @Test void estimatedStoragePreservesObservationAndSeparatesPublicAssumptions() {
+        var s=scope();var created=writer.create(s,"INITIAL_SYNC");
+        long id=created.twinVersionId();
+        var input=json.readValue(jdbc.queryForObject("SELECT input_snapshot::text FROM financial.financial_twin_baseline WHERE twin_version_id=?",String.class,id),BaselineInput.class);
+        var projection=baselines.find(id).orElseThrow();var basis=projection.forecastBasis();
+        var hash="a".repeat(64);var model=basis.modelVersion();var base=YearMonth.from(input.asOf().atZone(ZoneId.of("Asia/Seoul")));
+        var calculation=new CalculationBaselineAssumptions(1,base.atDay(1),base.plusMonths(11).atEndOfMonth(),
+                new CalculationBaselineAssumptions.Revenue(SourceScope.POS_ONLY,null,Map.of(),List.of(),null),
+                List.of(),List.of(),List.of(),null);
+        var estimate=new FrozenEstimatedBaseline(3,calculation,hash,model,input.asOf(),FrozenEstimatedBaseline.Origin.SYSTEM_ESTIMATED,
+                7,"estimated-storage",999,new ApprovedBaselineProjection.Readiness(false,false,List.of("UNKNOWN_TAX")),List.of(),
+                List.of(new FrozenEstimatedBaseline.ItemEvidence("revenue",FrozenEstimatedBaseline.Origin.SYSTEM_ESTIMATED,"OBSERVATIONS",
+                        List.of(new FrozenEstimatedBaseline.SourceReference("public_source",input.asOf())),List.of("ESTIMATE"))));
+        var newBasis=new BaselineProjection.ForecastBasis(basis.asOf(),basis.baseMonth(),model,hash,basis.trainingPeriod(),basis.model(),
+                basis.validation(),basis.selectionReason(),basis.sourceScope(),basis.dataQuality(),basis.limitations(),basis.dataProvenance(),basis.heldCardEvidence());
+        var estimatedProjection=new BaselineProjection(newBasis,projection.monthlyBaseline(),projection.costComponents(),
+                projection.baselineOperatingExpenseMonthly(),projection.profitabilityMonthly(),projection.diagnostic());
+        jdbc.update("DELETE FROM financial.financial_twin_baseline WHERE twin_version_id=?",id);
+        baselines.insertEstimated(id,input,estimatedProjection,estimate);
+        assertThat(baselines.estimated(id)).contains(estimate);assertThat(baselines.approved(id)).isEmpty();
+        assertThat(baselines.find(id)).contains(estimatedProjection);
+        var snapshot=snapshots.find(s.businessId(),s.storeId(),created.versionNo()).orElseThrow();
+        assertThat(snapshot.estimatedBaseline()).isEqualTo(estimate);assertThat(snapshot.approvedBaseline()).isNull();
+        var view=views.baseline(new com.ssafy.apseogage.financial.common.web.InternalContext(7,s.businessId(),s.storeId(),"gateway-api"),
+                created.versionNo(),Set.of("monthly"));
+        assertThat(view).containsEntry("inputVersion",3).containsEntry("estimatedAssumptions",calculation);
+        assertThat(json.valueToTree(view).path("assumptions").isNull()).isTrue();
+        assertThat(json.writeValueAsString(view)).doesNotContain("approvedByUserId","confirmedAt","confirmations");
+        assertThatThrownBy(()->baselines.insertEstimated(id,input,estimatedProjection,estimate)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+    }
     @Test void saveAndExactReplayFreezeFirstReserveAndActorAndReturnBeforeVersionCheck() {
         var s=scope();writer.create(s,"INITIAL_SYNC");var key=UUID.randomUUID();
         var first=service.save(s,7,1,key,100,assumptions(),"first");

@@ -25,7 +25,8 @@ public class TwinViewService {
         this.jdbc=jdbc;this.snapshots=snapshots;this.baselines=baselines;this.planned=planned;
     }
     private record Frozen(TwinSnapshotReader.VersionHeader header,BaselineProjection projection,String publicId,Instant from,Instant to,
-            com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approved) {}
+            com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approved,
+            com.ssafy.apseogage.financial.twin.domain.FrozenEstimatedBaseline estimated) {}
     private Frozen read(InternalContext context,Long version) {
         TwinBuildService.requireStore(context);
         if(version!=null && version<=0)throw new BusinessException(ErrorCode.VALIDATION_ERROR);
@@ -40,7 +41,7 @@ public class TwinViewService {
         return jdbc.sql("""
                 SELECT b.public_id,v.data_start_at,v.data_end_at FROM financial.financial_twin_baseline b
                 JOIN financial.financial_twin_version v USING(twin_version_id) WHERE b.twin_version_id=:id
-                """).param("id",header.twinVersionId()).query((rs,n)->new Frozen(header,projection,rs.getString(1),instant(rs.getObject(2,OffsetDateTime.class)),instant(rs.getObject(3,OffsetDateTime.class)),baselines.approved(header.twinVersionId()).orElse(null))).single();
+                """).param("id",header.twinVersionId()).query((rs,n)->new Frozen(header,projection,rs.getString(1),instant(rs.getObject(2,OffsetDateTime.class)),instant(rs.getObject(3,OffsetDateTime.class)),baselines.approved(header.twinVersionId()).orElse(null),baselines.estimated(header.twinVersionId()).orElse(null))).single();
     }
     public Map<String,Object> twin(InternalContext context,Long version) {
         var f=read(context,version);var p=f.projection();var h=f.header();var result=common(f);
@@ -76,7 +77,10 @@ public class TwinViewService {
                 "assumptionVersion",basis.assumptionVersion(),"trainingPeriod",map("from",basis.trainingPeriod().from(),"through",basis.trainingPeriod().through()),
                 "model",basis.model(),"validation",basis.validation(),"selectionReason",basis.selectionReason(),"sourceScope",basis.sourceScope(),
                 "dataQuality",basis.dataQuality(),"limitations",basis.limitations(),"dataProvenance",basis.dataProvenance(),"heldCardEvidence",basis.heldCardEvidence()));
-        result.put("engineVersion",null);result.put("minimumReserveAmount",f.approved()==null?null:f.approved().minimumReserveAmount());
+        Long minimumReserveAmount=null;
+        if(f.estimated()!=null)minimumReserveAmount=f.estimated().minimumReserveAmount();
+        else if(f.approved()!=null)minimumReserveAmount=f.approved().minimumReserveAmount();
+        result.put("engineVersion",null);result.put("minimumReserveAmount",minimumReserveAmount);
         result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("summary",map("endingBalance",null));result.put("dailyRisk",null);result.put("monthlyRisk",null);
         result.put("costComponents",p.costComponents().stream().map(c->map("componentId",ids.get(c.componentId()),"driver",c.driver(),"category",c.category(),
@@ -102,7 +106,9 @@ public class TwinViewService {
         result.put("currentMonthBasis",map("month",base.toString(),"monthStartBalance",null,"actualThrough",f.header().asOf(),
                 "actualCashIn",known?current.cashIn():null,"actualCashOut",known?current.cashOut():null,
                 "expectedCashIn",first==null?null:first.remainingCashIn(),"expectedCashOut",first==null?null:first.remainingCashOut(),"dataStatus",p.forecastBasis().dataQuality().cashCoverage()));
-        result.put("notice","관측 자료와 가정에 따른 부분 예상입니다. 현금 흐름과 위험 계산은 준비되지 않았습니다.");
+        result.put("notice",f.estimated()!=null && f.estimated().readiness().monthly()?
+                "최근 자료로 기본 예상 입력을 만들었습니다. 실제 계산 완료 상태와 추정 근거를 함께 확인해 주세요.":
+                "관측 자료와 가정에 따른 부분 예상입니다. 현금 흐름과 위험 계산은 준비되지 않았습니다.");
         return result;
     }
     /* label 은 동결된 거래처 정규화명이고 nextExpectedAt 은 기준 시각 이후 첫 발생일이다 (S15P21A308-492).
@@ -115,8 +121,18 @@ public class TwinViewService {
     }
     private static Map<String,Object> common(Frozen f) {
         var result=map("twinVersion",f.header().versionNo(),"asOf",f.header().asOf(),"baseDate",date(f.header().asOf()),
-                "availability","INCOMPLETE","simulationReady",simulationReady(f.projection()),"limitations",limitations(f.projection()));
-        result.put("readiness",f.approved()==null?map("monthly",false,"daily",false,"limitations",limitations(f.projection())):f.approved().readiness());
+                "availability","INCOMPLETE","simulationReady",f.estimated()!=null?f.estimated().readiness().monthly():simulationReady(f.projection()),"limitations",limitations(f.projection()));
+        result.put("readiness",f.estimated()!=null?f.estimated().readiness():f.approved()==null?map("monthly",false,"daily",false,"limitations",limitations(f.projection())):f.approved().readiness());
+        result.put("inputVersion",f.estimated()!=null?3:f.approved()!=null?2:1);
+        if(f.estimated()!=null) {
+            var e=f.estimated();result.put("assumptionVersion",e.assumptionVersion());
+            result.put("estimatedAssumptions",e.assumptions());
+            String mode=e.evidence().stream().anyMatch(item->item.itemId().equals("source-schedules") && item.origin()==com.ssafy.apseogage.financial.twin.domain.FrozenEstimatedBaseline.Origin.SOURCE_DOCUMENTED)
+                    ?"SOURCE_DOCUMENTED":"UNKNOWN";
+            result.put("estimationProvenance",map("inputVersion",3,"origin",e.origin(),"evidence",e.evidence(),"scheduleMode",mode));
+            result.put("limitations",limitations(f.projection()).stream().filter(s->!s.equals("ASSUMPTIONS_UNAVAILABLE")
+                    && !s.equals("SCHEDULE_PUBLIC_IDENTIFIERS_UNAVAILABLE")).toList());
+        }
         if(f.approved()!=null) {
             result.put("assumptionVersion",f.approved().assumptionVersion());
             result.put("limitations",limitations(f.projection()).stream().filter(s->!s.equals("ASSUMPTIONS_UNAVAILABLE") && !s.equals("SCHEDULE_PUBLIC_IDENTIFIERS_UNAVAILABLE")).toList());

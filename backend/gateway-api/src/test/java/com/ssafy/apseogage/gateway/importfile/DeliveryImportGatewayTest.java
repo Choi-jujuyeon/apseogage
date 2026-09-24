@@ -77,6 +77,17 @@ class DeliveryImportGatewayTest {
             .andExpect(jsonPath("$.provenance.datasetVersion").value("v1")).andExpect(jsonPath("$.provenance.privateField").doesNotExist());
         assertThat(body).contains("name=\"provenance\"",origin);
     }
+    @Test void forwardsDocumentedFixtureStatementsThroughAuthenticatedExistingImport() throws Exception {
+        response="{\"validationId\":\"val_seed\",\"importType\":\"DELIVERY_SETTLEMENT\",\"totalRows\":1,\"validRows\":1,\"errorRows\":0}";
+        String origin="{\"kind\":\"TEST_FIXTURE\",\"datasetVersion\":\"2.1.0\",\"manifestHash\":\""+"a".repeat(64)+"\"}";
+        mvc.perform(multipart(base+store+"/validate").file(new MockMultipartFile("file","settlements.json","application/json","{\"rows\":[]}".getBytes(StandardCharsets.UTF_8)))
+            .param("importType","DELIVERY_SETTLEMENT").param("platform","SEED_DOCUMENTED_V1").param("provenance",origin)
+            .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.validationId").value("val_seed"));
+        assertThat(body).contains("SEED_DOCUMENTED_V1",origin);
+        assertThat(headers.get("X-business-id")).containsExactly("31");
+        assertThat(headers.get("X-store-id")).containsExactly("41");
+    }
     @Test void inaccessibleStoreNeverReachesFinancial() throws Exception {
         mvc.perform(get(base+"/stores/str_other/imports/imp_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isNotFound());assertThat(calls).isZero();

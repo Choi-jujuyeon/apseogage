@@ -1,13 +1,20 @@
 import type { components } from '@/shared/api'
-import type { ApprovedAssumptions } from './assumptions'
-import { transactionCategories, type TransactionCategory } from '@/features/transaction-review/model'
+import type { ApprovedAssumptions, EstimatedAssumptions } from './assumptions'
+import {
+  transactionCategories,
+  type TransactionCategory,
+} from '@/features/transaction-review/model'
 
 export interface TwinScope {
   userId: string
   businessId: string
   storeId: string
 }
-export type DiagnosticCategory = { category: TransactionCategory; monthlyAverage: number; transactionCount: number }
+export type DiagnosticCategory = {
+  category: TransactionCategory
+  monthlyAverage: number
+  transactionCount: number
+}
 // Additive 481 response fields; absence remains compatible with older servers/snapshots.
 // 생성 타입(schema.d.ts)도 같은 필드를 선택 필드로 선언하므로 Omit 으로 걷어내고
 // category 를 TransactionCategory 로 좁힌 프론트 타입으로 덮어쓴다. 교차(&)로 두면
@@ -19,16 +26,58 @@ export type TwinDiagnostic = Omit<
   monthlyAverageNetCashFlow?: number | null
   monthlyAverageCashOutByCategory?: DiagnosticCategory[] | null
 }
-export type Twin = Omit<components['schemas']['TwinViewResponse'], 'assumptions' | 'diagnostic'> & {
-  assumptions?: ApprovedAssumptions | null
-  diagnostic?: TwinDiagnostic
+export type EstimationProvenance = {
+  inputVersion: 3
+  origin: 'SYSTEM_ESTIMATED'
+  scheduleMode?: 'SOURCE_DOCUMENTED' | 'UNKNOWN'
+  evidence: {
+    itemId: string
+    origin: 'SYSTEM_ESTIMATED' | 'SOURCE_DOCUMENTED' | 'USER_CONFIRMED'
+    method: string
+    sourceRefs: { sourceRef: string; observedAt: string }[]
+    limitations: string[]
+  }[]
 }
-export type FrozenHeldCardEvidence = { evidenceKey: string; sourceId: string; kind: 'TRANSACTION' | 'BILL'; amount: number; date: string; status: string; billed: boolean; paymentStatus: string }
-export type FrozenDataProvenance = { kinds: string[]; testDataBased: boolean; datasets: { datasetVersion: string; manifestHash: string }[] }
-export type Baseline = Omit<components['schemas']['TwinBaselineResponse'], 'assumptions' | 'forecastBasis'> & {
-  assumptions?: ApprovedAssumptions | null
-  forecastBasis?: (components['schemas']['ForecastBasis'] & { dataProvenance?: FrozenDataProvenance; heldCardEvidence?: FrozenHeldCardEvidence[] }) | null
+type EstimatedFields = {
+  estimatedAssumptions?: EstimatedAssumptions | null
+  estimationProvenance?: EstimationProvenance | null
 }
+export type Twin = Omit<
+  components['schemas']['TwinViewResponse'],
+  'assumptions' | 'diagnostic' | 'estimatedAssumptions' | 'estimationProvenance'
+> &
+  EstimatedFields & {
+    assumptions?: ApprovedAssumptions | null
+    diagnostic?: TwinDiagnostic
+  }
+export type FrozenHeldCardEvidence = {
+  evidenceKey: string
+  sourceId: string
+  kind: 'TRANSACTION' | 'BILL'
+  amount: number
+  date: string
+  status: string
+  billed: boolean
+  paymentStatus: string
+}
+export type FrozenDataProvenance = {
+  kinds: string[]
+  testDataBased: boolean
+  datasets: { datasetVersion: string; manifestHash: string }[]
+}
+export type Baseline = Omit<
+  components['schemas']['TwinBaselineResponse'],
+  'assumptions' | 'forecastBasis' | 'estimatedAssumptions' | 'estimationProvenance'
+> &
+  EstimatedFields & {
+    assumptions?: ApprovedAssumptions | null
+    forecastBasis?:
+      | (components['schemas']['ForecastBasis'] & {
+          dataProvenance?: FrozenDataProvenance
+          heldCardEvidence?: FrozenHeldCardEvidence[]
+        })
+      | null
+  }
 export type Calculation = components['schemas']['TwinBaselineCalculation']
 export type SavedAssumptions = Omit<
   components['schemas']['TwinAssumptionSaveResponse'],
@@ -84,12 +133,19 @@ export function checkedTwin(value: Twin, scope: TwinScope, version?: number): Tw
     amounts(row, ['cashIn', 'cashOut', 'netCashFlow'])
   if (d.monthlyAverageNetCashFlow !== undefined) requireMoney(d.monthlyAverageNetCashFlow)
   if (d.monthlyAverageCashOutByCategory != null) {
-    if (!Array.isArray(d.monthlyAverageCashOutByCategory)) throw new Error('비용 집계를 확인할 수 없어요.')
+    if (!Array.isArray(d.monthlyAverageCashOutByCategory))
+      throw new Error('비용 집계를 확인할 수 없어요.')
     const seen = new Set<string>()
     for (const row of d.monthlyAverageCashOutByCategory) {
-      if (!row || !transactionCategories.includes(row.category) || seen.has(row.category) ||
-          !Number.isSafeInteger(row.monthlyAverage) || row.monthlyAverage < 0 ||
-          !Number.isSafeInteger(row.transactionCount) || row.transactionCount < 0)
+      if (
+        !row ||
+        !transactionCategories.includes(row.category) ||
+        seen.has(row.category) ||
+        !Number.isSafeInteger(row.monthlyAverage) ||
+        row.monthlyAverage < 0 ||
+        !Number.isSafeInteger(row.transactionCount) ||
+        row.transactionCount < 0
+      )
         throw new Error('비용 집계를 확인할 수 없어요.')
       seen.add(row.category)
     }

@@ -74,6 +74,13 @@ class BaselineCalculationTest {
         assertThat(result).containsEntry("minimumReserveAmount",0L).containsEntry("asOf","2026-09-17T00:00:00Z");
     }
 
+    @Test void estimateEventFreezesAndCompletesWithoutApproval() {
+        snapshot=com.ssafy.apseogage.simulation.engine.infrastructure.EstimatedBaselineInputAdapterTest.estimated();
+        var p=payload();p.put("baselineCalculation",Map.of("userId",7L,"requestId","baseline-18","inputVersion",3));
+        service.onTwinUpdated(event(p),p);worker.runNext();assertThat(status()).isEqualTo("SUCCEEDED");
+        assertThat(service.result(77,42,18)).containsEntry("inputVersion",3L);
+        assertThat(repository.find(77,42,18).orElseThrow().inputJson()).contains("estimatedBaseline").doesNotContain("approvedByUserId","confirmedAt");
+    }
     @Test void duplicateEventsNeverOverwriteSuccessOrRefetchInput() {
         var p=payload();var e=event(p);service.onTwinUpdated(e,p);service.onTwinUpdated(e,p);
         worker.runNext();String saved=mapper.writeValueAsString(service.result(77,42,18));
@@ -87,7 +94,7 @@ class BaselineCalculationTest {
         for(var field:List.of("storeId","twinVersion")) {
             var p=payload();p.put(field,0L);assertThatThrownBy(()->service.onTwinUpdated(event(p),p)).isInstanceOf(IllegalArgumentException.class);
         }
-        var p=payload();p.put("baselineCalculation",Map.of("userId",7,"requestId","baseline-18","inputVersion",3));
+        var p=payload();p.put("baselineCalculation",Map.of("userId",7,"requestId","baseline-18","inputVersion",4));
         assertThatThrownBy(()->service.onTwinUpdated(event(p),p)).isInstanceOf(IllegalArgumentException.class);
         assertThat(status()).isEqualTo("NOT_REQUESTED");
         assertThat(jdbc.queryForObject("select count(*) from simulation.processed_event where processor='baseline-calculation'",Integer.class)).isZero();

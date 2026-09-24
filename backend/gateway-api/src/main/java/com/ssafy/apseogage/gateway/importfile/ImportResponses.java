@@ -25,7 +25,7 @@ public final class ImportResponses {
     @Schema(name="ImportValidationRequest",requiredProperties={"file","importType","platform"})
     public record Upload(@Schema(type="string",format="binary") String file,
         @Schema(allowableValues={"DELIVERY_SETTLEMENT","POS_STANDARD"}) String importType,
-        @Schema(allowableValues={"COUPANG_EATS","POS_STANDARD"}) String platform,
+        @Schema(allowableValues={"COUPANG_EATS","POS_STANDARD","SEED_DOCUMENTED_V1"}) String platform,
         @Schema(description="Optional JSON string: kind USER_FILE or TEST_FIXTURE, datasetVersion and manifestHash for fixtures") String provenance) {
         public Upload(String file,String importType,String platform){this(file,importType,platform,null);}
     }

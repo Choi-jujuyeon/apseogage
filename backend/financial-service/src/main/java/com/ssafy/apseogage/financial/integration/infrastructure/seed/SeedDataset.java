@@ -142,6 +142,10 @@ public final class SeedDataset {
 		metadata.put("seedVersion", fixture.seedVersion());
 		metadata.put("seedCategory", tx.category());
 		metadata.put("balanceAfter", tx.balanceAfter());
+		var account = fixture.cashAccounts().stream().filter(a -> a.externalAccountId().equals(tx.externalAccountId())).findFirst().orElseThrow();
+		metadata.put("externalAccountId", account.externalAccountId());
+		metadata.put("bankCode", account.bankCode());
+		metadata.put("currency", account.currency());
 		return new NormalizedTransaction(
 				businessId, ProviderCode.MOCK, tx.externalAccountId(),
 				externalRecordId("BANK_TRANSACTION", tx.sourceRecordId()),

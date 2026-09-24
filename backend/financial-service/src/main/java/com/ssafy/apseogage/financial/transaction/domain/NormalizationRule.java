@@ -43,7 +43,10 @@ public enum NormalizationRule {
 	POS_SALE(2, "field-mapping §7.1"),
 
 	/** POS 매출 + 승인 가정 → {@code SETTLEMENT} 예정 이벤트. */
-	SETTLEMENT_EXPECTATION(1, "field-mapping §8.1");
+	SETTLEMENT_EXPECTATION(1, "field-mapping §8.1"),
+
+	/** Verified synthetic provider statement, with no user approval. */
+	SOURCE_SETTLEMENT(1, "field-mapping §8.2");
 
 	/** {@code event_metadata} 의 변환기 식별자 키. field-mapping §0.2 가 정본이다. */
 	public static final String METADATA_NORMALIZER_ID = "normalizerId";

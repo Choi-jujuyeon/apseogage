@@ -39,6 +39,13 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 		this.datasets = datasets;
 	}
 
+	/** Collection follows the source's persisted identity, even after the configured demo changes. */
+	public MockFinancialAccountAdapter forSeed(String version) {
+		if (version == null || version.equals(datasets.seedVersion())) return this;
+		return new MockFinancialAccountAdapter(new SeedDatasets(
+			com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixtureLoader.fromClasspath(version)));
+	}
+
 	@Override
 	public ProviderCode provider() {
 		return ProviderCode.MOCK;

@@ -21,7 +21,15 @@ final class BaselineResult {
     static Map<String,Object> metadata(Row row,ApprovedBaselineInputAdapter.Adapted input) {
         var result=empty(row.businessId(),row.storeId(),row.twinVersion());
         var p=input.projection();var basis=p.baselineProvenance();
-        result.put("asOf",basis.asOf().toString());result.put("inputVersion",2);
+        result.put("asOf",basis.asOf().toString());result.put("inputVersion",input.inputVersion());
+        if(input.inputVersion()==3) {
+            var evidence=(List<?>)input.estimatedBaseline().get("evidence");
+            String mode=evidence.stream().anyMatch(item->item instanceof Map<?,?> e
+                    && "source-schedules".equals(e.get("itemId")) && "SOURCE_DOCUMENTED".equals(e.get("origin")))
+                    ?"SOURCE_DOCUMENTED":"UNKNOWN";
+            result.put("estimationProvenance",Map.of("inputVersion",3,"origin",input.estimatedBaseline().get("origin"),
+                    "evidence",evidence,"scheduleMode",mode));
+        }
         result.put("assumptionVersion",basis.assumptionVersion());result.put("modelVersion",basis.modelVersion());
         result.put("minimumReserveAmount",input.frozenReserve());result.put("limitations",p.monthly().limitations());
         return result;

@@ -8,6 +8,27 @@ import { Chapter, EditButton } from './ReportSections'
 import { ComparisonChart } from './ComparisonChart'
 import { loadSimulationDaily, type SimulationReport } from './result-api'
 
+function frozenObservedCash(report?: SimulationReport) {
+  if (!report) return null
+  const { month, actualThrough, monthStartBalance, actualCashIn, actualCashOut } = report.currentMonthBasis
+  const observedDate = actualThrough?.slice(0, 10)
+  if (
+    month !== report.basis.baseMonth ||
+    !actualThrough ||
+    !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(actualThrough) ||
+    !observedDate ||
+    observedDate.slice(0, 7) !== month ||
+    observedDate > report.basis.baseDate ||
+    !Number.isFinite(Date.parse(actualThrough)) ||
+    new Date(observedDate).toISOString().slice(0, 10) !== observedDate ||
+    ![monthStartBalance, actualCashIn, actualCashOut].every(Number.isSafeInteger)
+  ) return null
+  const total = BigInt(monthStartBalance!) + BigInt(actualCashIn!) - BigInt(actualCashOut!)
+  return total >= BigInt(Number.MIN_SAFE_INTEGER) && total <= BigInt(Number.MAX_SAFE_INTEGER)
+    ? Number(total)
+    : null
+}
+
 export function ResultFinancialSections({
   report,
   reason,
@@ -41,9 +62,12 @@ export function ResultFinancialSections({
     INFEASIBLE: '현금 부족 또는 실행 제약을 확인해 주세요.',
     NOT_EVALUABLE: '평가에 필요한 자료가 부족해요.',
   }
-  const values = [null, report?.dailyRisk.minimumBalance, report?.summary.endingBalance]
+  const observedCash = frozenObservedCash(report)
+  const values = [observedCash, report?.dailyRisk.minimumBalance, report?.summary.endingBalance]
   const notes = [
-    '마지막 확인 잔액은 제공되지 않았어요.',
+    observedCash == null
+      ? '마지막 확인 잔액은 제공되지 않았어요.'
+      : `${report!.currentMonthBasis.actualThrough!.slice(0, 10)}까지 확인된 현금 잔액 · 이 결과의 기준 자료`,
     report
       ? `${report.dailyRisk.minimumBalanceAt} · 30일 일별 최저 잔액`
       : '일별 잔액 자료를 확인할 수 없어요.',

@@ -186,6 +186,7 @@ class SyncJobWorkerTest {
 	@Test
 	@DisplayName("오늘 개설한 단일 계좌의 완료 수집은 요청한 36개월이 아닌 개설일부터 기록한다")
 	void newlyOpenedAccountDoesNotClaimRequestedHistory() {
+		jdbc.update("UPDATE financial.data_source SET seed_version='1.1.0' WHERE data_source_id=?",dataSourceId);
 		String jobId = insertQueued();
 		LocalDate requestedFrom = jdbc.queryForObject("SELECT range_start_at FROM financial.sync_job WHERE public_id = ?",
 				Instant.class, jobId).atZone(ZoneId.of("Asia/Seoul")).toLocalDate();

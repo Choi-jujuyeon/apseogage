@@ -36,7 +36,7 @@ public class DeliveryImportGatewayController {
     @Autowired public DeliveryImportGatewayController(GatewayUserContext context,RestDeliveryImportClient client,RestTwinClient twinClient) {
         this.context=context;this.client=client;this.twinClient=twinClient;
     }
-    @Operation(summary="파일 검증 (IMP-01)",description="DELIVERY_SETTLEMENT / COUPANG_EATS XLSX 또는 POS_STANDARD / POS_STANDARD CSV, 최대 20 MiB. 원본 저장 후 검증 ID를 반환한다.")
+    @Operation(summary="파일 검증 (IMP-01)",description="COUPANG_EATS XLSX, POS_STANDARD CSV 또는 수집 근거가 있는 TEST_FIXTURE SEED_DOCUMENTED_V1 정산 JSON. 최대 20 MiB.")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required=true,content=@Content(mediaType=MediaType.MULTIPART_FORM_DATA_VALUE,schema=@Schema(implementation=Upload.class)))
     @PostMapping(value="/stores/{storeId}/imports/validate",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Validation validate(@PathVariable String businessId,@PathVariable String storeId,
@@ -191,6 +191,7 @@ public class DeliveryImportGatewayController {
     }
     private static boolean supportedPair(String importType,String platform) {
         return ("DELIVERY_SETTLEMENT".equals(importType) && "COUPANG_EATS".equals(platform))
-            || ("POS_STANDARD".equals(importType) && "POS_STANDARD".equals(platform));
+            || ("POS_STANDARD".equals(importType) && "POS_STANDARD".equals(platform))
+            || ("DELIVERY_SETTLEMENT".equals(importType) && "SEED_DOCUMENTED_V1".equals(platform));
     }
 }

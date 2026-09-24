@@ -52,6 +52,8 @@ tasks.register('baselineE2e', Test) {
 	systemProperty 'baseline.e2e.seedAcceptance', providers.gradleProperty('seedPublicAcceptance').getOrElse('false')
 	systemProperty 'baseline.e2e.heldCard', providers.gradleProperty('heldCardE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.cafeSeed', providers.gradleProperty('cafeSeedE2e').getOrElse('false')
+	systemProperty 'baseline.e2e.cafeAutoBaseline', providers.gradleProperty('cafeAutoBaselineE2e').getOrElse('false')
+	systemProperty 'baseline.e2e.cafeAutoDirectory', providers.gradleProperty('cafeAutoDirectory').getOrElse('')
 	systemProperty 'baseline.e2e.cafeAnomaly', providers.gradleProperty('cafeAnomalyE2e').getOrElse('false')
 	systemProperty 'baseline.e2e.cafeAnomalyDirectory', providers.gradleProperty('cafeAnomalyDirectory').getOrElse('')
 	systemProperty 'baseline.e2e.holdSeconds', providers.gradleProperty('baselineE2eHoldSeconds').getOrElse('0')
