@@ -23,6 +23,15 @@ export type ApprovedAssumptions = Omit<
   })[]
   taxReserveAmount?: number | null
 }
+/** Calculation values are not a user's consent; confirmations are intentionally absent. */
+export type EstimatedAssumptions = Omit<ApprovedAssumptions, 'confirmations' | 'revenue'> & {
+  revenue: Omit<
+    ApprovedAssumptions['revenue'],
+    'acceptedPartialHistory' | 'confirmedClosedDates'
+  > & {
+    closedDates: string[]
+  }
+}
 export type CostDraft = Omit<
   ApprovedAssumptions['costs'][number],
   'amount' | 'rate' | 'paymentDay' | 'paymentMonthOffset'
@@ -212,22 +221,26 @@ export function createDraft(
   baseDate: string,
   saved?: ApprovedAssumptions | null,
   proposal?: DraftProposal | null,
+  estimated?: EstimatedAssumptions | null,
 ): AssumptionDraft {
   const { effectiveFrom, effectiveTo } = approvalPeriod(baseDate)
+  const values = saved ?? estimated
   return {
-    effectiveFrom: saved?.effectiveFrom ?? effectiveFrom,
-    effectiveTo: saved?.effectiveTo ?? effectiveTo,
-    growth: percentageText(saved?.revenue.monthlyGrowthRate),
+    effectiveFrom: values?.effectiveFrom ?? effectiveFrom,
+    effectiveTo: values?.effectiveTo ?? effectiveTo,
+    growth: percentageText(values?.revenue.monthlyGrowthRate),
     partial: saved?.revenue.acceptedPartialHistory ?? false,
     seasonality: Object.fromEntries(
-      Object.entries(saved?.revenue.seasonality ?? {}).map(([k, v]) => [k, v.text]),
+      Object.entries(values?.revenue.seasonality ?? {}).map(([k, v]) => [k, v.text]),
     ),
-    closedDates: saved?.revenue.confirmedClosedDates.join(', ') ?? '',
-    remainingRevenue: text(saved?.revenue.currentDay?.remainingRevenue),
-    currentDayDate: saved?.revenue.currentDay?.date ?? baseDate,
+    closedDates:
+      (saved ? saved.revenue.confirmedClosedDates : estimated?.revenue.closedDates)?.join(', ') ??
+      '',
+    remainingRevenue: text(values?.revenue.currentDay?.remainingRevenue),
+    currentDayDate: values?.revenue.currentDay?.date ?? baseDate,
     // 저장된 값이 있으면 그것을 쓴다. 사용자가 고친 값을 제안이 덮으면 안 된다.
     costs:
-      saved?.costs.map((c) => ({
+      values?.costs.map((c) => ({
         ...c,
         amount: text(c.amount),
         rate: percentageText(c.rate),
@@ -237,7 +250,7 @@ export function createDraft(
       proposal?.costs ??
       [],
     receipts:
-      saved?.receipts.map((r) => ({
+      values?.receipts.map((r) => ({
         ...r,
         share: percentageText(r.share),
         feeRate: percentageText(r.feeRate),
@@ -245,7 +258,7 @@ export function createDraft(
       })) ??
       proposal?.receipts ??
       [],
-    payments: saved?.otherPayments.map((p) => ({ ...p, amount: text(p.amount) })) ?? [],
+    payments: values?.otherPayments.map((p) => ({ ...p, amount: text(p.amount) })) ?? [],
     confirmations: saved
       ? { ...saved.confirmations }
       : {
@@ -257,7 +270,31 @@ export function createDraft(
           cashScope: 'UNKNOWN',
           reconciliation: 'UNKNOWN',
         },
-    taxReserve: text(saved?.taxReserveAmount),
+    taxReserve: text(values?.taxReserveAmount),
+  }
+}
+/** Schema3 dated schedules cannot be converted to schema2 fixed delays implicitly. */
+export function manualReplacementDraft(draft: AssumptionDraft): AssumptionDraft {
+  return {
+    ...draft,
+    costs: draft.costs.map((cost) => ({
+      ...cost,
+      paymentDay: '',
+      paymentMonthOffset: '',
+      currentMonthPayment: 'UNKNOWN',
+    })),
+    receipts: [],
+    payments: [],
+    confirmations: {
+      operatingCosts: 'UNKNOWN',
+      receipts: 'UNKNOWN',
+      debtPayments: 'UNKNOWN',
+      taxPayments: 'UNKNOWN',
+      otherPayments: 'UNKNOWN',
+      cashScope: 'UNKNOWN',
+      reconciliation: 'UNKNOWN',
+    },
+    partial: false,
   }
 }
 function integer(text: string, label: string, max = Number.MAX_SAFE_INTEGER, min = 0): number {
@@ -296,12 +333,19 @@ export function draftPayload(d: AssumptionDraft): {
 } {
   for (const payment of d.payments) {
     if (!payment.heldCardEvidenceKey) continue
-    if (!payment.heldCardPaymentTreatment) throw new Error('보유 카드 근거의 처리 방식을 명시해 주세요.')
+    if (!payment.heldCardPaymentTreatment)
+      throw new Error('보유 카드 근거의 처리 방식을 명시해 주세요.')
     if (payment.category !== 'OTHER' || payment.state !== 'PENDING' || payment.replacesSourceKey)
       throw new Error('보유 카드 근거는 확인한 기타 미지급 일정에만 연결할 수 있어요.')
-    if (payment.heldCardPaymentTreatment === 'REPLACES_COST_OCCURRENCE' && !payment.replacesCostOccurrence)
+    if (
+      payment.heldCardPaymentTreatment === 'REPLACES_COST_OCCURRENCE' &&
+      !payment.replacesCostOccurrence
+    )
       throw new Error('대체할 운영 비용과 발생 월을 선택해 주세요.')
-    if (payment.heldCardPaymentTreatment === 'ADDITIONAL_OBLIGATION' && payment.replacesCostOccurrence)
+    if (
+      payment.heldCardPaymentTreatment === 'ADDITIONAL_OBLIGATION' &&
+      payment.replacesCostOccurrence
+    )
       throw new Error('추가 의무에는 운영 비용 대체 대상을 지정할 수 없어요.')
   }
   const assumptions: ApprovedAssumptions = {

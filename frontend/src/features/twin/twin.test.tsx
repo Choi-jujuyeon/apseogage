@@ -18,6 +18,11 @@ function TwinCalculationHarness() {
   return <TwinCalculationState state={state} />
 }
 
+function TwinReadinessHarness() {
+  const state = useTwin()
+  return <div>{state.loading ? '조회 중' : state.simulationReady ? '실행 허용' : '실행 차단'}</div>
+}
+
 const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
 const months = [
   '2026-09',
@@ -443,6 +448,24 @@ describe('public partial Twin', () => {
     expect(add).toBeEnabled()
     fireEvent.click(add)
     expect(onPlanned).toHaveBeenCalled()
+  })
+  it.each(['PENDING', 'FAILED', undefined])('blocks automatic inputs without successful calculation: %s', async (status) => {
+    const previous = route
+    route = (url, init) => {
+      const fields = {
+        inputVersion: 3,
+        simulationReady: true,
+        estimationProvenance: { inputVersion: 3, origin: 'SYSTEM_ESTIMATED', evidence: [] },
+        calculation: status ? { status, retryable: false } : undefined,
+      }
+      if (url.includes('/baseline?')) return json({ ...baselineFixture, ...fields })
+      if (url.includes('/twins/')) return json({ ...twinFixture, ...fields })
+      return previous(url, init)
+    }
+    mount(<TwinReadinessHarness />)
+    await waitFor(() => expect(screen.queryByText('조회 중')).not.toBeInTheDocument())
+    expect(screen.getByText('실행 차단')).toBeVisible()
+    expect(requests.filter((r) => r.init?.method === 'PUT' || r.init?.method === 'POST')).toHaveLength(0)
   })
   it('bounds reconciliation of a persistently mixed completed pair to thirty refreshes', async () => {
     vi.useFakeTimers()

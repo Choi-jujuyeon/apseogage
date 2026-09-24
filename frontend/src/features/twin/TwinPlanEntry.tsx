@@ -7,47 +7,134 @@ import styles from './twin.module.css'
 
 export function TwinPlanGate({ children }: { children: ReactNode }) {
   const state = useTwin()
-  const [editing, setEditing] = useState(false)
-  const calculation = state.data?.baseline.calculation
-  const pending = state.calculationReconciling || [
-    calculation?.status, state.data?.twin.calculation?.status,
-  ].some(status => status === 'PENDING' || status === 'RUNNING')
-  if (state.simulationReady) return <>{children}</>
+  return <TwinPlanGateWithState state={state}>{children}</TwinPlanGateWithState>
+}
+
+export function TwinPlanGateWithState({
+  children,
+  state,
+}: {
+  children: ReactNode
+  state: ReturnType<typeof useTwin>
+}) {
+  const identity =
+    !state.loading && !state.error && state.scope && state.data
+      ? `${twinScopeKey(state.scope)}:${state.data.twin.twinVersion}`
+      : undefined
   return (
-    <div className={styles.report}>
-      <TwinNotice state={state} />
-      {state.data && !state.error && !state.loading && (
-        <section className={styles.section}>
-          <h1 className={styles.heading}>시뮬레이션 준비하기</h1>
-          <p className={styles.note}>비용·정산·지급 조건을 확인하면 현금 예상을 계산해요. 준비가 끝나면 계획 만들기를 이어갈 수 있어요.</p>
-          {pending && <p role="status" className={styles.note}>
-            {state.delayed ? '계산이 지연되고 있어요. 잠시 후 다시 확인해 주세요.' : '현금 예상을 계산하고 있어요. 완료되면 다음 화면으로 이어져요.'}
-          </p>}
-          {!pending && calculation?.status === 'FAILED' && <p role="status" className={styles.note}>현금 예상 계산을 완료하지 못했어요.</p>}
-          {!pending && <button className={styles.button} onClick={() => setEditing(true)}>가정 확인하고 준비하기</button>}
-          {calculation?.status === 'FAILED' && calculation.retryable && !pending && (
-            <button className={styles.button} disabled={state.retrying} onClick={() => void state.retryCalculation()}>
-              {state.retrying ? '재시도 확인 중…' : '계산 다시 시도'}
-            </button>
+    <TwinPlanGateForIdentity key={identity ?? ''} state={state} identity={identity}>
+      {children}
+    </TwinPlanGateForIdentity>
+  )
+}
+
+function TwinPlanGateForIdentity({
+  children,
+  state,
+  identity,
+}: {
+  children: ReactNode
+  state: ReturnType<typeof useTwin>
+  identity: string | undefined
+}) {
+  const [editing, setEditing] = useState(false)
+  const userConfirmed = !!state.data?.twin.assumptions
+  const automatic =
+    !userConfirmed && state.data?.baseline.estimationProvenance?.origin === 'SYSTEM_ESTIMATED'
+  const calculation = state.data?.baseline.calculation
+  const pending =
+    state.calculationReconciling ||
+    [calculation?.status, state.data?.twin.calculation?.status].some(
+      (status) => status === 'PENDING' || status === 'RUNNING',
+    )
+  return (
+    <>
+      {state.simulationReady ? (
+        <>
+          {state.scope && state.data && (
+            <p className={styles.note}>
+              {automatic
+                ? '최근 자료를 바탕으로 기본 예상을 만들었어요.'
+                : userConfirmed
+                  ? '사용자가 확인한 조건으로 기본 예상을 만들었어요.'
+                  : '기본 예상의 조건을 확인할 수 있어요.'}{' '}
+              {state.data?.baseline.forecastBasis?.dataProvenance?.testDataBased &&
+                '테스트 자료 기반 · '}
+              <button className={styles.retry} onClick={() => setEditing(true)}>
+                예상 근거·가정 수정
+              </button>
+            </p>
           )}
-          <button className={styles.retry} onClick={state.refresh}>계산 상태 새로고침</button>
-          {state.retryError && <p role="alert" className={styles.note}>{state.retryError}</p>}
-        </section>
+          {children}
+        </>
+      ) : (
+        <div className={styles.report}>
+          <TwinNotice state={state} />
+          {state.data && !state.error && !state.loading && (
+            <section className={styles.section}>
+              <h1 className={styles.heading}>시뮬레이션 준비하기</h1>
+              <p className={styles.note}>
+                {automatic
+                  ? '수집된 자료로 기본 예상을 만들고 있어요. 부족한 조건이 있으면 필요한 항목만 확인해 주세요.'
+                  : '비용·정산·지급 조건을 확인하면 현금 예상을 계산해요. 준비가 끝나면 계획 만들기를 이어갈 수 있어요.'}
+              </p>
+              {pending && (
+                <p role="status" className={styles.note}>
+                  {state.delayed
+                    ? '계산이 지연되고 있어요. 잠시 후 다시 확인해 주세요.'
+                    : '현금 예상을 계산하고 있어요. 완료되면 다음 화면으로 이어져요.'}
+                </p>
+              )}
+              {!pending && calculation?.status === 'FAILED' && (
+                <p role="status" className={styles.note}>
+                  현금 예상 계산을 완료하지 못했어요.
+                </p>
+              )}
+              {!pending && (
+                <button className={styles.button} onClick={() => setEditing(true)}>
+                  가정 확인하고 준비하기
+                </button>
+              )}
+              {calculation?.status === 'FAILED' && calculation.retryable && !pending && (
+                <button
+                  className={styles.button}
+                  disabled={state.retrying}
+                  onClick={() => void state.retryCalculation()}
+                >
+                  {state.retrying ? '재시도 확인 중…' : '계산 다시 시도'}
+                </button>
+              )}
+              <button className={styles.retry} onClick={state.refresh}>
+                계산 상태 새로고침
+              </button>
+              {state.retryError && (
+                <p role="alert" className={styles.note}>
+                  {state.retryError}
+                </p>
+              )}
+            </section>
+          )}
+        </div>
       )}
-      {editing && state.scope && state.data && !state.error && !state.loading && (
-        <TwinAssumptionsDialog
-          key={`${twinScopeKey(state.scope)}:${state.data.twin.twinVersion}`}
-          scope={state.scope}
-          twin={state.data.twin}
-          baseline={state.data.baseline}
-          onClose={() => setEditing(false)}
-          onSaved={version => {
-            setEditing(false)
-            state.selectVersion(version)
-          }}
-        />
-      )}
-    </div>
+      {editing &&
+        identity &&
+        state.scope &&
+        state.data &&
+        !state.error &&
+        !state.loading && (
+          <TwinAssumptionsDialog
+            key={`${twinScopeKey(state.scope)}:${state.data.twin.twinVersion}`}
+            scope={state.scope}
+            twin={state.data.twin}
+            baseline={state.data.baseline}
+            onClose={() => setEditing(false)}
+            onSaved={(version) => {
+              setEditing(false)
+              state.selectVersion(version)
+            }}
+          />
+        )}
+    </>
   )
 }
 export { ActivePlanDashboard as TwinPlanDashboard } from '@/features/dashboard/ActivePlanDashboard'

@@ -19,7 +19,7 @@ public final class FrozenDiagnosticReader {
         if (input == null) return projection;
         try {
             var evidence = mapper.readTree(input);
-            if (schemaVersion == 2) evidence = evidence.path("observation");
+            if (schemaVersion == 2 || schemaVersion == 3) evidence = evidence.path("observation");
             if (!evidence.path("actualCash").isArray() || !evidence.path("completeCashMonths").isArray()
                     || !evidence.path("asOf").isTextual()) return projection;
             var frozen = mapper.treeToValue(evidence, BaselineInput.class);

@@ -188,6 +188,59 @@ it('reads SIM-02 independently of AI failures and renders stored cash metrics wi
   expect(call[0]).toBe(`/api/v1/businesses/biz_real/stores/str_real/simulation-results/${id}`)
   expect(new Headers(call[1]?.headers).get('Authorization')).toBe('Bearer result-token')
 })
+it.each([
+  [{ monthStartBalance: 5_600_000, actualCashIn: 2_600_001, actualCashOut: 1_900_000 }, '6,300,001원'],
+  [{ monthStartBalance: -100_000, actualCashIn: 10_001, actualCashOut: 20_000 }, '-109,999원'],
+  [{ monthStartBalance: 0, actualCashIn: 0, actualCashOut: 0 }, '0원'],
+])('shows exact frozen observed cash from SIM-02, including a negative balance', async (amounts, expected) => {
+  const fetcher = stub(async () => Response.json({
+    ...report,
+    basis: { ...basis, baseDate: '2026-09-05' },
+    currentMonthBasis: { month: '2026-09', actualThrough: '2026-09-04', ...amounts },
+  }))
+  show()
+  const scenes = within(screen.getByRole('region', { name: '잔액 세 장면' }))
+  expect(await scenes.findByTitle(expected)).toBeVisible()
+  expect(scenes.getByText(/2026-09-04까지 확인된 현금 잔액/)).toBeVisible()
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/twins/current'))).toBe(false)
+})
+it('uses the date portion of a frozen ISO timestamp without shifting the observed day', async () => {
+  stub(async () => Response.json({
+    ...report,
+    basis: { ...basis, baseDate: '2026-09-05' },
+    currentMonthBasis: {
+      month: '2026-09', actualThrough: '2026-09-04T23:59:59+09:00',
+      monthStartBalance: 5_600_000, actualCashIn: 2_600_001, actualCashOut: 1_900_000,
+    },
+  }))
+  show()
+  const scenes = within(screen.getByRole('region', { name: '잔액 세 장면' }))
+  expect(await scenes.findByTitle('6,300,001원')).toBeVisible()
+  expect(scenes.getByText(/2026-09-04까지 확인된 현금 잔액/)).toBeVisible()
+})
+it.each([
+  ['missing amount', { actualCashOut: null }],
+  ['missing date', { actualThrough: undefined }],
+  ['different basis month', { month: '2026-10' }],
+  ['different observed month', { actualThrough: '2026-08-31' }],
+  ['observed date after result date', { actualThrough: '2026-09-06' }],
+  ['unsafe total', { monthStartBalance: Number.MAX_SAFE_INTEGER, actualCashIn: 1, actualCashOut: 0 }],
+])('keeps last observed cash unknown when frozen basis has %s', async (_reason, patch) => {
+  stub(async () => Response.json({
+    ...report,
+    basis: { ...basis, baseDate: '2026-09-05' },
+    currentMonthBasis: {
+      month: '2026-09', actualThrough: '2026-09-04',
+      monthStartBalance: 5_600_000, actualCashIn: 2_600_000, actualCashOut: 1_900_000,
+      ...patch,
+    },
+  }))
+  show()
+  await screen.findByText('서버가 계산한 최소 유지 잔액 미달')
+  const first = screen.getByText('마지막으로 확인한 통장 잔액').closest('.rc-cash-card')!
+  expect(within(first as HTMLElement).getByText('자료 없음')).toBeVisible()
+  expect(within(first as HTMLElement).getByText('마지막 확인 잔액은 제공되지 않았어요.')).toBeVisible()
+})
 it('loads stored SIM-03 daily details only when opened', async () => {
   const fetcher = stub()
   show()

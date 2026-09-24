@@ -1,5 +1,10 @@
 # Internal — Simulation Service
 
+2026-09-23 사용자 승인 후속: SIM-I06/07은 검증한 Financial envelope에 따라 inputVersion=2 또는 3을
+반환한다. schema 3의 estimationProvenance는 최초 동결 본문에서 보존하며 승인 메타데이터를 만들지
+않는다. 상세 계약은 [자동 기본 예상 입력](../baseline-completion.md)이다. 입력 범위·문맥·전체 해시
+검증, 최초 입력 재시도와 기존 Job 경계를 유지한다. REVIEW를 승격하지 않는다.
+
 ## 2026-09-19 · 311 저장 계획 관리 연결
 
 - `POST /internal/scenarios/{scenarioId}/copy`: 공개 SCN-06의 name/useLatestTwin을 받는다.

@@ -12,6 +12,56 @@ import static org.assertj.core.api.Assertions.*;
 class MockHeldCardAdapterTest {
     @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp;
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+    void currentPartialMonthCanReadDeclaredBillsWithoutClaimingFutureObservation(boolean hasBill) {
+        var base=SeedFixtureLoader.fromClasspath("2.0.0");
+        var cutoff=LocalDate.of(2026,9,22);
+        var bills=new java.util.ArrayList<>(base.heldCards().bills());
+        if(hasBill) bills.add(new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedHeldCardData.Bill(
+                base.heldCards().cards().getFirst().cardRef(),YearMonth.of(2026,9),3,LocalDate.of(2026,9,15),700,"UNPAID",null,null));
+        var cards=new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedHeldCardData(
+                base.heldCards().manifestHash(),base.heldCards().cards(),base.heldCards().transactions(),bills,base.periodStart(),cutoff);
+        var fixture=new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixture(
+                base.seedVersion(),base.inputSchemaVersion(),base.storeCode(),base.periodStart(),cutoff,base.baseMonth(),base.calendar(),
+                base.cashAccounts(),base.loanAccounts(),base.posRows(),base.settlements(),base.bankTransactions(),base.plannedExpenses(),cards);
+        var scoped=new MockHeldCardAdapter(new SeedDatasets(fixture));
+        var card=scoped.list(7,null).getFirst().cardId();
+        assertThat(scoped.seedOrigin().periodEnd()).isEqualTo(cutoff);
+        var observed=scoped.bills(7,null,card,YearMonth.of(2026,9),YearMonth.of(2026,9));
+        assertThat(observed).hasSize(hasBill?1:0);
+        if(hasBill) assertThat(observed.getFirst().totalAmount()).isEqualTo(700);
+        assertThatThrownBy(()->scoped.bills(7,null,card,YearMonth.of(2024,8),YearMonth.of(2024,9)))
+                .isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(()->scoped.bills(7,null,card,YearMonth.of(2026,10),YearMonth.of(2026,10)))
+                .isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(()->scoped.bills(7,null,card,YearMonth.of(2026,9),YearMonth.of(2026,8)))
+                .isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(()->scoped.bills(7,null,card,null,YearMonth.of(2026,9)))
+                .isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(()->scoped.bills(7,null,card,YearMonth.of(2026,9),null))
+                .isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(()->scoped.bills(8,null,card,YearMonth.of(2026,9),YearMonth.of(2026,9)))
+                .isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(()->scoped.transactions(7,null,card,cutoff.plusDays(1),cutoff.plusDays(1)))
+                .isInstanceOf(IntegrationException.class);
+    }
+
+    @Test void legacyGlobalCoverageDoesNotDeclarePartialMonthBillHistory() {
+        var base=SeedFixtureLoader.fromClasspath("2.0.0");
+        var cards=new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedHeldCardData(
+                base.heldCards().manifestHash(),base.heldCards().cards(),base.heldCards().transactions(),base.heldCards().bills());
+        var fixture=new com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedFixture(
+                base.seedVersion(),base.inputSchemaVersion(),base.storeCode(),base.periodStart(),LocalDate.of(2026,9,22),
+                base.baseMonth(),base.calendar(),base.cashAccounts(),base.loanAccounts(),base.posRows(),base.settlements(),
+                base.bankTransactions(),base.plannedExpenses(),cards);
+        var scoped=new MockHeldCardAdapter(new SeedDatasets(fixture));
+        var card=scoped.list(7,null).getFirst().cardId();
+        assertThat(scoped.bills(7,null,card,YearMonth.of(2026,8),YearMonth.of(2026,8))).isNotEmpty();
+        assertThatThrownBy(()->scoped.bills(7,null,card,YearMonth.of(2026,9),YearMonth.of(2026,9)))
+                .isInstanceOf(IntegrationException.class);
+    }
+
     @Test void bankFollowUpDoesNotClaimNewerCardCoverage() throws Exception {
         var root = java.nio.file.Path.of(getClass().getClassLoader().getResource("seed/2.0.0/manifest.json").toURI()).getParent();
         try (var paths = java.nio.file.Files.walk(root)) {
@@ -35,6 +85,8 @@ class MockHeldCardAdapterTest {
         assertThat(scoped.seedOrigin().periodEnd()).isEqualTo(LocalDate.of(2026,8,31));
         assertThatThrownBy(() -> scoped.transactions(7, null, scoped.list(7,null).getFirst().cardId(),
                 LocalDate.of(2026,9,1), LocalDate.of(2026,9,2))).isInstanceOf(IntegrationException.class);
+        assertThatThrownBy(() -> scoped.bills(7, null, scoped.list(7,null).getFirst().cardId(),
+                YearMonth.of(2026,9), YearMonth.of(2026,9))).isInstanceOf(IntegrationException.class);
     }
     private final MockHeldCardAdapter adapter = new MockHeldCardAdapter(
             new SeedDatasets(SeedFixtureLoader.fromClasspath("2.0.0")));

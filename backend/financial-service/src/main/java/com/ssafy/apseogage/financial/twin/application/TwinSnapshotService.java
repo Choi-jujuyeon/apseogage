@@ -100,7 +100,20 @@ public class TwinSnapshotService {
 			List<BaselineInput.CostComponent> costComponents,
 			List<BaselineProjection.OperatingExpense> baselineOperatingExpenseMonthly,
 			List<DebtBalanceReader.LoanBalance> debtSchedule,
-			com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approvedBaseline) {}
+			com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approvedBaseline,
+			com.ssafy.apseogage.financial.twin.domain.FrozenEstimatedBaseline estimatedBaseline) {
+        public Snapshot(long twinVersionId,long versionNo,Long storeId,java.time.Instant asOf,java.time.Instant sourceSyncedAt,
+                String confidenceLevel,Integer dataCoverageDays,long currentCashBalance,Long debtBalance,List<String> limitations,
+                List<TwinSnapshotReader.RecurringFlow> recurringFlows,List<TwinSnapshotReader.ExpectedFlow> expectedFlows,
+                int unclassifiedTransactionCount,int unmatchedSettlementCount,TwinSnapshotReader.MonthToDate monthToDate,
+                BaselineProjection.ForecastBasis forecastBasis,List<BaselineProjection.MonthlyBaseline> monthlyBaseline,
+                List<BaselineInput.CostComponent> costComponents,List<BaselineProjection.OperatingExpense> baselineOperatingExpenseMonthly,
+                List<DebtBalanceReader.LoanBalance> debtSchedule,com.ssafy.apseogage.financial.twin.domain.FrozenApprovedBaseline approvedBaseline) {
+            this(twinVersionId,versionNo,storeId,asOf,sourceSyncedAt,confidenceLevel,dataCoverageDays,currentCashBalance,debtBalance,
+                    limitations,recurringFlows,expectedFlows,unclassifiedTransactionCount,unmatchedSettlementCount,monthToDate,
+                    forecastBasis,monthlyBaseline,costComponents,baselineOperatingExpenseMonthly,debtSchedule,approvedBaseline,null);
+        }
+    }
 
 	/**
 	 * @return 범위에 그 버전이 없으면 비어 있다. 상위가 404 로 낸다 —
@@ -128,9 +141,15 @@ public class TwinSnapshotService {
 						"해당 Twin 버전의 예정 흐름 출처 복사본이 없습니다. 새 버전을 생성해야 합니다");
 			}
 			var approved=baselines.approved(header.twinVersionId()).orElse(null);
-			var mtd = approved==null?reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf())
+			var estimated=baselines.estimated(header.twinVersionId()).orElse(null);
+			var mtd = approved==null && estimated==null?reader.monthToDate(header.twinVersionId(), header.currentCashBalance(), header.asOf())
 					:reader.monthToDate(header.twinVersionId(),header.currentCashBalance(),header.asOf(),true);
 			var baseline = baselines.find(header.twinVersionId()).orElse(null);
+			if(estimated!=null && baseline!=null) {
+				// Schema 3 froze verified included-account consolidation; never re-read current source classifications.
+				var current=baseline.diagnostic().analyzedMonths().stream().filter(m->m.month().equals(baseline.forecastBasis().baseMonth())).findFirst().orElseThrow();
+				mtd=new TwinSnapshotReader.MonthToDate(Math.addExact(Math.subtractExact(header.currentCashBalance(),current.cashIn()),current.cashOut()),current.cashIn(),current.cashOut());
+			}
 			List<DebtBalanceReader.LoanBalance> debtSchedule = debtScheduleOf(header);
 			var limitations = new ArrayList<>(limitationsOf(header, recurring, expected, debtSchedule));
 			if (baseline == null || baseline.monthlyBaseline() == null) limitations.add(NO_MONTHLY_BASELINE);
@@ -147,7 +166,7 @@ public class TwinSnapshotService {
 					mtd, baseline == null ? null : baseline.forecastBasis(),
 					baseline == null ? null : baseline.monthlyBaseline(),
 					baseline == null ? null : baseline.costComponents(),
-					baseline == null ? null : baseline.baselineOperatingExpenseMonthly(), debtSchedule,approved);
+					baseline == null ? null : baseline.baselineOperatingExpenseMonthly(), debtSchedule,approved,estimated);
 		});
 	}
 

@@ -107,7 +107,7 @@ public class RestTwinSnapshotClient implements TwinSnapshotPort {
 
 	private ProjectionInputs normalize(Map<String, Object> body, long businessId, long storeId,
 			long twinVersion, Money minimumReserve) {
-		if (body.containsKey("approvedBaseline")) {
+		if (body.get("approvedBaseline") != null || body.get("estimatedBaseline") != null) {
 			var approved = ApprovedBaselineInputAdapter.adapt(body, businessId, storeId, twinVersion, minimumReserve);
 			if (approved.projection().daily() == null) {
 				throw new IllegalArgumentException("Approved baseline daily resolution is unavailable for this Job");

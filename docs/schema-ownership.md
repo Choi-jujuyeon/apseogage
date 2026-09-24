@@ -4,6 +4,17 @@
 Financial 49개, 전체 100개다. 실제 Flyway V33 적용 테이블은 52개로 REVIEW ERD 집계와 구분한다. 이전 날짜별 집계는 당시 기록이며 운영 DB 적용 증거는 아니다.
 # 스키마 소유 배분 — 2026-09-07 REVIEW
 
+2026-09-23 사용자 승인 V38: `financial.baseline_source_document`는 Financial 소유의 범위별
+원본 근거 Snapshot이다. 해시 검증된 INPUT 자료와 실제 수집 결과를 연결하고 최초 관측 시점을
+보존한다. 자료 수집 요청이 PARTIAL인 경우에도 검증된 제공 기간의 근거만 저장할 수 있으며,
+요청 전체의 완전성을 선언하지 않는다. Simulation은 이 테이블을 직접 읽지 않고 FIN-I01의
+동결 입력을 받는다. 로컬 테스트와 배포 DB 적용 여부는 별도로 관리한다.
+
+2026-09-23 사용자 승인 V37: Financial financial_twin_baseline의 schema_version 허용값을
+1/2/3으로 확장한다. schema 3의 observation+estimatedBaseline과 항목별 근거도 Financial이
+소유하고 Simulation은 FIN-I01로 동결본을 소비한다. 새 테이블/소유권 변경은 없으며 사용자
+승인 provenance와 실제 분석 요청자를 구분한다. 로컬 검증과 운영 적용은 별도다.
+
 2026-09-19 S15P21A308-290 사용자 승인: Financial V32는 anomaly_detection에 public_id/scope_key/
 payload_snapshot 3개 열과 유일 인덱스를 추가하고 anomaly_policy_history 및 운영 정책 감사 트리거를
 추가한다. 기존 처리 상태 DETECTED를 유지하며 Notification 수신 상태와 혼합하지 않는다.
@@ -311,3 +322,9 @@ Financial V28은 held_card_selection/link/transaction/bill/evidence_revision/req
 
 2026-09-21 BE-006 V34: Financial 소유 data_source.loan_snapshot_fetched_at과 loan_account.is_current로
 성공 전체 목록의 현재성을 관리한다. 누락 대출 이력·과거 Twin은 보존하며 테이블·소유권·FK는 바뀌지 않는다.
+
+2026-09-23 자동 기본 예상의 Financial V38은 `baseline_source_document`를 추가한다.
+성공한 동일 사업장·매장·MOCK 버전의 수집 트랜잭션만 입력 문서를 저장하고 최초 observed_at을 보존한다.
+문서 자체는 모든 계좌/카드/POS/정산의 수집 완료 증거가 아니며 BaselineEvidenceReader가 실제 원본·정규화 행을 대조한다.
+임포트된 합성 정산은 기존 Financial source_record/cash_flow_event/settlement_expectation/settlement_match 소유 경로를 사용한다.
+고정 아키텍처·타 서비스 소유권은 변경하지 않았고, 공유/운영 DB에는 적용하지 않았다.

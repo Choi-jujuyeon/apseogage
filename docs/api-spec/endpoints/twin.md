@@ -1,5 +1,13 @@
 # Financial Twin API
 
+2026-09-23 사용자 승인 후속: TWIN-02/03/05는 자동 추정 입력을 사용자 승인 `assumptions`와
+분리한 `estimatedAssumptions`·`estimationProvenance`로 제공한다. 자동 생성은 TWIN-04 승인
+저장을 호출하거나 확인자를 만들지 않는다. 같은 Twin의 계산 성공과 readiness가 실행 조건이며,
+근거가 부족하면 기존 부분 결과/확인 경로를 유지한다. 원본 주간 정산·카드 청구 규칙은 단순
+고정 지연일로 왕복 변환하지 않는다. 선택 편집에서 직접 조건으로 전환할 때 지급 조건을 새로
+확인한다. 상세는 [기본 예상 계약](../baseline-completion.md),
+[승인 설계](../../specs/2026-09-23-auto-baseline-demo-design.md)를 따른다. REVIEW 상태 유지.
+
 2026-09-18 사용자 승인: TWIN-05 `forecastBasis.dataProvenance`와 `forecastBasis.heldCardEvidence`를
 당시 동결 결과에서 반환한다. TWIN-04의 카드 근거 연결 선택 필드는
 [출처·카드 지급 확장](../baseline-completion.md#출처와-보유-카드-근거--2026-09-18)을 따른다.

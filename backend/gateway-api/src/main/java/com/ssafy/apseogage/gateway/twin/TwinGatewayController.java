@@ -101,7 +101,8 @@ public class TwinGatewayController {
         catch(BusinessException absent){throw publicAbsence(absent,ErrorCode.BASELINE_NOT_READY);}
         Baseline publicBody=new Baseline(businessId,storeId,b.twinVersion(),b.asOf(),b.baseDate(),b.availability(),b.simulationReady(),
             b.limitations(),b.baselineId(),b.baseMonth(),b.forecastBasis(),b.engineVersion(),b.minimumReserveAmount(),b.summary(),
-            b.dailyRisk(),b.monthlyRisk(),b.costComponents(),b.baselineOperatingExpenseMonthly(),b.monthly(),b.daily(),b.currentMonthBasis(),b.notice(),b.assumptions(),b.readiness(),b.calculation());
+            b.dailyRisk(),b.monthlyRisk(),b.costComponents(),b.baselineOperatingExpenseMonthly(),b.monthly(),b.daily(),b.currentMonthBasis(),b.notice(),b.assumptions(),b.readiness(),b.calculation(),
+            b.inputVersion(),b.estimatedAssumptions(),b.estimationProvenance());
         dynamicHeaders(response,b.twinVersion());return selectedBaseline(publicBody,include);
     }
     /** Top-level allowlist keeps requested sections conditional; NullNode defeats global NON_NULL for unknown money. */
@@ -118,6 +119,9 @@ public class TwinGatewayController {
         if(include==null || include.contains("daily"))result.put("daily",nullable(b.daily()));
         result.put("currentMonthBasis",b.currentMonthBasis());result.put("notice",b.notice());
         result.put("assumptions",nullable(b.assumptions()));result.put("readiness",b.readiness());result.put("calculation",b.calculation());
+        if(b.estimationProvenance()!=null) {
+            result.put("estimatedAssumptions",b.estimatedAssumptions());result.put("estimationProvenance",b.estimationProvenance());
+        }
         return result;
     }
     private static Object nullable(Object value){return value==null?tools.jackson.databind.node.NullNode.getInstance():value;}
@@ -129,12 +133,15 @@ public class TwinGatewayController {
         if(t.readiness()!=null && t.readiness().monthly()) {
             b=composed(scope,client.baseline(scope,t.twinVersion(),"monthly,daily"));
             RestBaselineCalculationClient.require(b.twinVersion().equals(t.twinVersion()) && b.asOf().toInstant().equals(t.asOf().toInstant())
-                && b.readiness().monthly()==t.readiness().monthly() && b.readiness().daily()==t.readiness().daily());
+                && b.readiness().monthly()==t.readiness().monthly() && b.readiness().daily()==t.readiness().daily()
+                && java.util.Objects.equals(b.estimationProvenance(),t.estimationProvenance())
+                && java.util.Objects.equals(b.estimatedAssumptions(),t.estimatedAssumptions()));
         }
         Twin publicBody=new Twin(businessId,storeId,t.twinVersion(),t.asOf(),t.baseDate(),t.availability(),b!=null && b.simulationReady(),
             b==null?t.limitations():b.limitations(),t.createdAt(),t.currentCash(),t.dataRange(),t.confidence(),t.recurringOutflows(),t.recurringInflows(),
             t.scheduledCashflows(),t.settlementPattern(),t.assumptions(),t.versions(),t.sourceWatermark(),t.diagnostic(),
-            BaselineComposition.readiness(t.readiness(),t.limitations()),b==null?new Calculation("NOT_REQUESTED",false):b.calculation());
+            BaselineComposition.readiness(t.readiness(),t.limitations()),b==null?new Calculation("NOT_REQUESTED",false):b.calculation(),
+            t.estimatedAssumptions(),t.estimationProvenance());
         dynamicHeaders(response,t.twinVersion());return publicBody;
     }
     /** Version ETag is an edit token; asynchronous calculation state is never a conditional GET validator. */

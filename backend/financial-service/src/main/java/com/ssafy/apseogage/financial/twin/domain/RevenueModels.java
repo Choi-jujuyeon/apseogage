@@ -4,7 +4,9 @@ import com.ssafy.apseogage.financial.twin.domain.RevenueForecaster.SalesDay;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -15,11 +17,15 @@ import java.util.function.Function;
 
 /** Candidate fitting only; selection, cutoffs and disclosure belong to RevenueForecaster. */
 final class RevenueModels {
-	static final List<String> ORDER = List.of("RECENT_LEVEL", "WEEKDAY_MEAN", "DAMPED_TREND");
+	static final List<String> ORDER = List.of("RECENT_LEVEL", "WEEKDAY_MEAN", "DAMPED_TREND", "SEASONAL_WEEKDAY");
 	private static final BigDecimal PHI = new BigDecimal("0.8");
 	private RevenueModels() { }
 
 	static Map<String, Fit> fit(Map<LocalDate, SalesDay> known, LocalDate origin) {
+		return fit(known, origin, origin.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant());
+	}
+
+	static Map<String, Fit> fit(Map<LocalDate, SalesDay> known, LocalDate origin, Instant cutoff) {
 		var result = new LinkedHashMap<String, Fit>();
 		var openDays = known.values().stream().filter(day -> day.open()
 				&& day.date().isBefore(origin) && !day.date().isBefore(origin.minusDays(56)))
@@ -31,6 +37,11 @@ final class RevenueModels {
 		result.put("RECENT_LEVEL", new Fit(first, last, date -> recent));
 		var weekdayMeans = new ArrayList<BigDecimal>();
 		for (DayOfWeek weekday : DayOfWeek.values()) {
+			var weekdayCoverage=known.values().stream().filter(day->day.complete() && day.date().isBefore(origin)
+					&& !day.date().isBefore(origin.minusDays(56)) && day.date().getDayOfWeek()==weekday).toList();
+			if(weekdayCoverage.size()==8 && weekdayCoverage.stream().allMatch(day->!day.open() && day.revenue()==0)) {
+				weekdayMeans.add(BigDecimal.ZERO);continue;
+			}
 			var sameWeekday = openDays.stream().filter(day -> day.complete() && day.date().getDayOfWeek() == weekday).toList();
 			if (sameWeekday.size() < 4) break;
 			weekdayMeans.add(mean(sameWeekday));
@@ -40,6 +51,7 @@ final class RevenueModels {
 		}
 		Fit trend = trend(known, origin);
 		if (trend != null) result.put("DAMPED_TREND", trend);
+		SeasonalRevenueModel.fit(known,origin,cutoff).ifPresent(fit->result.put("SEASONAL_WEEKDAY",fit));
 		return result;
 	}
 

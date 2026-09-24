@@ -12,7 +12,7 @@ import { usePreviewDraft, createPreviewInput } from '@/features/scenario-draft/u
 import { confirmProfile, reservePercent, selectProfile } from '@/features/scenario-draft'
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 import { useTwin } from '@/features/twin/useTwin'
-import { TwinPlanGate, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
+import { TwinPlanGate, TwinPlanGateWithState, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
 import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
 import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
@@ -293,9 +293,11 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         render: () => <prototypeWindow.AiChat />
       }
     };
+    const liveEditor = editorLive && newPlanViews.includes(view) && readiness.scope &&
+      <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} baseline={readiness.data?.baseline} />;
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} baseline={readiness.data?.baseline} /> : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? (readiness.simulationReady ? <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 0%', minWidth: 0 }}><TwinPlanGateWithState state={readiness}>{liveEditor}</TwinPlanGateWithState></div> : liveEditor) : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}

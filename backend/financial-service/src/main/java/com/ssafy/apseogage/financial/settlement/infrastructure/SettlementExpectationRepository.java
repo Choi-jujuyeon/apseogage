@@ -31,6 +31,18 @@ public class SettlementExpectationRepository {
 		this.jdbc = jdbc;
 	}
 
+    /** Provider statements carry an explicit period; do not collapse a week into a single sales day. */
+    public int insertDocumentedIfAbsent(long business,Long store,long source,long event,String channel,
+            LocalDate from,LocalDate to,long gross,long deduction,long net,LocalDate due,String publicId,Instant now) {
+        return jdbc.update("""
+            INSERT INTO financial.settlement_expectation(business_id,store_id,source_record_id,cash_flow_event_id,
+              payment_channel,sales_date,sales_period_start,sales_period_end,gross_amount,deduction_amount,
+              expected_net_amount,expected_settlement_at,settlement_status,public_id,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'PENDING',?,?,?) ON CONFLICT(cash_flow_event_id) DO NOTHING
+            """,business,store,source,event,channel,to,from,to,gross,deduction,net,
+            due.atStartOfDay(SettlementEvidenceReader.ZONE).toOffsetDateTime(),publicId,now.atOffset(ZoneOffset.UTC),now.atOffset(ZoneOffset.UTC));
+    }
+
 	/**
 	 * 정산 예정 1행.
 	 *

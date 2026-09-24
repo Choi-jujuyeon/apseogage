@@ -25,10 +25,11 @@ public class DeliveryImportService {
     private final Clock clock;
     private final OutboxAppender outbox;
     private final PosFileImportSupport pos;
+    private final DocumentedSettlementImportSupport documented;
     private final CoupangEatsStatementParser parser = new CoupangEatsStatementParser();
     public DeliveryImportService(DeliveryImportRepository repository, ImportObjectStorage storage,
-            ObjectMapper mapper, Clock clock, OutboxAppender outbox, PosFileImportSupport pos) {
-        this.repository=repository; this.storage=storage; this.mapper=mapper; this.clock=clock; this.outbox=outbox; this.pos=pos;
+            ObjectMapper mapper, Clock clock, OutboxAppender outbox, PosFileImportSupport pos, DocumentedSettlementImportSupport documented) {
+        this.repository=repository; this.storage=storage; this.mapper=mapper; this.clock=clock; this.outbox=outbox; this.pos=pos;this.documented=documented;
     }
 
     public Validation validate(InternalContext context, String fileName, byte[] content, String type, String platform) {
@@ -44,12 +45,14 @@ public class DeliveryImportService {
         } catch(RuntimeException invalid) { throw error(ErrorCode.VALIDATION_ERROR); }
         boolean isPos="POS_STANDARD".equals(type) && "POS_STANDARD".equals(platform);
         boolean isDelivery="DELIVERY_SETTLEMENT".equals(type) && "COUPANG_EATS".equals(platform);
-        if ((!isPos && !isDelivery) || fileName==null || !fileName.toLowerCase(Locale.ROOT).endsWith(isPos?".csv":".xlsx")) throw error(ErrorCode.UNSUPPORTED_FILE_TYPE);
+        boolean isDocumented="DELIVERY_SETTLEMENT".equals(type) && DocumentedSettlementImportSupport.FORMAT.equals(platform);
+        if ((!isPos && !isDelivery && !isDocumented) || fileName==null || !fileName.toLowerCase(Locale.ROOT).endsWith(isDocumented?".json":isPos?".csv":".xlsx")) throw error(ErrorCode.UNSUPPORTED_FILE_TYPE);
         if (content==null || content.length==0) throw error(ErrorCode.UNSUPPORTED_FILE_TYPE);
         if (content.length > ImportObjectStorage.MAX_BYTES) throw error(ErrorCode.FILE_TOO_LARGE);
         // Clone once at the boundary: caller mutation must not change stored bytes after validation.
         byte[] original=content.clone();
-        var parsed=prepare(context.businessId(),original,isPos);
+        var documentedRows=isDocumented?documented.parse(context.businessId(),context.storeId(),original,provenance):null;
+        var parsed=isDocumented?new Prepared(documentedRows.fileHash(),documentedRows.digest(),DocumentedSettlementImportSupport.FORMAT,documentedRows.rows().size(),List.of(),null):prepare(context.businessId(),original,isPos);
         String safeName = safeName(fileName);
         Validation reusable=repository.transaction(() -> {
             repository.lock(context.businessId());
@@ -81,7 +84,7 @@ public class DeliveryImportService {
                 return validation(file(row.number("import_file_id")));
             }
             String provider=isPos?"POS_STANDARD_FILE":"DELIVERY_SETTLEMENT_FILE";
-            long source=repository.find("select * from financial.data_source where business_id=? and store_id=? and provider=?", context.businessId(),context.storeId(),provider).map(r -> r.number("data_source_id")).orElseGet(() ->
+            long source=isDocumented?documented.source(context.businessId(),context.storeId(),provenance,now):repository.find("select * from financial.data_source where business_id=? and store_id=? and provider=?", context.businessId(),context.storeId(),provider).map(r -> r.number("data_source_id")).orElseGet(() ->
                 repository.insert("insert into financial.data_source(business_id,store_id,source_type,connection_status,provider,is_mock,public_id,provides_item_level_sales,created_at,updated_at) values (?,?,?,'DISCONNECTED',?,false,?,false,?,?) returning data_source_id",
                     context.businessId(),context.storeId(),isPos?"POS":"DELIVERY_SETTLEMENT",provider,PublicId.generate(Prefix.DATA_SOURCE).value(),time(now),time(now)));
             long id=repository.insert("insert into financial.import_file(file_type,original_file_name,storage_location,file_hash,total_row_count,valid_row_count,invalid_row_count,validation_errors,status,uploaded_at,created_at,updated_at,business_id,data_source_id,uploaded_by_user_id,store_id,public_id,validation_public_id,validation_expires_at,format_version,validation_result_hash) values (?,?,?,?,?,?,?,?::jsonb,'VALIDATED',?,?,?,?,?,?,?,?,?,?,?,?) returning import_file_id",
@@ -161,7 +164,7 @@ public class DeliveryImportService {
         var summary=success?mapper.readTree(file.json("result_summary")):null;
         return new Result(file.text("public_id"),importType(file),status,success?summary.path("appliedRows").asInt():0,
             success?summary.path("skippedRows").asInt():0,success?summary.path("duplicatedRows").asInt():0,
-            success?summary.path("createdEvents").asInt():0,"NOT_APPLIED",success?date(summary.path("periodFrom").asText(null)):null,success?date(summary.path("periodTo").asText(null)):null,file.text("original_file_name"),file.dateTime("completed_at"),
+            success?summary.path("createdEvents").asInt():0,success?summary.path("cashFlowStatus").asText("NOT_APPLIED"):"NOT_APPLIED",success?date(summary.path("periodFrom").asText(null)):null,success?date(summary.path("periodTo").asText(null)):null,file.text("original_file_name"),file.dateTime("completed_at"),
             success?Arrays.asList(mapper.treeToValue(summary.path("warnings"),Warning[].class)):List.of(),file.provenance());
     }
     public PrivateJob<Job> job(InternalContext context, String jobId) {

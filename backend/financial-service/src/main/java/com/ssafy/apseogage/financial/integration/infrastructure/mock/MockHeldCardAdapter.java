@@ -63,8 +63,7 @@ public final class MockHeldCardAdapter implements HeldCardPort {
     @Override public List<WeeklyBill> bills(long businessId, ProviderCredential ignored,
             String cardId, YearMonth from, YearMonth to) {
         var card = resolve(businessId, cardId);
-        if (from == null || to == null) throw invalid("Seed billing period is required");
-        requirePeriod(from.atDay(1), to.atEndOfMonth());
+        requireBillPeriod(from, to);
         return fixture.heldCards().bills().stream().filter(b -> b.cardRef().equals(card.cardRef()))
                 .filter(b -> b.month().compareTo(from) >= 0 && b.month().compareTo(to) <= 0)
                 .sorted(Comparator.comparing(SeedHeldCardData.Bill::month).thenComparingInt(SeedHeldCardData.Bill::week))
@@ -83,6 +82,20 @@ public final class MockHeldCardAdapter implements HeldCardPort {
     private void requirePeriod(LocalDate from, LocalDate to) {
         if (from == null || to == null || from.isAfter(to) || from.isBefore(seedOrigin().periodStart())
                 || to.isAfter(seedOrigin().periodEnd())) throw invalid("Requested period exceeds seed coverage");
+    }
+    private void requireBillPeriod(YearMonth from, YearMonth to) {
+        if (from == null || to == null || from.isAfter(to)) throw invalid("Invalid seed billing period");
+        var cards = fixture.heldCards();
+        if (cards.periodStart() == null) {
+            // Older fixtures have only global daily coverage; retain that contract.
+            requirePeriod(from.atDay(1), to.atEndOfMonth());
+            return;
+        }
+        // Explicit hashed card bounds declare the known bill history at this API's month
+        // granularity. A partial month's bill set does not extend daily observations.
+        if (from.isBefore(YearMonth.from(cards.periodStart()))
+                || to.isAfter(YearMonth.from(cards.periodEnd())))
+            throw invalid("Requested billing period exceeds seed coverage");
     }
     private static IntegrationException invalid(String message) {
         return new IntegrationException(IntegrationErrorType.REQUEST_INVALID, ProviderCode.MOCK, "SEED_SCOPE", message);

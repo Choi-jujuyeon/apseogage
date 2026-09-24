@@ -51,6 +51,7 @@
 | `BANK_TRANSACTION` | §3.2 | 2 | `event_type = BANK_TRANSACTION` |
 | `POS_SALE` | §7.1 | 2 | `event_type = POS_SALE` |
 | `SETTLEMENT_EXPECTATION` | §8.1 | 1 | `event_type = SETTLEMENT` |
+| `SOURCE_SETTLEMENT` | §8.2 | 1 | `event_type = SETTLEMENT`, 원본 문서 정산 |
 
 **판을 올리는 조건.** 같은 원본에서 다른 이벤트 값이 나오게 되는 변경이면 올린다 —
 금액·방향·상태·시각·분류의 산출 규칙이 그것이다. 설명 문구를 다듬거나 주석을 고치는 것은
@@ -508,6 +509,28 @@ BE-015 완료 기준("POS·정산·계좌가 함께 있어도 입금이 한 번�
 현재 상태를 다시 확인한다. DEFERRED가 먼저 커밋되면 이전 승인 조회 결과로 새 예정을
 만들지 않는다. writer가 먼저 완료한 기존 예정의 취소·재계산이나 대사는 이 수정의 범위가 아니다.
 [동시성 Spec](../specs/2026-09-16-settlement-expectation-approval-race-be015.md).
+
+### 8.2 수집 문서와 일치하는 합성 정산 원본 (2026-09-23 승인)
+
+요청 기간의 완전성과 제공 기간의 원본 근거는 별개다. INITIAL의 36개월 요청에 합성 제공자가
+24개월을 반환하면 소스 상태는 PARTIAL이고 기존 수집 완료 지점은 유지된다. 알려진 제공
+기간을 포함한 요청·실제 선택 계좌의 소유 증거·성공 슬라이스의 선언/수신 건수·원본과 정규화
+행의 정확한 집합을 확인한 경우에만 해당 범위의 문서를 보관한다. 이후 비용·대사 판정도
+매번 실제 행과 대조하며 PARTIAL 표시나 문서 하나만으로 모든 계좌의 완전성을 부여하지 않는다.
+
+`SEED_DOCUMENTED_V1` 가져오기는 원본의 `sourceRecordId`를
+`{datasetVersion}:SETTLEMENT:{sourceRecordId}`로 보존한다. 원본 파일은 기존 Object Storage에
+저장하고 source_record에는 파일 ID·위치·해시를 연결한다. 채널별 record_type은
+`CARD_SETTLEMENT` 또는 `DELIVERY_SETTLEMENT`다.
+
+`DocumentedSettlementNormalizer`는 `CashFlowEventWriter`를 통해 `SETTLEMENT/EXPECTED/IN`,
+`amount=expectedNetAmount`, `expected_at=expectedSettlementDate`의 서울 자정,
+`source_type=SETTLEMENT_FILE`, `user_confirmed=false`, `category=UNKNOWN`을 저장한다.
+metadata에는 SOURCE_DOCUMENTED/TEST_FIXTURE, 버전/manifestHash, 원본 참조·채널·KRW,
+`normalizerId=SOURCE_SETTLEMENT`, `mappingVersion=1`을 보존한다.
+정산 소유 repository가 총액·공제·순액·sales_period_start/end·예정일을 기록한다.
+기존 대사 writer만 연결/상태/잔액 반영 여부를 바꾸며, 날짜가 늦은 정확한 입금도
+기존 판정에 따른 DELAYED를 유지한다. 비용·매출 예상값, golden, 가짜 사용자 승인 입력은 없다.
 
 ## 9. 미매핑 원본 필드 (의도적으로 버리는 것)
 

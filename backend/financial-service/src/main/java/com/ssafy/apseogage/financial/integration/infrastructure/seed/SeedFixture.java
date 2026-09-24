@@ -33,7 +33,15 @@ public record SeedFixture(
 		List<Settlement> settlements,
 		List<BankTransaction> bankTransactions,
 		List<PlannedExpense> plannedExpenses,
-		SeedHeldCardData heldCards) {
+		SeedHeldCardData heldCards, SeedBusinessEvidence businessEvidence) {
+
+	public SeedFixture(String seedVersion,int inputSchemaVersion,String storeCode,LocalDate periodStart,
+			LocalDate periodEnd,String baseMonth,Calendar calendar,List<CashAccount> cashAccounts,
+			List<LoanAccount> loanAccounts,List<PosRow> posRows,List<Settlement> settlements,
+			List<BankTransaction> bankTransactions,List<PlannedExpense> plannedExpenses,SeedHeldCardData heldCards) {
+		this(seedVersion,inputSchemaVersion,storeCode,periodStart,periodEnd,baseMonth,calendar,cashAccounts,
+			loanAccounts,posRows,settlements,bankTransactions,plannedExpenses,heldCards,null);
+	}
 
 	public SeedFixture(String seedVersion, int inputSchemaVersion, String storeCode,
 			LocalDate periodStart, LocalDate periodEnd, String baseMonth, Calendar calendar,

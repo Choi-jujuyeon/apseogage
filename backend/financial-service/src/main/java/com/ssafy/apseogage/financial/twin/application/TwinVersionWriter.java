@@ -246,8 +246,20 @@ public class TwinVersionWriter {
 		if (!scope.isShared()) {
 			var payload=new java.util.LinkedHashMap<String,Object>();
 			payload.put("storeId",scope.storeId());payload.put("twinVersion",versionNo);payload.put("changeReason",reason);
-			if(context!=null && approval!=null && baseline.approved(twinVersionId).orElseThrow().readiness().monthly())
-				payload.put("baselineCalculation",Map.of("userId",context.userId(),"requestId",context.requestId(),"inputVersion",2));
+            if(context!=null) {
+                var frozenApproval=baseline.approved(twinVersionId).orElse(null);
+                var estimated=baseline.estimated(twinVersionId).orElse(null);
+                if(frozenApproval!=null && estimated!=null)throw new IllegalArgumentException("Conflicting baseline envelopes");
+                if(frozenApproval!=null && frozenApproval.readiness().monthly())
+                    payload.put("baselineCalculation",Map.of("userId",context.userId(),"requestId",context.requestId(),"inputVersion",2));
+                if(estimated!=null) {
+                if(estimated.userId()!=context.userId() || !estimated.requestId().equals(context.requestId())
+                        || estimated.minimumReserveAmount()!=context.minimumReserveAmount())
+                    throw new IllegalArgumentException("Estimated capture context mismatch");
+                if(estimated.readiness().monthly()) payload.put("baselineCalculation",
+                        Map.of("userId",estimated.userId(),"requestId",estimated.requestId(),"inputVersion",3));
+                }
+            }
 			outbox.append("FINANCIAL_TWIN", Long.toString(twinId), Topics.FINANCIAL_TWIN_UPDATED,
 					scope.businessId(), payload, now);
 		}

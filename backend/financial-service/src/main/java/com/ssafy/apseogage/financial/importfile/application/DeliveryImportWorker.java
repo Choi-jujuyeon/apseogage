@@ -20,9 +20,10 @@ public class DeliveryImportWorker {
     private final ObjectMapper mapper;
     private final Clock clock;
     private final PosFileImportSupport pos;
+    private final DocumentedSettlementImportSupport documented;
     private final CoupangEatsStatementParser parser=new CoupangEatsStatementParser();
-    public DeliveryImportWorker(DeliveryImportRepository repository, ImportObjectStorage storage,ObjectMapper mapper,Clock clock,PosFileImportSupport pos) {
-        this.repository=repository; this.storage=storage; this.mapper=mapper; this.clock=clock; this.pos=pos;
+    public DeliveryImportWorker(DeliveryImportRepository repository, ImportObjectStorage storage,ObjectMapper mapper,Clock clock,PosFileImportSupport pos,DocumentedSettlementImportSupport documented) {
+        this.repository=repository; this.storage=storage; this.mapper=mapper; this.clock=clock; this.pos=pos;this.documented=documented;
     }
     public void process(EventEnvelope event) {
         if(!Topics.FINANCIAL_SYNC_REQUESTED.equals(event.eventType()) || event.schemaVersion()!=1 || event.businessId()<=0) throw new IllegalArgumentException("Unsupported import event");
@@ -52,12 +53,16 @@ public class DeliveryImportWorker {
                 byte[] content=storage.read(snapshot.text("storage_location"));
                 if(content.length>ImportObjectStorage.MAX_BYTES || !ImportDigest.bytes(content).equals(snapshot.text("file_hash"))) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
                 boolean isPos="POS_SALES".equals(snapshot.text("file_type"));
+                boolean isDocumented=DocumentedSettlementImportSupport.FORMAT.equals(snapshot.text("format_version"));
                 var posParsed=isPos?pos.parse(event.businessId(),content):null;
-                var parsed=isPos?null:parser.parse(content);
+                var documentedParsed=isDocumented?documented.parse(event.businessId(),store,content,snapshot.provenance()):null;
+                var parsed=isPos || isDocumented?null:parser.parse(content);
                 var metadata=DeliveryImportService.readMetadata(mapper,snapshot);
                 if(isPos) {
                     if(!PosFileImportSupport.FORMAT.equals(snapshot.text("format_version")) || !posParsed.digest().equals(snapshot.text("validation_result_hash"))
                         || posParsed.rows().validRows().isEmpty() || ("ABORT_ALL".equals(snapshot.text("error_row_policy")) && !metadata.errors().isEmpty())) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+                } else if(isDocumented) {
+                    if(!documentedParsed.digest().equals(snapshot.text("validation_result_hash")))throw new BusinessException(ErrorCode.VALIDATION_ERROR);
                 } else if(!parsed.formatVersion().equals(snapshot.text("format_version")) || !ImportDigest.result(parsed).equals(snapshot.text("validation_result_hash"))
                         || parsed.rows().isEmpty() || parsed.errors().stream().anyMatch(e -> e.rowNumber()==0)
                         || ("ABORT_ALL".equals(snapshot.text("error_row_policy")) && !parsed.errors().isEmpty())) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
@@ -72,6 +77,8 @@ public class DeliveryImportWorker {
                     Map<String,Object> summary;
                     if(isPos) {
                         summary=pos.save(current,posParsed,new HashSet<>(metadata.excludedRows()),clock);
+                    } else if(isDocumented) {
+                        summary=documented.save(current,documentedParsed,clock);
                     } else {
                     for(var row : parsed.rows()) {
                         String fingerprint=ImportDigest.framed("STATEMENT_FILE_ROW_V1",parsed.fileSha256(),row.sheetName(),row.rowNumber(),row.rowSha256());

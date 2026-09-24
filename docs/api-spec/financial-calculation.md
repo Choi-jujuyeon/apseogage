@@ -2,6 +2,11 @@
 
 상태: **REVIEW** · 정리일: 2026-09-08
 
+2026-09-23 자동 기본 예상 후속의 실제 전송 계약은 [baseline-completion](baseline-completion.md)과
+[Financial 내부 API](internal/financial.md)를 따른다. schema3의 자동 추정은 기존 schema2의
+사용자 승인과 별개이고, 근거가 부족한 부분을 확인 완료로 바꾸지 않는다. 아래 예측/비용 필드안이
+모두 구현되었다는 뜻은 아니다. [진행 중 검증](../verification/2026-09-23-auto-baseline-demo.md).
+
 계산 의미의 기준은 [상세 정책](../FINANCIAL_SIMULATION_POLICY.md)과 연결된 FR·BR이다. 아래 필드명·Enum·이행 방식은 FE·BE·AI 검토안이며 `READY` 계약이나 구현 완료를 의미하지 않는다. v6에서 CARD-10 정성 추천을 추가하여 등록 122건·활성 검토 111건이다. 직접 금액·분모·기간·두 운영 유형은 [v6 계약](prototype-v6.md)을 함께 적용한다.
 
 ## 1. 적용 범위와 호환성

@@ -2,6 +2,11 @@
 
 # Event Contract
 
+2026-09-23 자동 기본 예상 후속: 기존 Twin 갱신 이벤트·Outbox·계산 접수 경로를 재사용한다.
+소비자는 해당 버전 FIN-I01의 schema3 자동 입력을 검증하며 사용자 승인 이벤트나 승인자를
+합성하지 않는다. Topic/Envelope schemaVersion은 변경하지 않는다. 자동 추정 생성과 ACTIVE
+자동 재평가 활성화는 별개이며 기존 활성화 정책을 유지한다.
+
 > Kafka 를 통한 서비스 간 통신 규약. 아키텍처 v53 · NFR-017 · NFR-018 · NFR-020 · 기획서 §49.
 
 ---
@@ -189,6 +194,10 @@ POS·승인 가정·정산 조건·모델 입력 변경을 기존 변경 감지�
 `baselineCalculation={userId,requestId,inputVersion:2}`를 붙인다. 부분 저장의 정상 Twin 이벤트에는 이 필드가 없다.
 자동 refresh·기존 문맥 없는 Job·승계 기간 만료에는 계산 문맥을 꾸며 넣지 않는다.
 계산은 별도 기본 예상 consumer group에서 처리하며 ACTIVE 자동 재평가 플래그를 켜지 않는다.
+2026-09-23 사용자 승인 schema 3 후속: 실제 사용자 분석 문맥과 자동 추정 envelope를 동결했고
+monthly readiness=true인 경우 동일 선택 문맥에 inputVersion=3을 사용한다. 추정에도 실제
+requester userId/requestId가 필요하며 승인자나 확인 시각을 생성하지 않는다. schema 1/2와
+기존 이벤트 봉투는 그대로 읽고, 자동 추정 생성 전 legacy 입력에는 새 계산 문맥을 만들지 않는다.
 이벤트는 입력 버전 참조이며 reserve/model/assumption의 권위 있는 값은 FIN-I01 불변 버전에서 다시 읽는다.
 기본 예상 worker는 이벤트 userId/requestId와 해당 버전의 동결 계산 문맥을 대조한다.
 일반 카드/Optimization Job은 기존 접수 Job의 권한·예약금 문맥을 유지하면서 같은 잔여 현금 입력을 사용한다.

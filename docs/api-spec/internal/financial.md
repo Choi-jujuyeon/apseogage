@@ -1,5 +1,17 @@
 # Internal — Financial Service
 
+2026-09-23 사용자 승인 후속: FIN-I01은 schema 1/2를 유지하며 별도 estimatedBaseline schema 3을
+지원한다. FIN-I21~29 조회의 estimatedAssumptions/estimationProvenance와 출처·문맥 검증은
+[자동 추정 입력 계약](../baseline-completion.md#2026-09-23-자동-추정-입력-schema-3--사용자-승인-구현-review-유지)을 따른다.
+자동 추정과 사용자 승인 저장 FIN-I31을 구분하며 REVIEW 상태는 유지한다.
+명시적 분석의 schema 3은 원본 정산·카드·세금·대출과 관측 기반 비용을 동결하며, 날짜별
+`futureCash`가 실행 일정이다. 수치 요약의 지연일/지급일로 이 일정을 재생성하지 않는다.
+공개 `estimationProvenance.scheduleMode`는 지원되는 동결 원본 규칙의 근거가 있을 때만
+SOURCE_DOCUMENTED, 그 외 UNKNOWN이다. 실제 승인·문맥 없는 캡처·GET의 읽기 전용 동작은 유지한다.
+예정 보험료는 같은 범위·관측시점의 해시 검증 원본 planned-expenses와 futureOtherPayments를
+참조·금액·날짜·원분류·상태별로 대조한 경우만 일회성 비용/출금으로 동결한다. 문서 누락은 UNKNOWN이며
+사용자 예정 지출 관계 검증을 우회하지 않는다. 보험 보장 기간 대신 지급기일에 인식하는 단순화를 표시한다.
+
 > 제공: Financial Service (김민서) · 소비: Simulation Service (최태선·고대영)
 >
 > 호출 규약은 [`common.md` §13](../common.md#13-내부-호출-규약-internal-rest)을 따른다.

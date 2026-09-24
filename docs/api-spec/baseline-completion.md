@@ -1,5 +1,91 @@
 # BE-020 승인 가정과 기본 예상 연결 계약
 
+## 2026-09-23 자동 추정 입력 schema 3 — 사용자 승인 구현, REVIEW 유지
+
+Financial V37은 기존 schema 1/2를 보존하면서 저장 check에 3을 추가한다. 입력 JSON은
+`{observation,estimatedBaseline}`이며 approvedBaseline과 estimatedBaseline을 함께 제공할 수 없다.
+FIN-I01은 승인 입력과 별도의 estimatedBaseline을 제공한다. 자동 입력은 아래 계약이다.
+
+```typescript
+estimatedBaseline: {
+  inputVersion: 3;
+  assumptions: {
+    schemaVersion: 1; effectiveFrom: string; effectiveTo: string;
+    revenue: {sourceScope: 'POS_ONLY'; monthlyGrowthRate?: number;
+      seasonality: Record<number,number>; closedDates: string[]; currentDay?: {date:string;remainingRevenue:number}};
+    costs: Cost[]; receipts: ReceiptTerm[]; otherPayments: Payment[]; taxReserveAmount?: number;
+  };
+  assumptionVersion: string; // 64자 소문자 SHA-256 식별자
+  modelVersion: string; asOf: string; origin: 'SYSTEM_ESTIMATED';
+  userId: number; requestId: string; minimumReserveAmount: number; // 실제 분석 요청 문맥, 내부 전용
+  readiness: {monthly:boolean;daily:boolean;limitations:string[]};
+  futureCash: Array<{sourceKey:string;dueDate:string;direction:'IN'|'OUT';amount:number;category:string}>;
+  evidence: Array<{itemId:string;origin:'SYSTEM_ESTIMATED'|'SOURCE_DOCUMENTED'|'USER_CONFIRMED';
+    method:string;sourceRefs:Array<{sourceRef:string;observedAt:string}>;limitations:string[]}>;
+}
+```
+
+Cost/ReceiptTerm/Payment의 기존 수치·지급 구조는 재사용한다. confirmations, userConfirmed,
+approvedByUserId, confirmedAt을 자동 envelope에 만들지 않는다. sourceRef는 공개/불투명 참조이며
+observedAt은 자료를 알게 된 시각으로 asOf 이후일 수 없다. 미래 지급 예정일과 근거 관측 시각은 별개다.
+명시적 분석의 실제 요청 문맥이 있고 승인 세트가 없을 때 Financial이 자동 추정한다. 문맥 없는
+기존 캡처는 schema 1을 유지하며, 유효한 실제 승인·만료 처리도 기존 schema 2 경로를 유지한다.
+근거가 부족한 분석은 schema 3에 부족 사유를 동결하고 계산 요청을 발행하지 않는다.
+
+TWIN-02/03/05는 기존 assumptions를 승인 세트 또는 null로 유지하고 estimatedAssumptions와
+estimationProvenance=`{inputVersion:3,origin,evidence,scheduleMode}`를 별도 제공한다. `scheduleMode`는
+동결 `source-schedules` 근거가 지원 가능한 원본 규칙을 입증할 때만 `SOURCE_DOCUMENTED`, 아니면
+`UNKNOWN`이다. 과거 필드 생략도 같은 근거가 없으면 UNKNOWN이며 문서화된 조건으로 가정하지 않는다. 내부 사용자/요청 ID와
+futureCash를 이 공개 provenance에 넣지 않는다. SIM-I06/07의 inputVersion은 검증한 envelope에서
+결정하고 같은 estimationProvenance를 보존한다. Gateway와 계획 시작/재평가는 Financial의 버전,
+asOf, 모델, 해시, 고정 reserve 및 추정 provenance가 결과와 일치할 때만 준비 완료로 처리한다.
+schema 2의 과거 생략 메타데이터는 호환하며 2/3을 서로 대체하지 않는다.
+
+Financial과 Simulation의 schema 3 provenance 생산자는 `scheduleMode`까지 같은 구조로 제공한다.
+계획 생성·저장 재평가는 evidence 전체와 이 모드를 함께 비교하며 필드를 제외해 일치를 만들지 않는다.
+현금 범위 검증은 시작 현금 합산의 모든 VERIFIED 계좌(공용 계좌·다른 제공자 포함)와 원본 근거의
+계좌·제공자·버전을 대조한다. 추가·미수집·미지원 계좌나 보유 카드 소스는 자동 준비를 차단하며
+현재 현금 합산액을 줄여 일치시키지 않는다.
+
+schema 2/3은 같은 사업장·매장·버전 범위, MTD 잔액 식, 12개월 순서, 잔여 현금 합계,
+중복 지급/원천공제 비용 제외 검증을 사용한다. 재시도는 출처를 포함한 최초 전체 본문 canonical
+해시를 보존한다. 계절 모델 검증 행의 선택 필드 horizonMonths는 1/3/12이며 과거 생략은 1이다.
+
+### 자동 비용·현금 및 수정 경계 — 2026-09-23, REVIEW
+
+- 최근 완결 3개월 구매/매출 비율로 재료·포장을 추정한다. 구매와 소비의 차이, 미래 구매일 추정을
+  명시한다. 일관된 월별 임대료·급여·구독 등은 최근 금액을 사용하고, 공과금은 같은 달 관측이
+  2회 이상이면 해당 수준을 사용한다. 지원하지 않는 분류·기간·지급 관계는 부족 상태로 남긴다.
+- 카드 구매는 비용, 청구는 채무, 은행 상환은 현금이다. 기존 미지급 청구의 실제 예정일을 우선하고
+  미청구 구매와 미래 추가 구매만 마감 규칙으로 묶는다. 지난 지급을 미래에 다시 넣지 않는다.
+  원금·사업주 인출·포함 계좌 간 검증된 내부이체는 운영비가 아니다.
+- POS 채널의 월~일 정산과 문서에 선언된 영업일 규칙을 사용한다. 이번 지원 달력은
+  `SYNTHETIC_WEEKEND_ONLY`이며 실제 은행 공휴일 약관이 아니다. 첫 부분 주간은 원본 기간을
+  유지한다. 원천 공제는 입금에서 한 번 차감하며 별도 출금하지 않는다.
+- 세금·대출의 미래 문서가 계산 종료일까지 범위를 입증해야 한다. 문서 없음은 0원이 아니다.
+  원본/사용자 계획의 중복 관계를 해결할 수 없으면 현금 준비를 차단한다.
+- 원본 `futureOtherPayments`는 해시 검증된 `raw/planned-expenses.json`의 참조·날짜·금액·원분류·상태와
+  정확히 일치해야 한다. 현재 지원은 `보험료 → OPERATING_COST`, `PLANNED`, `ONE_TIME_ON_DUE_DATE`뿐이다.
+  해당 보험료를 지급기일의 일회성 비용과 출금으로 반영하며 보장 기간별 발생주의 배분을 단순화했음을
+  명시한다. 배열 누락은 UNKNOWN이고 명시 빈 배열만 다른 원문 예정 지출 없음과 대조할 수 있다.
+  실제 지급 후 수집된 `보험료`도 명시적 oneTime 근거가 있을 때 지급 월 운영비로 한 번 반영한다.
+  과거 지급은 미래 현금에 다시 넣지 않으며 다음 해 보험료는 해당 전망 범위의 별도 원문 고지가 있어야 한다.
+  중복 참조·과거 미지급·선언 범위 밖 날짜·누락된 원문 예정 지출은 차단한다. 미래 갱신도 별도 문서가
+  있어야 하며 무한 반복하지 않는다. TX-07의 미확정 사용자 예정 지출을 허용하는 예외가 아니다.
+- 과거 실제 수집 완전성은 `forecastBasis.dataQuality`에 그대로 남긴다. 계산 가능한 추정 비용과
+  현금의 월별 상태, 전체 실행 준비 여부는 별도로 판단한다. schema 3의 MTD는 동결된 검증 계좌
+  통합 진단 합계에서 읽으며 새 조회 시 원본 분류를 다시 해석하지 않는다.
+- 자동 입력의 `ReceiptTerm.delayDays`·`Cost.paymentDay/paymentMonthOffset`는 호환 수치 요약이다.
+  `futureCash`만 실행 일정이며 이 수치들을 원본 주간/카드 조건으로 표시하거나 TWIN-04에 자동
+  저장하지 않는다. 자동 입력의 수정은 원본 근거를 읽기 전용으로 먼저 보여주고, 명시적 수동 대체
+  선택 후 호환되지 않는 입금/지급 조건과 확인 상태를 초기화해 실제 사용자 확인을 받는다.
+
+자동 매출 선택은 별도 `CURRENT_VINTAGE_RETROSPECTIVE` 정책을 사용한다. 분석 시점까지 알려진
+현재 자료 중 각 검증 시작일 이전의 관측 날짜로 후보를 다시 학습한다. `knownAt`을 과거로 바꾸지
+않으며 기본 POINT_IN_TIME 정책은 그대로 유지한다. 모델 버전·선택 사유·한계에 정책을 기록하고,
+“현재 수집된 과거 자료를 날짜별로 나누어 비교했으며, 당시 확보 가능했던 자료로 수행한 검증은
+아닙니다”라고 설명한다. 12개월 정확도를 입증한 것으로 표시하지 않는다.
+
 ## 출처와 보유 카드 근거 — 2026-09-18
 
 사용자 승인 구현 범위이며 HTTP REVIEW는 유지한다. 새 동결 관측 input과 forecastBasis에 다음을 저장한다.

@@ -101,7 +101,7 @@ class FinancialAccountOwnershipPropagationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"2.0.0", "2.1.20260922"})
+    @ValueSource(strings = {"2.0.0", "2.1.20260922", "2.1.0", "2.2.20260923"})
     void explicitlyConnectedSeedAccountUsesConsumedProofWithoutProviderBinding(String version) {
         seedProof();
         source("seed_version='" + version + "'");
@@ -129,6 +129,31 @@ class FinancialAccountOwnershipPropagationTest {
             default -> throw new AssertionError(invalid);
         }
         assertThat(promote(BUSINESS, source, TOKEN, "MOCK")).isZero();
+        assertUnverified();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings={"2.2.0","2.2.2026092","2.3.20260923","3.0.0","2.1.1"})
+    void unknownSeedFamiliesAndMalformedVersionShapesCannotActivate(String version) {
+        seedProof();
+        source("seed_version='"+version+"'");
+        assertThat(promote(BUSINESS,source,TOKEN,"MOCK")).isZero();
+        assertUnverified();
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"2.1.0,unconsumed","2.1.0,wrong-bank","2.1.0,wrong-identity",
+        "2.2.20260923,unconsumed","2.2.20260923,wrong-bank","2.2.20260923,wrong-identity"})
+    void newSeedVersionsStillRequireValidConsumedOwnership(String version,String invalid) {
+        seedProof();
+        source("seed_version='"+version+"'");
+        switch(invalid) {
+            case "unconsumed" -> proof("used_at=null");
+            case "wrong-bank" -> proof("bank_code='088'");
+            case "wrong-identity" -> proof("account_identity_hash='not-selected'");
+            default -> throw new AssertionError(invalid);
+        }
+        assertThat(promote(BUSINESS,source,TOKEN,"MOCK")).isZero();
         assertUnverified();
     }
 

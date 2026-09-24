@@ -28,7 +28,7 @@ public class TwinBaselineRepository {
     public Optional<BaselineProjection> find(long versionId) {
         return jdbc.sql("SELECT schema_version,forecast_snapshot::text,input_snapshot::text FROM financial.financial_twin_baseline WHERE twin_version_id=:id")
                 .param("id",versionId).query((rs,n) -> {
-                    if (rs.getInt(1)!=1 && rs.getInt(1)!=2) throw new IllegalStateException("Unsupported baseline schema");
+                    if (rs.getInt(1)!=1 && rs.getInt(1)!=2 && rs.getInt(1)!=3) throw new IllegalStateException("Unsupported baseline schema");
                     return new FrozenDiagnosticReader(mapper).read(rs.getString(2),rs.getString(3),rs.getInt(1));
                 }).optional();
     }
@@ -36,6 +36,25 @@ public class TwinBaselineRepository {
     public Optional<FrozenApprovedBaseline> approved(long versionId) {
         return jdbc.sql("SELECT input_snapshot->'approvedBaseline' FROM financial.financial_twin_baseline WHERE twin_version_id=:id AND schema_version=2")
                 .param("id",versionId).query((rs,n)->mapper.readValue(rs.getString(1),FrozenApprovedBaseline.class)).optional();
+    }
+
+    public Optional<FrozenEstimatedBaseline> estimated(long versionId) {
+        return jdbc.sql("SELECT input_snapshot->'estimatedBaseline' FROM financial.financial_twin_baseline WHERE twin_version_id=:id AND schema_version=3")
+                .param("id",versionId).query((rs,n)->mapper.readValue(rs.getString(1),FrozenEstimatedBaseline.class)).optional();
+    }
+
+    public void insertEstimated(long versionId,BaselineInput input,BaselineProjection projection,FrozenEstimatedBaseline estimated) {
+        requireScope(versionId,new TwinScope(input.businessId(),input.storeId()),input.asOf());
+        if(!input.asOf().equals(estimated.asOf()) || !projection.forecastBasis().asOf().equals(estimated.asOf())
+                || !projection.forecastBasis().assumptionVersion().equals(estimated.assumptionVersion())
+                || !projection.forecastBasis().modelVersion().equals(estimated.modelVersion()))
+            throw new IllegalArgumentException("Estimated baseline provenance mismatch");
+        jdbc.sql("""
+                INSERT INTO financial.financial_twin_baseline(twin_version_id,schema_version,input_snapshot,forecast_snapshot,created_at,public_id)
+                VALUES(:id,3,CAST(:input AS JSONB),CAST(:output AS JSONB),:asOf,:publicId)
+                """).param("id",versionId).param("input",mapper.writeValueAsString(Map.of("observation",input,"estimatedBaseline",estimated)))
+                .param("output",mapper.writeValueAsString(projection)).param("asOf",BaselineInputReader.at(input.asOf()))
+                .param("publicId",PublicId.generate(PublicId.Prefix.BASELINE).value()).update();
     }
 
     public void insertApproved(long versionId,BaselineInput input,BaselineProjection projection,FrozenApprovedBaseline approved) {

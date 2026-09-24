@@ -1,14 +1,17 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { PaymentFields } from './AssumptionFields'
+import { settlementApi } from '@/features/settlement-review/api'
+import { decimal } from './decimal'
 import type { PaymentDraft } from './assumptions'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 it('keeps details collapsed and confirms absent payments only on explicit action', async () => {
   dialog()
@@ -47,21 +50,192 @@ it('exposes an unresolved payment even after operating costs are confirmed', asy
 })
 // 폼이 관측된 정산에서 조건을 역산해 제안하므로 REC-01 조회를 쓴다 (Spec 2026-09-22 §A).
 // 실제 앱은 AppProviders 가 항상 감싼다. 조회가 실패해도 폼은 열려야 한다 — 그 상태로 검증한다.
-function dialog(onClose = vi.fn(), basis?: unknown) {
-  return render(
+function dialog(onClose = vi.fn(), basis?: unknown, provenance?: unknown, estimated?: unknown) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
     <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      client={client}
     >
       <TwinAssumptionsDialog
         scope={{ userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }}
         twin={{ baseDate: '2026-09-16', twinVersion: 18 }}
-        baseline={{ minimumReserveAmount: 3000, forecastBasis: basis } as never}
+        baseline={
+          {
+            minimumReserveAmount: 3000,
+            forecastBasis: basis,
+            estimationProvenance: provenance,
+            estimatedAssumptions: estimated,
+          } as never
+        }
         onClose={onClose}
         onSaved={vi.fn()}
       />
     </QueryClientProvider>,
   )
+  return { ...view, client }
 }
+
+function delayedSettlement() {
+  type Result = Awaited<ReturnType<typeof settlementApi.settlements>>
+  let resolve!: (value: Result) => void
+  const response = new Promise<Result>((complete) => { resolve = complete })
+  const request = vi.spyOn(settlementApi, 'settlements').mockReturnValue(response)
+  return {
+    request,
+    response,
+    resolve: () => resolve({
+      content: [{
+        settlementId: 'sch_1', platform: 'CARD', salesDate: '2026-09-14',
+        grossSalesAmount: 10000, feeAmount: 250, deductionAmount: 0,
+        expectedSettlementAmount: 9750, expectedSettlementDate: '2026-09-16',
+        actualDepositAmount: null, actualDepositDate: null, settlementDiffAmount: null,
+        settlementLagDays: null, reconciliationStatus: 'PENDING', cashFlowStatus: 'EXPECTED',
+      }],
+      summary: { expectedTotal: 9750, depositedTotal: 0, unmatchedCount: 1, averageLagDays: null },
+    }),
+  }
+}
+
+const baselineEstimate = {
+  effectiveFrom: '2026-09-01', effectiveTo: '2027-08-31',
+  revenue: {
+    monthlyGrowthRate: decimal('0.05'), seasonality: {}, closedDates: [],
+    currentDay: { date: '2026-09-16', remainingRevenue: 1234 },
+  },
+  costs: [], receipts: [], otherPayments: [], taxReserveAmount: 0,
+}
+
+it.each([
+  ['documented marker', {
+    inputVersion: 3, origin: 'SYSTEM_ESTIMATED', scheduleMode: 'SOURCE_DOCUMENTED', evidence: [],
+  }],
+  ['baseline estimate without marker', undefined],
+])('keeps %s receipts empty after manual replacement and a late settlement', async (_label, provenance) => {
+  const query = delayedSettlement()
+  const view = dialog(vi.fn(), undefined, provenance, baselineEstimate)
+  await waitFor(() => expect(query.request).toHaveBeenCalledOnce())
+  expect(screen.getByRole('button', { name: '직접 조건으로 바꾸기' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: '직접 조건으로 바꾸기' }))
+  expect(screen.getByLabelText('당일 남은 매출 (원)')).toHaveValue('1234')
+  const receipts = within(screen.getByRole('region', { name: '매출 입금' }))
+  expect(receipts.getByText('입금 조건을 확인해 주세요')).toBeVisible()
+  await act(async () => { query.resolve(); await query.response })
+  await waitFor(() => expect(view.client.getQueryState([
+    'assumption-settlement-evidence', 'biz_1', 'str_1',
+  ])?.status).toBe('success'))
+  await waitFor(() => expect(screen.getByText(/관측된 정산 1건에서 계산/)).toBeInTheDocument())
+  expect(receipts.getByText('입금 조건을 확인해 주세요')).toBeVisible()
+  expect(screen.getByLabelText('정산 조건 확인')).toHaveValue('UNKNOWN')
+})
+
+it('still fills an ordinary unapproved legacy proposal from a late settlement', async () => {
+  const query = delayedSettlement()
+  dialog()
+  await waitFor(() => expect(query.request).toHaveBeenCalledOnce())
+  query.resolve()
+  const receipts = within(screen.getByRole('region', { name: '매출 입금' }))
+  expect(await receipts.findByText('입금 2일 · 수수료 2.5% · 비중 100%')).toBeVisible()
+  expect(screen.getByLabelText('정산 조건 확인')).toHaveValue('UNKNOWN')
+})
+it('keeps documented automatic schedules read-only until explicit manual replacement', async () => {
+  dialog(vi.fn(), undefined, {
+    inputVersion: 3,
+    origin: 'SYSTEM_ESTIMATED',
+    scheduleMode: 'SOURCE_DOCUMENTED',
+    evidence: [],
+  })
+  expect(screen.getByText(/원본의 주간 정산·카드 청구 일정/)).toBeVisible()
+  expect(screen.queryByLabelText('입력한 가정을 확인했어요')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '이 조건으로 시작하기' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '직접 조건으로 바꾸기' }))
+  expect(screen.getByLabelText('입력한 가정을 확인했어요')).not.toBeChecked()
+  expect(screen.getByLabelText('현금 범위 확인')).toHaveValue('UNKNOWN')
+})
+it('explains automatic evidence without treating it as user confirmation', async () => {
+  dialog(vi.fn(), undefined, {
+    inputVersion: 3,
+    origin: 'SYSTEM_ESTIMATED',
+    evidence: [
+      {
+        itemId: 'materials',
+        origin: 'SYSTEM_ESTIMATED',
+        method: '최근 재료 구매 비율',
+        sourceRefs: [{ sourceRef: 'opaque-reference', observedAt: '2026-09-16T01:00:00Z' }],
+        limitations: ['구매액은 실제 재료 소비액과 다를 수 있어요.'],
+      },
+    ],
+  })
+  await userEvent.click(screen.getByText('자동 예상의 근거'))
+  expect(screen.getByText('최근 재료 구매 비율')).toBeVisible()
+  expect(screen.getByText(/구매액은 실제 재료 소비액과/)).toBeVisible()
+  expect(screen.queryByText('opaque-reference')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: '직접 조건으로 바꾸기' }))
+  expect(screen.getByLabelText('현금 범위 확인')).toHaveValue('UNKNOWN')
+  expect(screen.getByLabelText('입력한 가정을 확인했어요')).not.toBeChecked()
+})
+it('groups repeated evidence, translates caveats, and hides raw schedule structs', async () => {
+  const sourceRefs = (count: number) => Array.from({ length: count }, (_, index) => ({
+    sourceRef: `opaque-${index}`, observedAt: '2026-09-16T01:00:00Z',
+  }))
+  const repeated = (itemId: string, count: number) => ({
+    itemId, origin: 'SYSTEM_ESTIMATED', method: '같은 달의 관측을 평균했어요.',
+    sourceRefs: sourceRefs(count), limitations: ['RECURRENCE_CONTINUATION_ESTIMATED'],
+  })
+  dialog(vi.fn(), undefined, {
+    inputVersion: 3, origin: 'SYSTEM_ESTIMATED', scheduleMode: 'SOURCE_DOCUMENTED',
+    evidence: [
+      repeated('utility-2026-09', 1),
+      repeated('utility-2026-10', 1),
+      repeated('utility-2026-11', 2),
+      { itemId: 'confirmed-2026-09', origin: 'USER_CONFIRMED',
+        method: '같은 달의 관측을 평균했어요.', sourceRefs: sourceRefs(1), limitations: [] },
+      { itemId: 'source-schedules', origin: 'SOURCE_DOCUMENTED',
+        method: '원본 정산 기간·영업일 지연과 카드 마감일·다음 달 결제일을 사용합니다. 실행에는 날짜별 futureCash만 사용합니다. [SettlementTerms[channel=CARD]] [CardTerms[cardRef=hidden]]',
+        sourceRefs: sourceRefs(2), limitations: ['SYNTHETIC_WEEKEND_ONLY_CALENDAR'] },
+      { itemId: 'new-caveat', origin: 'SYSTEM_ESTIMATED', method: '새 계산 방식',
+        sourceRefs: [], limitations: ['NEW_RATE_LIMITATION'] },
+    ],
+  })
+  await userEvent.click(screen.getByText('자동 예상의 근거'))
+  expect(screen.getAllByText('같은 달의 관측을 평균했어요.')).toHaveLength(2)
+  expect(screen.getByText(/항목 3개 · 근거 연결 4건/)).toBeVisible()
+  expect(screen.getByText('반복 지출이 앞으로도 이어진다고 추정했어요.')).toBeVisible()
+  expect(screen.getByText(/원본 정산 기간과 카드 마감·결제일/)).toBeVisible()
+  expect(screen.getByText(/합성 달력은 주말만 비영업일/)).toBeVisible()
+  expect(screen.getByText(/NEW_RATE_LIMITATION/)).toBeVisible()
+  expect(screen.queryByText(/SettlementTerms\[|CardTerms\[|futureCash/)).not.toBeInTheDocument()
+})
+it('keeps an empty documented source schedule readable without exposing futureCash', async () => {
+  dialog(vi.fn(), undefined, {
+    inputVersion: 3, origin: 'SYSTEM_ESTIMATED', scheduleMode: 'SOURCE_DOCUMENTED',
+    evidence: [{
+      itemId: 'source-schedules', origin: 'SOURCE_DOCUMENTED',
+      method: '원본 정산 기간·영업일 지연과 카드 마감일·다음 달 결제일을 사용합니다. 실행에는 날짜별 futureCash만 사용하며 요약 지연일·지급일은 수동 조건이 아닙니다. [] []',
+      sourceRefs: [], limitations: ['SYNTHETIC_WEEKEND_ONLY_CALENDAR'],
+    }],
+  })
+  await userEvent.click(screen.getByText('자동 예상의 근거'))
+  expect(screen.getByText(/원본 정산 기간과 카드 마감·결제일/)).toBeVisible()
+  expect(screen.queryByText(/futureCash|\[\] \[\]/)).not.toBeInTheDocument()
+  expect(screen.getByText(/합성 달력은 주말만 비영업일/)).toBeVisible()
+})
+it('does not claim documented schedules when automatic schedule evidence is unknown', async () => {
+  dialog(vi.fn(), undefined, {
+    inputVersion: 3,
+    origin: 'SYSTEM_ESTIMATED',
+    scheduleMode: 'UNKNOWN',
+    evidence: [{ itemId: 'source-schedules', origin: 'SYSTEM_ESTIMATED',
+      method: '정산·카드·납부 일정의 원본 근거 또는 지원 조건이 부족합니다. 수치 요약을 실제 지급 조건으로 사용하지 않습니다.',
+      sourceRefs: [], limitations: ['SOURCE_SCHEDULE_UNKNOWN'] }],
+  })
+  expect(screen.getByText('지급 일정의 근거가 부족해요')).toBeVisible()
+  await userEvent.click(screen.getByText('자동 예상의 근거'))
+  expect(screen.getByText(/정산·카드·납부 일정의 원본 근거 또는 지원 조건이 부족합니다/)).toBeVisible()
+  expect(screen.getByText('정산·카드·납부 일정의 근거를 확인하지 못했어요.')).toBeVisible()
+  expect(screen.queryByText(/자동 예상은 확인 없이 사용할 수 있어요/)).not.toBeInTheDocument()
+  expect(screen.queryByText('원본 지급 일정을 사용하고 있어요')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '이 조건으로 시작하기' })).not.toBeInTheDocument()
+})
 it('offers only frozen opaque held-card evidence with explicit treatment and cost occurrence', async () => {
   dialog(vi.fn(), {
     heldCardEvidence: [

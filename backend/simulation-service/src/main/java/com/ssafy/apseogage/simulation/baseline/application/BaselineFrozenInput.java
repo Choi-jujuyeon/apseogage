@@ -15,7 +15,8 @@ final class BaselineFrozenInput {
     record Frozen(ApprovedBaselineInputAdapter.Adapted adapted,String json,String hash) {}
 
     static Frozen validate(Map<String,Object> body,Row row,ObjectMapper mapper) {
-        if(!(body.get("approvedBaseline") instanceof Map<?,?> approved)) throw invalid();
+        Object envelope=body.get("estimatedBaseline")!=null?body.get("estimatedBaseline"):body.get("approvedBaseline");
+        if(!(envelope instanceof Map<?,?> approved)) throw invalid();
         long reserve=ApprovedBaselineInputAdapter.integer(approved.get("minimumReserveAmount"));
         var adapted=ApprovedBaselineInputAdapter.adapt(body,row.businessId(),row.storeId(),row.twinVersion(),Money.of(reserve));
         if(!Objects.equals(adapted.frozenUserId(),row.userId()) || !Objects.equals(adapted.frozenRequestId(),row.requestId())

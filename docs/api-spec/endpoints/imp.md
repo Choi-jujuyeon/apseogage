@@ -1,5 +1,23 @@
 # Import API
 
+2026-09-23 자동 기본 예상 승인 범위의 합성 정산 확장(HTTP `REVIEW` 유지):
+`importType=DELIVERY_SETTLEMENT`, `platform=SEED_DOCUMENTED_V1`, `.json` 파일은 신규 Seed의
+`raw/settlements.json`과 같은 `{ "rows": [...] }` 원본을 받는다. 이 묶음에는 고객 카드·배달
+채널이 포함된다. `TEST_FIXTURE` 출처와 버전/manifestHash는 필수이며, 앞서 같은 사업장·매장의
+MOCK 은행 수집이 저장한 문서의 정산 원본 전체와 일치해야 한다. 태그만으로 자료를 인증하지 않는다.
+요청한 36개월보다 제공 이력이 짧으면 소스는 `PARTIAL`로 남는다. 이 상태 자체는 자료의
+완전성을 뜻하지 않는다. 알려진 합성 제공 기간의 실제 원본·정규화 행 집합과 소유 확인이
+검증되어 수집 문서가 저장된 경우에만 그 문서를 사용할 수 있다. 누락·변조·실패한 수집을
+완료로 취급하거나 `collection_end_at`을 전진시키지 않는다.
+원본 불일치·다른 사업장/매장·수집 문서 부재·일반 USER_FILE은 `400 VALIDATION_ERROR`다.
+기존 IMP-01/02/03, 권한·스토리지·Job/Outbox·멱등 계약을 그대로 사용한다. DS-02 유형을 늘리지 않는다.
+정규화는 원본 참조와 기간·총액·공제·예정일을 보존한다. 실제 입금은 수집된 동일 버전의 은행
+참조/계좌/통화/방향/금액/날짜가 모두 일치한 경우에만 기존 정산 판정기로 대사한다.
+지연은 `DELAYED`, 입금 부재는 `UNMATCHED`로 남기며 가짜 `MATCHED`나 사용자 승인을 만들지 않는다.
+이 형식의 성공 결과는 실제 생성한 `createdEvents`와 `cashFlowStatus=APPLIED`를 반환한다.
+이는 예정 정산이 반영됐다는 의미이며 모든 입금의 대사 완료나 Twin 계산 성공을 뜻하지 않는다.
+기존 쿠팡이츠 XLSX와 POS CSV의 `NOT_APPLIED` 동작은 유지한다.
+
 2026-09-18 사용자 승인 구현 확장(팀 HTTP `REVIEW` 유지): IMP-01의 선택 multipart 문자열
 `provenance`는 JSON `{kind:USER_FILE|TEST_FIXTURE,datasetVersion?,manifestHash?}`다.
 생략한 신규 업로드는 USER_FILE이며 실데이터 인증이 아니다. TEST_FIXTURE는 공백 아닌

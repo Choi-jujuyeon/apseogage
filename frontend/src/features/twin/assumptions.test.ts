@@ -3,6 +3,7 @@ import type { components } from '@/shared/api/schema'
 import { decodeTwinResponse, decimal, percent, percentageText, stringifyExact } from './decimal'
 import {
   createDraft,
+  manualReplacementDraft,
   draftPayload,
   proposeAssumptions,
   type ApprovedAssumptions,
@@ -10,9 +11,68 @@ import {
 } from './assumptions'
 
 describe('approved decimal transport', () => {
+  it('requires new payment and receipt terms when replacing documented automatic schedules', () => {
+    const draft = createDraft('2026-09-23')
+    draft.receipts = [{ id: 'weekly-card', share: '100', feeRate: '0.22', delayDays: '0' }]
+    draft.costs = [
+      {
+        id: 'materials',
+        category: 'MATERIAL_COST',
+        driver: 'REVENUE',
+        amount: '',
+        rate: '30',
+        paymentDay: '12',
+        paymentMonthOffset: '1',
+        currentMonthPayment: 'PAID',
+        effectiveFrom: '2026-09-01',
+        effectiveTo: '2027-08-31',
+        cashTreatment: 'SEPARATE_PAYMENT',
+      },
+    ]
+    draft.payments = [
+      { id: 'bill', category: 'OTHER', amount: '300000', dueDate: '2026-10-12', state: 'PENDING' },
+    ]
+    const replacement = manualReplacementDraft(draft)
+    expect(replacement.receipts).toEqual([])
+    expect(replacement.payments).toEqual([])
+    expect(replacement.costs[0]).toMatchObject({
+      rate: '30',
+      paymentDay: '',
+      paymentMonthOffset: '',
+      currentMonthPayment: 'UNKNOWN',
+    })
+    expect(Object.values(replacement.confirmations)).toEqual(Array(7).fill('UNKNOWN'))
+    expect(draft.receipts).toHaveLength(1)
+    expect(draft.costs[0]?.paymentDay).toBe('12')
+  })
+  it('keeps estimated decimal values exact and does not turn the draft into user confirmation', async () => {
+    const decoded = (await decodeTwinResponse(
+      new Response(
+        `{"estimatedAssumptions":{"schemaVersion":1,"effectiveFrom":"2026-09-01","effectiveTo":"2027-08-31","revenue":{"sourceScope":"POS_ONLY","monthlyGrowthRate":0.0100000000000000001,"seasonality":{"9":1.1000000000000000001},"closedDates":["2026-09-28"],"currentDay":{"date":"2026-09-23","remainingRevenue":15000}},"costs":[],"receipts":[{"id":"cash","share":1,"feeRate":0,"delayDays":0}],"otherPayments":[],"taxReserveAmount":null}}`,
+      ),
+    )) as { estimatedAssumptions: never }
+    const draft = createDraft('2026-09-23', null, null, decoded.estimatedAssumptions)
+    expect(draft.growth).toBe('1.00000000000000001')
+    expect(draft.seasonality['9']).toBe('1.1000000000000000001')
+    expect(draft.closedDates).toBe('2026-09-28')
+    expect(draft.remainingRevenue).toBe('15000')
+    expect(draft.receipts[0]?.share).toBe('100')
+    expect(draft.taxReserve).toBe('')
+    expect(draft.partial).toBe(false)
+    expect(Object.values(draft.confirmations)).toEqual(Array(7).fill('UNKNOWN'))
+  })
   it('requires explicit treatment and occurrence when frozen held-card evidence replaces a cost', () => {
     const draft = createDraft('2026-09-16')
-    draft.payments = [{ id: 'pay_1', category: 'OTHER', amount: '30000', dueDate: '2026-09-20', state: 'PENDING', heldCardEvidenceKey: 'hce_abc' }]
+    draft.payments = [
+      {
+        id: 'pay_1',
+        category: 'OTHER',
+        amount: '30000',
+        dueDate: '2026-09-20',
+        state: 'PENDING',
+        heldCardEvidenceKey: 'hce_abc',
+      },
+    ]
     expect(() => draftPayload(draft)).toThrow(/처리 방식/)
     draft.payments[0]!.heldCardPaymentTreatment = 'REPLACES_COST_OCCURRENCE'
     expect(() => draftPayload(draft)).toThrow(/운영 비용/)
@@ -147,7 +207,12 @@ describe('가정 확인 폼 제안', () => {
     const { costs } = proposeAssumptions('2026-09-22', {
       recurringOutflows: [
         pattern(),
-        pattern({ patternId: 'rp_rent', category: 'RENT', amount: 2_900_000, frequency: { type: 'MONTHLY', dayOfMonth: 25, intervalValue: 1 } }),
+        pattern({
+          patternId: 'rp_rent',
+          category: 'RENT',
+          amount: 2_900_000,
+          frequency: { type: 'MONTHLY', dayOfMonth: 25, intervalValue: 1 },
+        }),
       ],
     })
 
@@ -156,8 +221,12 @@ describe('가정 확인 폼 제안', () => {
     expect(costs.map((c) => c.effectiveFrom)).toEqual(['2026-09-01', '2026-09-01'])
     expect(costs.map((c) => c.effectiveTo)).toEqual(['2027-08-31', '2027-08-31'])
     expect(costs[0]).toMatchObject({
-      category: 'PAYROLL', driver: 'FIXED', amount: '6900000', paymentDay: '10',
-      paymentMonthOffset: '0', cashTreatment: 'SEPARATE_PAYMENT',
+      category: 'PAYROLL',
+      driver: 'FIXED',
+      amount: '6900000',
+      paymentDay: '10',
+      paymentMonthOffset: '0',
+      cashTreatment: 'SEPARATE_PAYMENT',
       replacesRecurringPatternId: 'rp_payroll',
     })
     // 지급일 10일은 기준일(22일)보다 지났고, 25일은 아직 오지 않았다.
@@ -170,21 +239,36 @@ describe('가정 확인 폼 제안', () => {
   })
 
   const unusable: Array<[string, Override]> = [
-    ['지급일이 없는 패턴', { frequency: { type: 'MONTHLY', dayOfMonth: undefined, intervalValue: 1 } }],
+    [
+      '지급일이 없는 패턴',
+      { frequency: { type: 'MONTHLY', dayOfMonth: undefined, intervalValue: 1 } },
+    ],
     ['금액이 없는 패턴', { amount: null }],
     ['월 반복이 아닌 패턴', { frequency: { type: 'WEEKLY', dayOfMonth: 10, intervalValue: 1 } }],
     ['격월 패턴', { frequency: { type: 'MONTHLY', dayOfMonth: 10, intervalValue: 2 } }],
   ]
   it.each(unusable)('%s 은 제안하지 않는다', (_, over) => {
-    expect(proposeAssumptions('2026-09-22', { recurringOutflows: [pattern(over)] }).costs).toEqual([])
+    expect(proposeAssumptions('2026-09-22', { recurringOutflows: [pattern(over)] }).costs).toEqual(
+      [],
+    )
   })
 
   it('관측된 정산에서 수수료율과 입금 지연일을 정확히 역산한다', () => {
     const { receipts } = proposeAssumptions('2026-09-22', {
       settlements: [
         settlement(),
-        settlement({ grossSalesAmount: 900_000, feeAmount: 22_500, salesDate: '2026-09-24', expectedSettlementDate: '2026-09-26' }),
-        settlement({ grossSalesAmount: 800_000, feeAmount: 20_000, salesDate: '2026-09-25', expectedSettlementDate: '2026-09-27' }),
+        settlement({
+          grossSalesAmount: 900_000,
+          feeAmount: 22_500,
+          salesDate: '2026-09-24',
+          expectedSettlementDate: '2026-09-26',
+        }),
+        settlement({
+          grossSalesAmount: 800_000,
+          feeAmount: 20_000,
+          salesDate: '2026-09-25',
+          expectedSettlementDate: '2026-09-27',
+        }),
       ],
     })
 
@@ -197,7 +281,13 @@ describe('가정 확인 폼 제안', () => {
     const { receipts } = proposeAssumptions('2026-09-22', {
       settlements: [
         settlement({ platform: 'CARD', grossSalesAmount: 1_000_000, feeAmount: 25_000 }),
-        settlement({ platform: 'DELIVERY', grossSalesAmount: 2_000_000, feeAmount: 200_000, salesDate: '2026-09-23', expectedSettlementDate: '2026-09-30' }),
+        settlement({
+          platform: 'DELIVERY',
+          grossSalesAmount: 2_000_000,
+          feeAmount: 200_000,
+          salesDate: '2026-09-23',
+          expectedSettlementDate: '2026-09-30',
+        }),
       ],
     })
 
@@ -219,16 +309,21 @@ describe('가정 확인 폼 제안', () => {
 
   it('근거가 없으면 제안하지 않는다 — 빈칸을 0으로 채우지 않는다 (FR-TWIN-008)', () => {
     expect(proposeAssumptions('2026-09-22', {})).toEqual({ costs: [], receipts: [] })
-    expect(proposeAssumptions('2026-09-22', { settlements: [settlement({ grossSalesAmount: 0 })] }).receipts).toEqual([])
+    expect(
+      proposeAssumptions('2026-09-22', { settlements: [settlement({ grossSalesAmount: 0 })] })
+        .receipts,
+    ).toEqual([])
   })
 
   it('저장된 가정이 있으면 제안을 적용하지 않는다', () => {
     const proposal = proposeAssumptions('2026-09-22', {
-      recurringOutflows: [pattern()], settlements: [settlement()],
+      recurringOutflows: [pattern()],
+      settlements: [settlement()],
     })
     const saved = {
       ...draftPayload(createDraft('2026-09-22')).baselineAssumptions,
-      costs: [], receipts: [],
+      costs: [],
+      receipts: [],
     } as ApprovedAssumptions
 
     const draft = createDraft('2026-09-22', saved, proposal)
@@ -238,9 +333,14 @@ describe('가정 확인 폼 제안', () => {
   })
 
   it('제안을 받아도 7개 확인은 그대로 확인 전이다 — 승인은 사용자 행위다', () => {
-    const draft = createDraft('2026-09-22', null, proposeAssumptions('2026-09-22', {
-      recurringOutflows: [pattern()], settlements: [settlement()],
-    }))
+    const draft = createDraft(
+      '2026-09-22',
+      null,
+      proposeAssumptions('2026-09-22', {
+        recurringOutflows: [pattern()],
+        settlements: [settlement()],
+      }),
+    )
 
     expect(draft.costs).toHaveLength(1)
     expect(draft.receipts).toHaveLength(1)
@@ -248,18 +348,32 @@ describe('가정 확인 폼 제안', () => {
   })
 
   it('제안으로 만든 초안은 승인 가정 검증을 통과한다', () => {
-    const draft = createDraft('2026-09-22', null, proposeAssumptions('2026-09-22', {
-      recurringOutflows: [pattern()], settlements: [settlement()],
-    }))
+    const draft = createDraft(
+      '2026-09-22',
+      null,
+      proposeAssumptions('2026-09-22', {
+        recurringOutflows: [pattern()],
+        settlements: [settlement()],
+      }),
+    )
     draft.remainingRevenue = '0'
     draft.confirmations = {
-      operatingCosts: 'CONFIRMED', receipts: 'CONFIRMED', debtPayments: 'NONE',
-      taxPayments: 'NONE', otherPayments: 'NONE', cashScope: 'CONFIRMED', reconciliation: 'CONFIRMED',
+      operatingCosts: 'CONFIRMED',
+      receipts: 'CONFIRMED',
+      debtPayments: 'NONE',
+      taxPayments: 'NONE',
+      otherPayments: 'NONE',
+      cashScope: 'CONFIRMED',
+      reconciliation: 'CONFIRMED',
     }
 
     const payload = draftPayload(draft)
 
-    expect(payload.baselineAssumptions.costs[0]).toMatchObject({ category: 'PAYROLL', amount: 6_900_000, paymentDay: 10 })
+    expect(payload.baselineAssumptions.costs[0]).toMatchObject({
+      category: 'PAYROLL',
+      amount: 6_900_000,
+      paymentDay: 10,
+    })
     expect(stringifyExact(payload.baselineAssumptions.receipts[0]!.feeRate)).toBe('0.025')
     expect(stringifyExact(payload.baselineAssumptions.receipts[0]!.share)).toBe('1')
   })

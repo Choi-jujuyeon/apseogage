@@ -40,7 +40,7 @@ public class SavedReevaluationTwinClient {
           || !"SUCCEEDED".equals(computed.path("status").asString()))throw new BusinessException(ErrorCode.TWIN_NOT_READY);
   boolean same=integer(computed,"businessId",scope.businessId()) && integer(computed,"storeId",scope.storeId())
           && integer(computed,"twinVersion",version) && integer(frozen,"twinVersion",version)
-          && integer(computed,"inputVersion",2)
+          && RestDraftTwinClient.sameInputProvenance(frozen,computed)
           && sameInteger(frozen.path("minimumReserveAmount"),computed.path("minimumReserveAmount"))
           && frozen.path("assumptionVersion").isString() && frozen.path("assumptionVersion").equals(computed.path("assumptionVersion"))
           && frozen.path("forecastBasis").path("modelVersion").isString()

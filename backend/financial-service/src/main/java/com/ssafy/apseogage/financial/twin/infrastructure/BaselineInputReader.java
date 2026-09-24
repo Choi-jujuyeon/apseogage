@@ -16,8 +16,9 @@ public class BaselineInputReader {
     private final JdbcClient jdbc;
     private final TwinSnapshotReader snapshots;
     private final PlannedCashSnapshotReader planned;
-    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots, PlannedCashSnapshotReader planned) {
-        this.jdbc = jdbc; this.snapshots = snapshots; this.planned = planned;
+    private final BaselineEvidenceReader evidence;
+    public BaselineInputReader(JdbcClient jdbc, TwinSnapshotReader snapshots, PlannedCashSnapshotReader planned, BaselineEvidenceReader evidence) {
+        this.jdbc = jdbc; this.snapshots = snapshots; this.planned = planned; this.evidence=evidence;
     }
 
     public BaselineInput read(long versionId, TwinScope scope, Instant asOf, long currentCash, boolean hasNoAccount) {
@@ -30,7 +31,11 @@ public class BaselineInputReader {
                 "CASH_RECONCILIATION_AND_COVERAGE_UNKNOWN", "DEBT_AND_TAX_SCHEDULE_UNKNOWN"));
         if (hasNoAccount) limitations.add("NO_VERIFIED_CASH_ACCOUNT");
         var pos = pos(scope, asOf);
-        var days = normalize(pos, limitations);
+        var sourceEvidence=evidence.read(scope,asOf);
+        var verifiedDays=new HashSet<>(sourceEvidence.posCompleteDays());
+        Instant attestedAt=sourceEvidence.origins().stream().map(BaselineEvidence.Origin::observedAt).max(Instant::compareTo).orElse(Instant.MIN);
+        var days = normalize(pos, limitations).stream().map(day->new RevenueForecaster.SalesDay(day.date(),day.revenue(),
+                verifiedDays.contains(day.date()),day.open(),day.knownAt().isAfter(attestedAt)?day.knownAt():attestedAt)).toList();
         var heldCards=heldCards(scope,asOf);
         if(heldCards.stream().anyMatch(HeldCardEvidence::unpaid)) limitations.add("HELD_CARD_RECONCILIATION_UNCONFIRMED");
         var origins=origins(pos,days);
@@ -66,7 +71,7 @@ public class BaselineInputReader {
                   AND (category IS NULL OR category<>'INTERNAL_TRANSFER')
                 ORDER BY occurred_at,source_cash_flow_event_id
                 """).param("id", versionId).param("asOf", at(asOf)).query((rs,n) -> new ActualCash(
-                        approved?rs.getString(7):"event_" + rs.getLong(1), instant(rs.getObject(2, OffsetDateTime.class)), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getString(6))).list();
+                        rs.getString(7), instant(rs.getObject(2, OffsetDateTime.class)), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getString(6))).list();
         var expected = jdbc.sql("""
                 SELECT source_cash_flow_event_id,direction,amount,expected_at,reconciliation_status,source_public_id
                 FROM financial.financial_twin_cash_flow WHERE twin_version_id=:id AND flow_status='EXPECTED'
@@ -74,7 +79,7 @@ public class BaselineInputReader {
                   AND source_known_at <= :asOf
                   AND (category IS NULL OR category<>'INTERNAL_TRANSFER') ORDER BY expected_at,source_cash_flow_event_id
                 """).param("id", versionId).param("asOf", at(asOf)).param("approved",approved).query((rs,n) -> new ScheduledCash(
-                        approved?rs.getString(6):"event_" + rs.getLong(1), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
+                        rs.getString(6), rs.getString(2), rs.getLong(3), instant(rs.getObject(4, OffsetDateTime.class)),
                         rs.getString(5) == null ? Reconciliation.UNKNOWN : Reconciliation.valueOf(rs.getString(5)))).list();
         var scheduled = new ArrayList<>(expected);
         scheduled.addAll(planned.read(versionId, asOf));
@@ -193,7 +198,7 @@ public class BaselineInputReader {
                   AND GREATEST(p.created_at,p.updated_at,s.received_at,s.updated_at,e.created_at,e.updated_at) <= :asOf
                 ORDER BY p.sales_date,p.store_id,p.payment_method,p.pos_daily_sales_id
                 """).param("business", scope.businessId()).param("store", scope.storeId()).param("asOf", at(asOf))
-                .param("today", asOf.atZone(SEOUL).toLocalDate()).param("from", YearMonth.from(asOf.atZone(SEOUL)).minusMonths(12).atDay(1))
+                .param("today", asOf.atZone(SEOUL).toLocalDate()).param("from", YearMonth.from(asOf.atZone(SEOUL)).minusMonths(24).atDay(1))
                 .query((rs,n) -> new PosObservation(rs.getLong(1),rs.getLong(2),(Long)rs.getObject(3),rs.getLong(4),rs.getObject(5,LocalDate.class),
                         rs.getString(6),rs.getLong(7),rs.getBoolean(8),rs.getBoolean(9),rs.getBoolean(10),instant(rs.getObject(11,OffsetDateTime.class)))).list();
     }

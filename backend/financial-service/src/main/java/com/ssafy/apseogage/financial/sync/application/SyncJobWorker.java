@@ -103,6 +103,7 @@ public class SyncJobWorker {
 	private final ObjectMapper objectMapper;
 	private final SyncWorkerProperties properties;
 	private final Clock clock;
+	private final com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedSourceEvidenceCollector sourceEvidence;
 
 	public SyncJobWorker(SyncJobWriteRepository jobs, SourceRecordRepository records,
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
@@ -112,7 +113,8 @@ public class SyncJobWorker {
 			BankTransactionNormalizer bankNormalizer,
 			TransactionTemplate transaction, ObjectMapper objectMapper,
 			SyncWorkerProperties properties, Clock clock, VerifiedSourceAccounts verifiedAccounts,
-			com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector) {
+			com.ssafy.apseogage.financial.heldcard.application.HeldCardCollector heldCardCollector,
+			com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedSourceEvidenceCollector sourceEvidence) {
 		this.jobs = jobs;
 		this.records = records;
 		this.dataSources = dataSources;
@@ -129,6 +131,7 @@ public class SyncJobWorker {
 		this.properties = properties;
 		this.clock = clock;
 		this.heldCardCollector = heldCardCollector;
+		this.sourceEvidence = sourceEvidence;
 	}
 
 	/**
@@ -199,6 +202,8 @@ public class SyncJobWorker {
 
 		ProviderCode provider = ProviderCode.valueOf(source.get().provider());
 		FinancialAccountPort port = locator.portFor(provider);
+		if (source.get().mock() && port instanceof com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinancialAccountAdapter seedPort)
+			port = seedPort.forSeed(source.get().seedVersion());
 		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
 
 		List<NormalizedAccount> provided;
@@ -540,11 +545,16 @@ public class SyncJobWorker {
 			if (completed == 0) return 0;
 			// 완료 선점과 소스 갱신을 함께 커밋한다. 복구된 이전 시도는 소스를 바꾸지 않는다.
 			switch (outcome) {
-				case COMPLETE -> dataSourceCollection.recordCompleteCollection(
+				case COMPLETE -> {
+					dataSourceCollection.recordCompleteCollection(
 						job.businessId(), job.dataSourceId(), fromAt, job.rangeEndAt(), now);
+					if(counts.normalizeFailed==0)sourceEvidence.afterComplete(job,now);
+				}
 				// OI-024 — 이 경로는 collection_end_at 을 건드리지 않는다. SET 절에 없다.
-				case PARTIAL -> dataSourceCollection.recordPartialCollection(
-						job.businessId(), job.dataSourceId(), fromAt, now);
+				case PARTIAL -> {
+					dataSourceCollection.recordPartialCollection(job.businessId(), job.dataSourceId(), fromAt, now);
+					if(counts.normalizeFailed==0)sourceEvidence.afterLimitedHistory(job,now,progress);
+				}
 				// 물어본 계좌가 없다 — 시작점도 끝점도 밀지 않는다. 확보한 구간이 없다.
 				case NOTHING_COLLECTED -> dataSourceCollection.recordEmptyCollection(
 						job.businessId(), job.dataSourceId(), now);
