@@ -101,28 +101,56 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
     expect(screen.getByRole('button', { name: /-1.5만원/ })).toBeInTheDocument()
   })
 
-  it('이름 변경과 새 초안 확인을 제공하고 서버 임시 저장을 성공 처리하지 않는다', async () => {
+  // CI #635696: one long scenario repeated every modal and the full editor round-trip,
+  // exceeding 15s on the shared runner. Keep each outcome independent and scope modal
+  // queries to the dialog so they do not scan the underlying placement timeline.
+  it('초안 이름을 변경하고 서버 임시 저장을 성공 처리하지 않는다', async () => {
+    window.location.hash = 'sim-place'
+    const user = userEvent.setup()
+    renderPrototype()
+    await user.click(screen.getByRole('button', { name: '초안 관리' }))
+    const dialog = within(screen.getByRole('dialog', { name: '현재 초안' }))
+    const name = dialog.getByRole('textbox', { name: '초안 이름' })
+    expect(name).toHaveFocus()
+    expect(dialog.getByRole('button', { name: '서버에 임시 저장' })).toBeDisabled()
+    expect(dialog.getByText(/아직 서버 초안 저장에 연결되지/)).toBeInTheDocument()
+    await user.clear(name)
+    await user.paste('겨울 계획')
+    await user.click(dialog.getByRole('button', { name: '이름 변경' }))
+    expect(screen.getByText('겨울 계획')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('새 초안 생성을 취소하면 기존 카드 잠금을 유지한다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
     renderPrototype()
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
     await user.click(screen.getByRole('button', { name: '초안 관리' }))
-    const dialog = screen.getByRole('dialog', { name: '현재 초안' })
-    const name = within(dialog).getByRole('textbox', { name: '초안 이름' })
-    expect(name).toHaveFocus()
-    await user.clear(name)
-    await user.type(name, '겨울 계획')
-    await user.click(within(dialog).getByRole('button', { name: '이름 변경' }))
+    await user.click(within(screen.getByRole('dialog', { name: '현재 초안' }))
+      .getByRole('button', { name: '새 초안 만들기' }))
+    await user.click(within(screen.getByRole('dialog', { name: '아직 저장하지 않았어요' }))
+      .getByRole('button', { name: '계속 편집하기' }))
+    expect(screen.getByTitle('고정 해제')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('새 초안 생성을 확정하면 기존 이름과 잠금을 초기화한다', async () => {
+    window.location.hash = 'sim-place'
+    const user = userEvent.setup()
+    renderPrototype()
+    await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
+    await user.click(screen.getByRole('button', { name: '초안 관리' }))
+    const dialog = within(screen.getByRole('dialog', { name: '현재 초안' }))
+    await user.clear(dialog.getByRole('textbox', { name: '초안 이름' }))
+    await user.paste('겨울 계획')
+    await user.click(dialog.getByRole('button', { name: '이름 변경' }))
     expect(screen.getByText('겨울 계획')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '초안 관리' }))
-    expect(screen.getByRole('button', { name: '서버에 임시 저장' })).toBeDisabled()
-    expect(screen.getByText(/아직 서버 초안 저장에 연결되지/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '새 초안 만들기' }))
-    await user.click(screen.getByRole('button', { name: '계속 편집하기' }))
-    expect(screen.getByTitle('고정 해제')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '초안 관리' }))
-    await user.click(screen.getByRole('button', { name: '새 초안 만들기' }))
-    await user.click(screen.getByRole('button', { name: '편집 내용 버리고 새로 만들기' }))
+    await user.click(within(screen.getByRole('dialog', { name: '현재 초안' }))
+      .getByRole('button', { name: '새 초안 만들기' }))
+    await user.click(within(screen.getByRole('dialog', { name: '아직 저장하지 않았어요' }))
+      .getByRole('button', { name: '편집 내용 버리고 새로 만들기' }))
     expect(screen.getByRole('button', { name: /2장으로 시작/ })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /2장으로 시작/ }))
     await user.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))
