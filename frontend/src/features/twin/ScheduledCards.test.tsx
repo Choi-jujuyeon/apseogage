@@ -31,14 +31,19 @@ it('prefers the frozen description, then display name, then the category label',
     scheduledName({ source: 'USER', direction: 'OUT', category: 'MATERIAL_COST', description: '  ', displayName: '○○커피로스터스' }),
   ).toBe('○○커피로스터스')
   expect(scheduledName({ source: 'USER', direction: 'OUT', category: 'MATERIAL_COST', description: null, displayName: null })).toBe('식자재비')
-  // 정산 예정의 설명은 "정산 예정 CARD 날짜" 형식이라 이름으로 쓰지 않는다.
+  // 정산 예정의 설명은 "정산 예정 CARD 날짜" 형식이라 이름으로 쓰지 않고 결제 채널로 정한다.
   expect(
-    scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', description: '정산 예정 CARD 2026-09-25' }),
+    scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', description: '정산 예정 CARD 2026-09-25', paymentChannel: 'CARD' }),
   ).toBe('카드 매출 정산')
 })
 
-it('names POS settlement expectations instead of showing them as unclassified', () => {
-  expect(scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN' })).toBe('카드 매출 정산')
+it('names POS settlement expectations by payment channel instead of showing them as unclassified', () => {
+  expect(scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', paymentChannel: 'CARD' })).toBe('카드 매출 정산')
+  expect(scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', paymentChannel: 'DELIVERY' })).toBe('배달 매출 정산')
+  expect(scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', paymentChannel: 'EASY_PAY' })).toBe('간편결제 정산')
+  // 채널을 모르는 옛 버전은 카드라고 단정하지 않는다.
+  expect(scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN' })).toBe('매출 정산')
+  expect(scheduledName({ source: 'POS', direction: 'IN', category: 'UNKNOWN', paymentChannel: 'SOMETHING_NEW' })).toBe('매출 정산')
   expect(scheduledName({ source: 'USER', direction: 'IN', category: 'UNKNOWN' })).toBe('미분류')
   expect(scheduledName({ source: 'POS', direction: 'OUT', category: 'FIXED_OPEX' })).toBe('고정비')
   expect(scheduledName({ source: 'USER', direction: 'OUT' })).toBe('기타')
@@ -83,6 +88,7 @@ it('renders two cards with signed sums and the original row wording', () => {
           expectedAt: '2026-08-26T15:00:00Z',
           source: 'POS',
           reconciliationStatus: 'PENDING',
+          paymentChannel: 'CARD',
         },
         {
           scheduledCashflowId: 'in-2',
@@ -195,7 +201,7 @@ it('fills the outgoing card with recurring estimates, includes them in the sum, 
       baseDate="2026-09-23"
       rows={[
         { scheduledCashflowId: 'out-1', direction: 'OUT', category: 'FIXED_OPEX', amount: 380000, expectedAt: '2026-09-29T15:00:00Z', source: 'USER', reconciliationStatus: 'UNMATCHED', description: '전기·수도·가스', displayName: null },
-        { scheduledCashflowId: 'in-1', direction: 'IN', category: 'UNKNOWN', amount: 1170000, expectedAt: '2026-09-24T15:00:00Z', source: 'POS', reconciliationStatus: 'UNMATCHED', description: '정산 예정 CARD 2026-09-23', displayName: null },
+        { scheduledCashflowId: 'in-1', direction: 'IN', category: 'UNKNOWN', amount: 1170000, expectedAt: '2026-09-24T15:00:00Z', source: 'POS', reconciliationStatus: 'UNMATCHED', description: '정산 예정 DELIVERY 2026-09-23', displayName: null, paymentChannel: 'DELIVERY' },
       ]}
       recurringOutflows={[
         { patternId: 'rp_rent', label: '망원빌딩', category: 'FIXED_OPEX', amount: 1800000, nextExpectedAt: '2026-10-01' },
@@ -218,7 +224,7 @@ it('fills the outgoing card with recurring estimates, includes them in the sum, 
 
   const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
   expect(within(incoming).getAllByRole('listitem')).toHaveLength(1)
-  expect(within(incoming).getByText('카드 매출 정산')).toBeInTheDocument()
+  expect(within(incoming).getByText('배달 매출 정산')).toBeInTheDocument()
   expect(within(incoming).queryByText(/반복/)).not.toBeInTheDocument()
   expect(within(incoming).getAllByText('+1,170,000원')).toHaveLength(2)
 })

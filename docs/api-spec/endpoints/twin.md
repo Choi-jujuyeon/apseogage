@@ -328,7 +328,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 | ...[].category | 분류. RecurringCategory | String(ENUM) | O | `RENT` |
 | ...[].amount | 금액(원) | number | O | 2500000 |
 | ...[].source | 값의 출처. `USER_INPUT` \| `FINANCIAL_DATA` \| `AI_INTERPRETED` \| `POLICY` | String(ENUM) | O | `USER_INPUT` |
-| ...[].nextExpectedAt | 기준 시각 이후 첫 발생일. 월 주기(`MONTHLY`)만 계산하고 그 외 주기·종료된 패턴은 null. 조회 안내용이며 계산 입력이 아님 | String(date) \| null | O | `2026-09-25` |
+| ...[].nextExpectedAt | 기준일 **다음** 첫 발생일. 규칙은 REC-01 과 같은 FR-NORM-004(`NextOccurrence`): `MONTHLY` 는 expected_day, `WEEKLY` 는 last_occurred_on + 7k, `BUSINESS_DAY` 는 다음 평일. 주기가 요구하는 입력이 없거나(V41 이전 버전의 WEEKLY) 종료된 패턴은 null. 조회 안내용이며 계산 입력이 아님 | String(date) \| null | O | `2026-09-25` |
 | scheduledCashflows | 예정 수입·지출 | Array | O | `[{}]` |
 | ...[].scheduledCashflowId | 항목 ID. 단건 `cfe_…`, 월간 회차 `cfe_…:YYYY-MM-DD` | String | O | `cfe_01JB6` |
 | ...[].direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
@@ -339,6 +339,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 | ...[].reconciliationStatus | 정산 상태. `MATCHED` \| `DELAYED` \| `AMOUNT_MISMATCH` \| `PENDING` \| `UNMATCHED` \| `UNKNOWN` | String(ENUM) | O | `UNMATCHED` |
 | ...[].displayName | 동결된 거래처 표시명. 사용자 예정의 `counterparty`. 없으면 null | String \| null | O | `○○커피로스터스` |
 | ...[].description | 동결된 원본 설명. 사용자 예정은 등록 시 설명, 정산 예정은 `정산 예정 CARD 2026-09-23` 형식. V37 이전 버전은 null | String \| null | O | `9월 원두 발주대금` |
+| ...[].paymentChannel | 정산 예정의 결제 채널. `CARD` \| `DELIVERY` \| `EASY_PAY`. 사용자 예정·V40 이전 버전은 null. 화면이 "카드/배달/간편결제 매출 정산" 을 구분하는 데 쓴다 | String(ENUM) \| null | O | `CARD` |
 | settlementPattern.cardLagDays | 카드 정산 시차(일) | number | O | 2 |
 | settlementPattern.deliveryLagDays | 배달 정산 시차(일) | number | O | 3 |
 | settlementPattern.averageFeeRate | 평균 수수료율 | number | O | 0.022 |
@@ -356,8 +357,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 2026-09-23 S15P21A308-492: 예정 항목에 `displayName`·`description`, 반복 패턴에 `label`(동결된
 거래처 정규화명)·`nextExpectedAt` 을 추가했다. 넷 모두 화면 표기용이며 `BaselineInput.scheduledCash()`
 계산 입력에는 들어가지 않는다. `description` 은 V37 마이그레이션 이후 생성된 Twin 버전에만 있고
-이전 버전은 null 로 남는다(backfill 없음). `nextExpectedAt` 은 기준 시각 KST 당일을 포함해 첫 발생일을
-내고, 월 주기가 아닌 패턴은 지어내지 않고 null 이다.
+이전 버전은 null 로 남는다(backfill 없음). `nextExpectedAt` 은 처음에 월 주기·당일 포함으로 따로 계산했으나, 2026-09-24 에 REC-01 과 같은
+규칙(`NextOccurrence` · FR-NORM-004, 기준일 다음부터, 월·주·영업일)으로 통일했다. 주 단위 계산에 쓰는
+`last_occurred_on` 을 패턴 스냅숏에 함께 동결한다(V41). 이전 버전의 주 단위 패턴은 null 이다.
+
+2026-09-24 S15P21A308-492: 정산 예정 행에 `paymentChannel` 을 추가했다. Twin 생성 때
+`settlement_expectation.payment_channel` 을 복사(V40)하며 사용자 예정과 이전 버전은 null 이다.
 
 ```json
 {
@@ -378,7 +383,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
   "scheduledCashflows": [
     { "scheduledCashflowId": "cfe_01JB6", "direction": "OUT", "category": "MATERIAL_COST", "amount": 1200000,
       "expectedAt": "2026-09-10T00:00:00+09:00", "source": "USER", "reconciliationStatus": "UNMATCHED",
-      "displayName": "○○커피로스터스", "description": "9월 원두 발주대금" }
+      "displayName": "○○커피로스터스", "description": "9월 원두 발주대금", "paymentChannel": null }
   ],
   "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
   "assumptions": {

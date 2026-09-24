@@ -42,17 +42,27 @@ export const scheduledSubtitle = (status?: string) =>
 const categoryName = (category?: string) =>
   categoryLabels[category as TransactionCategory] ?? '기타'
 
+/* POS 매출에서 만든 정산 입금 예정의 결제 채널별 이름. 채널을 모르는(V40 이전) 버전은 카드라고
+   단정하지 않고 "매출 정산" 으로 둔다. */
+const settlementNames: Record<string, string> = {
+  CARD: '카드 매출 정산',
+  DELIVERY: '배달 매출 정산',
+  EASY_PAY: '간편결제 정산',
+}
+
 /* 이름은 등록 설명 → 동결된 거래처 표시명 → 분류 라벨 순이다 (S15P21A308-492).
    POS 매출에서 만든 정산 입금 예정은 설명이 "정산 예정 CARD 날짜" 형식이고 저장 분류가
-   항상 UNKNOWN 이라(SettlementExpectationNormalizer · BR-004) 화면 이름을 "카드 매출 정산" 으로 둔다. */
+   항상 UNKNOWN 이라(SettlementExpectationNormalizer · BR-004) 결제 채널로 이름을 정한다. */
 export function scheduledName(row: {
   source?: string
   direction?: string
   category?: string
   description?: string | null
   displayName?: string | null
+  paymentChannel?: string | null
 }) {
-  if (row.source === 'POS' && row.direction === 'IN') return '카드 매출 정산'
+  if (row.source === 'POS' && row.direction === 'IN')
+    return (row.paymentChannel && settlementNames[row.paymentChannel]) || '매출 정산'
   const text = (value?: string | null) => (value && value.trim() ? value.trim() : undefined)
   return text(row.description) ?? text(row.displayName) ?? categoryName(row.category)
 }

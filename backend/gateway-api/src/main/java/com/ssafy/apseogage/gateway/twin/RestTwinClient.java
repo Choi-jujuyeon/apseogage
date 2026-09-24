@@ -179,7 +179,7 @@ public class RestTwinClient {
         for(JsonNode recurring:array(node,"recurringOutflows"))validateRecurring(recurring);
         for(JsonNode recurring:array(node,"recurringInflows"))validateRecurring(recurring);
         for(JsonNode scheduled:array(node,"scheduledCashflows")) {
-            money(scheduled,"amount");optionalText(scheduled,"displayName","description");
+            money(scheduled,"amount");optionalText(scheduled,"displayName","description","paymentChannel");
             if(!scheduled.has("scheduledCashflowId") || !(scheduled.path("scheduledCashflowId").isNull()
                 || validScheduledReference(scheduled.path("scheduledCashflowId").asText(""))))throw unavailable();
         }

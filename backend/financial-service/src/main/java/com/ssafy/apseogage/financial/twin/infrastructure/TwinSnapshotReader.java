@@ -90,12 +90,16 @@ public class TwinSnapshotReader {
 	 */
 	public record ExpectedFlow(long cashFlowEventId, String direction, String category,
 			long amount, Instant expectedAt, String sourceType, String reconciliationStatus,String publicId,
-			String displayName, String description) {
+			String displayName, String description, String paymentChannel) {
 		public ExpectedFlow(long cashFlowEventId,String direction,String category,long amount,Instant expectedAt,String sourceType,String reconciliationStatus) {
 			this(cashFlowEventId,direction,category,amount,expectedAt,sourceType,reconciliationStatus,null);
 		}
 		public ExpectedFlow(long cashFlowEventId,String direction,String category,long amount,Instant expectedAt,String sourceType,String reconciliationStatus,String publicId) {
 			this(cashFlowEventId,direction,category,amount,expectedAt,sourceType,reconciliationStatus,publicId,null,null);
+		}
+		public ExpectedFlow(long cashFlowEventId,String direction,String category,long amount,Instant expectedAt,String sourceType,String reconciliationStatus,String publicId,
+				String displayName,String description) {
+			this(cashFlowEventId,direction,category,amount,expectedAt,sourceType,reconciliationStatus,publicId,displayName,description,null);
 		}
 	}
 
@@ -103,7 +107,7 @@ public class TwinSnapshotReader {
 		return jdbcClient.sql("""
 				SELECT cf.source_cash_flow_event_id, cf.direction, cf.category, cf.amount,
 				       cf.expected_at, cf.source_type, COALESCE(cf.reconciliation_status,'UNKNOWN') AS reconciliation_status,cf.source_public_id,
-				       cf.display_name, cf.description
+				       cf.display_name, cf.description, cf.payment_channel
 				  FROM financial.financial_twin_cash_flow cf
 				 WHERE cf.twin_version_id = :twinVersionId
 				   AND cf.flow_status     = 'EXPECTED'
@@ -117,7 +121,7 @@ public class TwinSnapshotReader {
 						rs.getLong("amount"),
 						instant(rs.getObject("expected_at", OffsetDateTime.class)),
 						rs.getString("source_type"), rs.getString("reconciliation_status"),rs.getString("source_public_id"),
-						rs.getString("display_name"), rs.getString("description")))
+						rs.getString("display_name"), rs.getString("description"), rs.getString("payment_channel")))
 				.list();
 	}
 
@@ -138,10 +142,15 @@ public class TwinSnapshotReader {
 	 */
 	public record RecurringFlow(long recurringPatternId, String publicId, String direction,
 			String category, long amount, Integer dayOfMonth, LocalDate effectiveFrom,
-			LocalDate effectiveTo, String frequency, int intervalValue, String merchantName) {
+			LocalDate effectiveTo, String frequency, int intervalValue, String merchantName,
+			LocalDate lastOccurredOn) {
 		public RecurringFlow(long recurringPatternId, String publicId, String direction, String category, long amount,
 				Integer dayOfMonth, LocalDate effectiveFrom, LocalDate effectiveTo, String frequency, int intervalValue) {
-			this(recurringPatternId, publicId, direction, category, amount, dayOfMonth, effectiveFrom, effectiveTo, frequency, intervalValue, null);
+			this(recurringPatternId, publicId, direction, category, amount, dayOfMonth, effectiveFrom, effectiveTo, frequency, intervalValue, null, null);
+		}
+		public RecurringFlow(long recurringPatternId, String publicId, String direction, String category, long amount,
+				Integer dayOfMonth, LocalDate effectiveFrom, LocalDate effectiveTo, String frequency, int intervalValue, String merchantName) {
+			this(recurringPatternId, publicId, direction, category, amount, dayOfMonth, effectiveFrom, effectiveTo, frequency, intervalValue, merchantName, null);
 		}
 	}
 
@@ -149,7 +158,7 @@ public class TwinSnapshotReader {
 		return jdbcClient.sql("""
 				SELECT p.source_recurring_pattern_id, p.source_pattern_public_id, p.direction, p.category,
 				       p.average_amount, p.expected_day, p.effective_from, p.effective_to,
-				       p.frequency, p.interval_value, p.merchant_name_normalized
+				       p.frequency, p.interval_value, p.merchant_name_normalized, p.last_occurred_on
 				  FROM financial.financial_twin_pattern p
 				 WHERE p.twin_version_id = :twinVersionId
 				 ORDER BY p.source_recurring_pattern_id
@@ -165,7 +174,8 @@ public class TwinSnapshotReader {
 						rs.getObject("effective_from", LocalDate.class),
 						rs.getObject("effective_to", LocalDate.class),
 						rs.getString("frequency"), rs.getInt("interval_value"),
-						rs.getString("merchant_name_normalized")))
+						rs.getString("merchant_name_normalized"),
+						rs.getObject("last_occurred_on", LocalDate.class)))
 				.list();
 	}
 
