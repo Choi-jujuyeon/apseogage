@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 
 const SEGMENTS = Array.from({ length: 24 }, (_, i) => i)
 import styles from './sync-status.module.css'
@@ -121,13 +121,29 @@ export function SyncView({
     머무르는데, 그 사이에 무엇이 끝났는지가 읽힌다. 한 번만 보낸다 — 다시 돌아왔을 때
     또 튕겨 나가면 이 화면을 아예 볼 수 없다.
   */
-  const moved = useRef(false)
+  const moved = useRef<string>()
+  const onDoneRef = useRef(onDone)
+  useLayoutEffect(() => { onDoneRef.current = onDone }, [onDone])
+  const resultId = readyResult?.id
+  const canMove = !!onDone
   useEffect(() => {
-    if (moved.current || !readyResult || !onDone) return
-    moved.current = true
-    const timer = window.setTimeout(() => onDone(readyResult), 2_000)
+    if (!resultId || !canMove || moved.current === resultId) return
+    const timer = window.setTimeout(() => {
+      moved.current = resultId
+      onDoneRef.current?.({ kind: 'TWIN', id: resultId })
+    }, 2_000)
     return () => window.clearTimeout(timer)
-  }, [readyResult, onDone])
+  }, [resultId, canMove])
+  const [delayedJob, setDelayedJob] = useState<string>()
+  const active = job?.status === 'QUEUED' || job?.status === 'RUNNING'
+  const delayed = active && !!job && delayedJob === job.jobId
+  useEffect(() => {
+    if (!active || !job) return
+    const timer = window.setTimeout(() => setDelayedJob(job.jobId), 60_000)
+    return () => window.clearTimeout(timer)
+    // Keep the elapsed time while polling updates the same active job.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job?.jobId, active])
 
   const title = state?.readError
     ? '분석 상태를 확인해 주세요'
@@ -309,6 +325,14 @@ export function SyncView({
           ))}
         </ol>
       )}
+      {delayed && active && <div className={styles.notice} role="status">
+        <p>분석이 오래 걸리고 있어요. 처리할 거래가 많으면 시간이 더 필요할 수 있어요.</p>
+        <div className={styles.actions}>
+          <button className={styles.button} disabled={state?.loading} onClick={state?.recheck}>진행 상태 다시 확인</button>
+          {onConnections && <button className={styles.button} onClick={onConnections}>이전 화면으로 돌아가기</button>}
+        </div>
+        <p>화면을 나가도 접수된 분석은 계속 진행돼요.</p>
+      </div>}
       {state?.readError === 'NETWORK' && (
         <button
           type="button"

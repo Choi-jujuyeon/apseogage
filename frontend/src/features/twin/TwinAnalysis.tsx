@@ -107,7 +107,7 @@ function ConnectedAnalysis({
       lock.current = false
     },
   })
-  // Collection completion or an explicit simulation continuation supplies startFor.
+  // Only explicit data analysis supplies startFor; simulation entry never starts this job.
   // Opening #sync alone never starts work.
   useEffect(() => {
     if (!requested || requestedOnce.current || state.loading || state.readError || lock.current) return
@@ -133,7 +133,7 @@ function ConnectedAnalysis({
           ? '분석 요청 내용을 확인해야 해요. 가게와 자료 상태를 다시 확인해 주세요.'
           : '분석 접수를 확인하지 못했어요. 다시 누르면 같은 요청을 확인해요. 저장 공간과 연결 상태를 확인해 주세요.'
   return (
-    <div>
+    <div className={styles.stage}>
       <SyncView
         manual
         state={awaitingRequestedJob ? { ...state, job: null, loading: state.loading || intake.isPending } : state}

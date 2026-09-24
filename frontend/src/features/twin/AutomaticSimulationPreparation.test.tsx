@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AutomaticSimulationPreparation } from './AutomaticSimulationPreparation'
 import { useTwin } from './useTwin'
+import { twinApi } from './api'
+vi.mock('./api', () => ({ twinApi: { current: vi.fn() } }))
 
 vi.mock('./useTwin', () => ({ useTwin: vi.fn() }))
 vi.mock('./TwinReport', () => ({ TwinNotice: () => <div>분석 상태 안내</div> }))
@@ -22,18 +24,15 @@ function state(patch: object = {}) {
     ...patch,
   } as unknown as ReturnType<typeof useTwin>)
 }
-beforeEach(() => { vi.clearAllMocks(); state() })
+beforeEach(() => { vi.clearAllMocks(); vi.mocked(twinApi.current).mockResolvedValue({ twinVersion: 3 } as never); state() })
 afterEach(cleanup)
 
-it('starts automatic analysis for the selected store without manual assumption confirmation', () => {
+it('never starts transaction analysis even for legacy data without estimation provenance', async () => {
   render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
-  expect(screen.getByRole('button', { name: '자동 분석 b' })).toBeVisible()
+  expect(await screen.findByRole('alert')).toHaveTextContent('현재 자료로')
+  expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
   expect(screen.queryByText('가정 확인하고 준비하기')).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: '자동 분석 b' }))
-  expect(selectVersion).toHaveBeenCalledWith(4)
-  expect(screen.getByRole('status')).toHaveTextContent('자동으로 준비')
 })
-
 it.each(['PENDING', 'RUNNING'])('waits for an existing %s calculation without starting another analysis', status => {
   state({ data: { twin: { twinVersion: 3 }, baseline: { calculation: { status } } } })
   render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
@@ -41,15 +40,29 @@ it.each(['PENDING', 'RUNNING'])('waits for an existing %s calculation without st
   expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
 })
 
-it('does not rebuild endlessly or assume readiness when the new analysis lacks data', () => {
-  const view = render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: '자동 분석 b' }))
-  state({ data: { twin: { twinVersion: 4 }, baseline: { calculation: { status: 'NOT_READY' } } } })
-  view.rerender(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
-  expect(screen.getByRole('alert')).toHaveTextContent('현재 자료로')
-  expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
+it('refreshes existing analysis without rebuilding when data is missing', async () => {
+  render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
+  await screen.findByRole('alert')
   fireEvent.click(screen.getByRole('button', { name: '분석 상태 다시 확인' }))
   expect(refresh).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
+})
+it('selects the latest saved Twin without rebuilding the store analysis', async () => {
+  vi.mocked(twinApi.current).mockResolvedValue({ twinVersion: 4 } as never)
+  render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
+  await waitFor(() => expect(selectVersion).toHaveBeenCalledWith(4))
+  expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
+})
+it('never starts analysis while an existing Twin query is refetching', () => {
+  state({ query: { isFetching: true } })
+  render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
+  expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
+})
+it('does not reclassify transactions for an already estimated baseline', async () => {
+  state({ data: { twin: { twinVersion: 3 }, baseline: { estimationProvenance: { origin: 'SYSTEM_ESTIMATED' }, calculation: { status: 'NOT_READY' } } } })
+  render(<AutomaticSimulationPreparation onCancel={vi.fn()} />)
+  await screen.findByRole('alert')
+  expect(screen.queryByRole('button', { name: /자동 분석/ })).not.toBeInTheDocument()
 })
 
 it('keeps read failures recoverable without starting a write request', () => {
