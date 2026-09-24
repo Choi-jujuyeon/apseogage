@@ -107,7 +107,8 @@ function ConnectedAnalysis({
       lock.current = false
     },
   })
-  // Only the explicit final collection button supplies startFor. Opening #sync never starts work.
+  // Collection completion or an explicit simulation continuation supplies startFor.
+  // Opening #sync alone never starts work.
   useEffect(() => {
     if (!requested || requestedOnce.current || state.loading || state.readError || lock.current) return
     requestedOnce.current = true
