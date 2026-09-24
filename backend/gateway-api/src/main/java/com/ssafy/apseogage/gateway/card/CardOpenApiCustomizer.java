@@ -147,7 +147,9 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
                 "simulationResultId", nullable("string"), "metrics", type("object").additionalProperties(true),
                 "tradeOff", nullable("string"), "actions", strings(), "approval", nullableRef("CardOptimizationApproval")),
                 "planId", "perspective", "duplicateAcrossProfiles", "rank", "title", "changes", "kept", "metrics", "actions")
-                .description("Selected candidate. Approval may be absent/null for historical results without sufficient persisted snapshot metadata; such plans cannot be approved."));
+                .description("Ranked candidate. plans[] holds up to 10 per perspective (rank 1–10, KEEP_RESERVE first); rank 1 is the recommendation. "
+                        + "duplicateAcrossProfiles can be true only on rank 1. "
+                        + "Approval may be absent/null for historical results without sufficient persisted snapshot metadata; such plans cannot be approved."));
         add(api, "CardOptimizationResult", required(object("optimizationId", text(), "scenarioId", text(),
                 "scenarioVersion", integer(), "twinVersion", integer(),
                 "resultState", text("OPTIMAL", "BEST_IN_REDUCED", "BEST_SO_FAR", "INFEASIBLE"), "feasible", type("boolean"),
@@ -191,12 +193,13 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
         add(api, "CardOperatingPolicy", required(object("profileType", text("KEEP_RESERVE", "MAX_REVENUE"),
                 "reserveRatio", nullable("number"), "basis", text("BASELINE_REVENUE", "BASELINE_NET_CASHFLOW"),
                 "targetMetric", text("MONTH_END_CASH_BALANCE", "MONTH_NET_CASHFLOW"),
-                "policyVersion", text("V6_20260908", "V7_20260921")),
+                "policyVersion", text("V6_20260908", "V7_20260921", "V8_20260924")),
                 "profileType", "basis", "targetMetric", "policyVersion")
-                .description("KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio. "
+                .description("V8 requires reserveRatio 0.10–0.70 for both KEEP_RESERVE and MAX_REVENUE. "
+                        + "V6/V7: KEEP_RESERVE requires reserveRatio 0.10–0.70; MAX_REVENUE requires null/omitted ratio. "
                         + "basis/targetMetric/policyVersion must all be V6 (BASELINE_REVENUE/MONTH_END_CASH_BALANCE/"
-                        + "V6_20260908 — legacy, month-end cumulative balance) or all V7 (BASELINE_NET_CASHFLOW/"
-                        + "MONTH_NET_CASHFLOW/V7_20260921 — current, monthly net cashflow reserve). New saves use V7."));
+                        + "V6_20260908 — legacy, month-end cumulative balance) or V7/V8 (BASELINE_NET_CASHFLOW/"
+                        + "MONTH_NET_CASHFLOW/V7_20260921 or V8_20260924 — monthly net cashflow reserve). New saves use V8."));
         add(api, "CardSource", required(object("scenarioVersion", integer(), "twinVersion", integer(),
                 "engineVersion", text(), "policyVersion", text()), "scenarioVersion", "twinVersion", "engineVersion", "policyVersion"));
         add(api, "CardOperatingProfileRequest", required(object("operatingPolicy", ref("CardOperatingPolicy"),

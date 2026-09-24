@@ -17,7 +17,6 @@ import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.Intake
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake.JobType;
 import com.ssafy.apseogage.simulation.run.domain.JobStatus;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
-import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,9 +47,6 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class OperatingProfileService {
-
-	/** BE-033 Spec §5 확정값(2026-09-14, 사용자 결정). */
-	private static final BigDecimal DEFAULT_TOLERANCE = new BigDecimal("0.05");
 
 	private final JdbcScenarioVersionRepository versions;
 	private final DataSource dataSource;
@@ -221,7 +217,7 @@ public class OperatingProfileService {
 	}
 
 	private static Map<String, Object> optimizationInput(Command command) {
-		return Map.of("minimumReserve", 0L, "tolerance", DEFAULT_TOLERANCE,
+		return Map.of("minimumReserve", 0L,
 				"operatingPolicy", tools.jackson.databind.json.JsonMapper.builder().build()
 						.readValue(command.policy().toJson(), Map.class), "placementScheduleVersion", 1);
 	}

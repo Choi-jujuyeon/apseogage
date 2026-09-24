@@ -407,6 +407,41 @@ class JdbcOptimizationRunRepositoryTest {
 				.isNull();
 	}
 
+	/** 2026-09-24 — 관점별 10행 모두 결과를 갖고, SIM-02 는 그중 최대 10개를 순위순으로 읽는다. */
+	@Test
+	void newShapeRowsAllHaveResultsAndSuggestionsReturnTenInRankOrder() {
+		var goal = new GoalEvaluation(
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_900_000L), Money.of(2_900_000L), Money.of(100_000L))),
+				1, Money.of(100_000L), Money.of(-100_000L), null, null, true,
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of(), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
+		var persistable = new java.util.ArrayList<AutoPlacementSearch.PersistableCandidate>();
+		for (int rank = 1; rank <= 10; rank++) {
+			persistable.add(new AutoPlacementSearch.PersistableCandidate(
+					"k" + rank, "KEEP_RESERVE", rank, false, rank == 1, false, rank + "순위",
+					List.of(assignment("card_a", rank)), goal));
+			persistable.add(new AutoPlacementSearch.PersistableCandidate(
+					"m" + rank, "MAX_REVENUE", rank, false, rank == 1, false, rank + "순위",
+					List.of(assignment("card_b", rank)), goal));
+		}
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 20, 20, 0, List.of(), List.of(), true, List.of());
+
+		repository.save(
+				simulationJobId, scenarioVersionId, 999L, "1.0.0", result,
+				Instant.parse("2026-09-24T00:00:00Z"), Instant.parse("2026-09-24T00:01:00Z"), 10, 0, goal,
+				persistable, YearMonth.of(2026, 9));
+
+		assertThat(jdbc.queryForObject(
+				"SELECT count(*) FROM simulation.optimization_candidate WHERE simulation_result_id IS NOT NULL",
+				Integer.class))
+				.as("관점별 10행 × 2 — 모든 행이 결과를 갖는다")
+				.isEqualTo(20);
+		var suggestions = repository.findImprovementSuggestions(scenarioVersionId, 999L, "KEEP_RESERVE", 10);
+		assertThat(suggestions).extracting(JdbcOptimizationRunRepository.SuggestionCandidate::rankNo)
+				.containsExactly(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+	}
+
 	@Test
 	void findImprovementSuggestionsFiltersByPerspectiveAndLimitsCount() {
 		var goal = new GoalEvaluation(

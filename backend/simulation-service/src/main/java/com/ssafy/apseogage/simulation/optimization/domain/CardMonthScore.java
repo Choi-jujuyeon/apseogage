@@ -27,10 +27,21 @@ import java.util.Objects;
  * @param hasCashGap {@code minimumCashBuffer < 0}. Hard Constraint 판정의 근거(OQ-041)
  * @param evaluable {@code false}면 {@code baselineRevenue} 부재로 목표 평가 자체가 불가능했다는
  *     뜻이다(BR-007) — 0으로 가정하지 않는다
+ * @param placementMonthMargin 배치 시작 월 <b>한 달의</b> 유보 목표 대비 여유액
+ *     ({@code 비교대상 − targetBalance}, 남으면 +, 부족하면 −). 탐색공간 축소의 단독·쌍별 값이다
+ *     (FR-OPT-003 ①②, Spec 2026-09-24-search-v2-reduction-and-top10-ranking §3). 배치 월을 모르는
+ *     호출(후보 전체 평가)이거나 {@code evaluable=false}면 {@code null}
  */
 public record CardMonthScore(
 		Money shortfallTotal, int shortfallMonthCount, Money minimumCashBuffer, boolean hasCashGap,
-		boolean evaluable) {
+		boolean evaluable, Money placementMonthMargin) {
+
+	/** 배치 월 여유액 없이 만드는 기존 호출용 — 후보 전체 평가·전개 불가 월이 쓴다. */
+	public CardMonthScore(
+			Money shortfallTotal, int shortfallMonthCount, Money minimumCashBuffer, boolean hasCashGap,
+			boolean evaluable) {
+		this(shortfallTotal, shortfallMonthCount, minimumCashBuffer, hasCashGap, evaluable, null);
+	}
 
 	public CardMonthScore {
 		Objects.requireNonNull(minimumCashBuffer, "minimumCashBuffer");

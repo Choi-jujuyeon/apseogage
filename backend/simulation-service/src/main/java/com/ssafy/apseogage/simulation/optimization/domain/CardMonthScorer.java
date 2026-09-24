@@ -8,6 +8,7 @@ import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjection;
 import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjectionInput;
 import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -51,6 +52,25 @@ public final class CardMonthScorer {
 			List<Money> baselineRevenue,
 			List<Money> baselineNetCashflow,
 			Money storeReserveWish) {
+		return score(baselineInput, candidateEntries, policy, baselineRevenue, baselineNetCashflow,
+				storeReserveWish, null);
+	}
+
+	/**
+	 * {@link #score}와 같고, {@code placementMonth}가 있으면 그 한 달의 유보 목표 대비 여유액
+	 * ({@link CardMonthScore#placementMonthMargin()})을 함께 낸다 — 탐색공간 축소가 쓴다
+	 * (FR-OPT-003 ①②). 비교 대상은 {@link GoalEvaluation}과 같다(V7·V8 순현금흐름, V6 월말 잔액).
+	 *
+	 * @param placementMonth 카드 배치 시작 월(반복 배치는 첫 회차). {@code null}이면 여유액을 내지 않는다
+	 */
+	public static CardMonthScore score(
+			MonthlyProjectionInput baselineInput,
+			List<CashflowEntry> candidateEntries,
+			OperatingPolicy policy,
+			List<Money> baselineRevenue,
+			List<Money> baselineNetCashflow,
+			Money storeReserveWish,
+			YearMonth placementMonth) {
 		Objects.requireNonNull(baselineInput, "baselineInput");
 		Objects.requireNonNull(candidateEntries, "candidateEntries");
 		Objects.requireNonNull(policy, "policy");
@@ -95,7 +115,19 @@ public final class CardMonthScorer {
 		if (evaluation.status() == GoalEvaluation.Status.NOT_EVALUABLE) {
 			return CardMonthScore.notEvaluable(minimumCashBuffer, hasCashGap);
 		}
+		Money placementMonthMargin = null;
+		if (placementMonth != null) {
+			boolean netCashflowBasis = policy.isNetCashflowGoal();
+			for (GoalEvaluation.MonthlyGoal row : evaluation.monthly()) {
+				if (row.month().equals(placementMonth)) {
+					Money basisValue = netCashflowBasis ? row.netCashflow() : row.endingBalance();
+					placementMonthMargin = basisValue.minus(row.targetBalance());
+					break;
+				}
+			}
+		}
 		return new CardMonthScore(
-				evaluation.totalShortfall(), evaluation.shortfallMonthCount(), minimumCashBuffer, hasCashGap, true);
+				evaluation.totalShortfall(), evaluation.shortfallMonthCount(), minimumCashBuffer, hasCashGap, true,
+				placementMonthMargin);
 	}
 }

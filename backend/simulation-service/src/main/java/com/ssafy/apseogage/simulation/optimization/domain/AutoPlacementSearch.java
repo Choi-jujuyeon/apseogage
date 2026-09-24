@@ -7,7 +7,6 @@ import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.Res
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.KeepReserveCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.MaxRevenueCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
-import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -35,18 +34,17 @@ import java.util.function.BooleanSupplier;
  * 원인을 구분한다)이 된다. 테스트에서 목업 값을 주면 정상 동작한다.
  *
  * <p><b>BE-035 — 한 번의 탐색에서 두 관점을 모두 수집한다.</b> {@code MAX_REVENUE} 축은 정책과
- * 무관하게 계산되므로 실행 정책이 {@code KEEP_RESERVE}여도 분모만 있으면 {@code
- * rankedMaxRevenueCandidates}를 함께 채운다. 반대는 성립하지 않는다 — {@code KEEP_RESERVE} 목표선의
- * {@code reserveRatio}는 실행 정책이 {@code KEEP_RESERVE}일 때만 저장돼 있어(BE-032,
- * {@link OperatingPolicy}), 정책이 {@code MAX_REVENUE}인 Run에서는 그 비율을 대신할 값이 없다.
- * 그래서 {@code rankedCandidates}는 실행 정책이 {@code KEEP_RESERVE}일 때만 채워진다. 이 비대칭은
- * "두 관점을 항상 대칭으로 계산할 수 있다"는 뜻이 아니라 "저장된 데이터로 계산 가능한 축만
- * 계산한다"(0원·추정 금지, BR-007)는 원칙을 따른 결과다.
+ * 무관하게 계산되므로 분모만 있으면 {@code rankedMaxRevenueCandidates}를 함께 채운다.
+ * {@code KEEP_RESERVE} 축은 유보 비율이 있어야 한다 — V8({@code V8_20260924})은 두 유형 모두 비율을
+ * 받으므로 실행 정책과 무관하게 채우고, V6·V7의 {@code MAX_REVENUE}(비율 null)만 비운다
+ * (FR-SCN-027, Spec 2026-09-24-search-v2-reduction-and-top10-ranking §6). 저장된 데이터로 계산 가능한
+ * 축만 계산한다(0원·추정 금지, BR-007).
+ *
+ * <p><b>관점별 상위 {@value #TOP_K}개만 들고 다닌다.</b> {@link LexicographicRanking}의 순서가 전순서라
+ * 어느 시점의 {@value #TOP_K}등보다 나쁜 후보는 끝까지 그 안에 들 수 없다 — 즉시 버려도 전체를 정렬해
+ * 자른 것과 같다.
  */
 public final class AutoPlacementSearch {
-
-	private static final org.slf4j.Logger log =
-			org.slf4j.LoggerFactory.getLogger(AutoPlacementSearch.class);
 
 	private AutoPlacementSearch() {
 	}
@@ -65,7 +63,6 @@ public final class AutoPlacementSearch {
 	 *     {@code USER_SELECTED} 카드까지 반영하고 {@code AUTO_PLACED} 카드는 뺀 값이다(BE-047)
 	 * @param baselineOperatingExpense 지출 나비효과의 분모. 없으면 {@code null}
 	 * @param storeReserveWish 사업장 희망 잔액
-	 * @param tolerance 1단계 순위 기준의 허용오차. 벤치마크 전 값은 호출자가 정한다
 	 * @param reduced {@code true}면 이 입력이 AI-003이 이미 줄인 공간이라는 뜻 — 결과 상태를
 	 *     {@code BEST_IN_REDUCED}로 표시한다
 	 * @param timeBudgetExceeded 예산 소진 여부를 매 후보마다 확인한다. 실제 서비스에서는 60초
@@ -83,7 +80,6 @@ public final class AutoPlacementSearch {
 			List<Money> baselineNetCashflow,
 			Map<YearMonth, Money> baselineOperatingExpense,
 			Money storeReserveWish,
-			BigDecimal tolerance,
 			boolean reduced,
 			BooleanSupplier timeBudgetExceeded,
 			Map<String, com.ssafy.apseogage.simulation.card.domain.CardSnapshot> scheduleCards) {
@@ -94,9 +90,9 @@ public final class AutoPlacementSearch {
 				MonthlyProjectionInput baselineInput, YearMonth latestCoveredMonth, OperatingPolicy policy,
 				List<Money> baselineRevenue, List<Money> baselineNetCashflow,
 				Map<YearMonth, Money> baselineOperatingExpense,
-				Money storeReserveWish, BigDecimal tolerance, boolean reduced, BooleanSupplier timeBudgetExceeded) {
+				Money storeReserveWish, boolean reduced, BooleanSupplier timeBudgetExceeded) {
 			this(fixedCards, rankedMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,
-					baselineRevenue, baselineNetCashflow, baselineOperatingExpense, storeReserveWish, tolerance,
+					baselineRevenue, baselineNetCashflow, baselineOperatingExpense, storeReserveWish,
 					reduced, timeBudgetExceeded, Map.of());
 		}
 
@@ -111,12 +107,11 @@ public final class AutoPlacementSearch {
 	 * @param generatedCandidates 열거된 조합 수(FR-OPT-002)
 	 * @param evaluatedCandidates 카드 효과 전개까지 성공해 실제로 평가한 수
 	 * @param rejectedByConstraint Hard Constraint(Cash Gap) 위반으로 제거된 수
-	 * @param rankedCandidates {@code KEEP_RESERVE} 순위(BE-035). 실행 정책이 {@code KEEP_RESERVE}가
-	 *     아니면(reserveRatio 를 모른다) 또는 {@code goalEvaluable} 후보가 하나도 없으면 빈 리스트 —
-	 *     정책이 {@code MAX_REVENUE}여도 이 목록은 항상 비어 있다
-	 * @param rankedMaxRevenueCandidates {@code MAX_REVENUE} 순위(BE-035). {@code baselineRevenue}·
-	 *     {@code baselineOperatingExpense}(OQ-036)가 있으면 실행 정책과 무관하게 채워진다 — 정책이
-	 *     {@code KEEP_RESERVE}여도 계획 매출을 계산할 수 있으면 함께 담는다
+	 * @param rankedCandidates {@code KEEP_RESERVE} 상위 최대 {@value #TOP_K}개, 순위순(BE-035). 유보 비율이
+	 *     없으면(V6·V7 {@code MAX_REVENUE}) 또는 {@code goalEvaluable} 후보가 하나도 없으면 빈 리스트
+	 * @param rankedMaxRevenueCandidates {@code MAX_REVENUE} 상위 최대 {@value #TOP_K}개, 순위순(BE-035).
+	 *     {@code baselineRevenue}·{@code baselineOperatingExpense}(OQ-036)가 있으면 실행 정책과 무관하게
+	 *     채워진다
 	 * @param searchComplete 대상 공간을 끝까지 봤는지
 	 * @param lockedCardConstraints {@code resultState=INFEASIBLE}일 때만 채운다(BE-034
 	 *     §구현범위 5, FR-OPT-010, OQ-044) — 모든 후보에 공통으로 들어간 잠금·직접 선택 카드의
@@ -146,7 +141,7 @@ public final class AutoPlacementSearch {
 	}
 
 	/**
-	 * BE-035 §구현범위 2·3·4 — 두 관점 순위에서 추천안·유사 후보·선정 근거를 조립한 영속화
+	 * BE-035 §구현범위 2·4 — 두 관점 순위에서 추천안·선정 근거를 조립한 영속화
 	 * 대상 후보 하나. {@link com.ssafy.apseogage.simulation.optimization.application
 	 * .OptimizationJobExecutor#selectForPersistence}가 만든다 — 이 레코드 자체는 domain 에 둬서
 	 * {@code JdbcOptimizationRunRepository}(infrastructure)가 application 계층을 몰라도 되게 한다.
@@ -154,13 +149,14 @@ public final class AutoPlacementSearch {
 	 * @param candidateId 배정 식별자 — 같은 배치면 두 관점에서 같은 값이다(중복 배치 판정에 쓴다)
 	 * @param perspective {@code KEEP_RESERVE} | {@code MAX_REVENUE}
 	 * @param rankNo 그 관점 안에서의 순위(1부터)
-	 * @param isDuplicate 같은 관점 안에서 상위 후보와 순위 기준 튜플이 완전히 같음(§구현범위 3)
-	 * @param selected 추천안 여부 — 관점당 최대 1건
-	 * @param duplicateAcrossProfiles 두 관점의 1등이 같은 배치라 하나로 합쳐졌음
+	 * @param isDuplicate 2026-09-24부터 항상 {@code false} — 유형 안 지표 동일 묶음을 폐기했다(배치가
+	 *     다르면 다른 안). 컬럼 호환을 위해 필드만 남긴다
+	 * @param selected 추천안 여부 — 관점별 {@code rankNo == 1}
+	 * @param duplicateAcrossProfiles 두 관점의 1등이 같은 배치임. 두 1등 행 모두에 표시하고 둘 다 남긴다
 	 * @param selectionReason Backend 가 저장된 숫자로 결정론적으로 만든 문장(§구현범위 4, BR-013)
-	 * @param goalEvaluation 저장이 필요한 후보(추천안 최대 2개 + Job 소유 관점의 개선안 최대 10개,
-	 *     OQ-049 D1)에만 채워진다. 나머지는 {@code null} — 순위·배정만 저장되고
-	 *     {@code simulation_result_id}는 비운다
+	 * @param goalEvaluation 저장 대상 후보 전부(관점별 최대 {@value #TOP_K}개)에 채운다 — OPT-02
+	 *     {@code plans[]}가 모두 {@code simulationResultId}를 가져야 한다(2026-09-24). 평가에 실패하면
+	 *     {@code null}이고 {@code simulation_result_id}는 비운다
 	 */
 	public record PersistableCandidate(
 			String candidateId,
@@ -180,7 +176,13 @@ public final class AutoPlacementSearch {
 			assignments = List.copyOf(assignments);
 		}
 
-		/** {@code goalEvaluation}만 바꾼 복사본 — 계산 대상으로 뽑힌 후보에만 채운다. */
+		/** 두 관점 1등이 같은 배치일 때의 복사본 — 추천안 지위는 그대로 둔다. */
+		public PersistableCandidate withDuplicateAcrossProfiles() {
+			return new PersistableCandidate(candidateId, perspective, rankNo, isDuplicate, selected,
+					true, selectionReason, assignments, goalEvaluation);
+		}
+
+		/** {@code goalEvaluation}만 바꾼 복사본. */
 		public PersistableCandidate withGoalEvaluation(
 				com.ssafy.apseogage.simulation.engine.domain.GoalEvaluation goalEvaluation) {
 			return new PersistableCandidate(candidateId, perspective, rankNo, isDuplicate, selected,
@@ -189,32 +191,12 @@ public final class AutoPlacementSearch {
 	}
 
 	/**
-	 * 순위 후보를 들고 있을 최대 개수. 넘으면 밴드 기준(KEEP_RESERVE=미달 금액, MAX_REVENUE=계획
-	 * 매출)으로 가장 나쁜 것부터 버린다.
+	 * 관점별로 들고 다니는 후보 수 — OPT-02 {@code plans[]} 관점당 상한과 같다(FR-OPT-008).
 	 *
-	 * <p><b>왜 잘라도 되나.</b> 최종 순위의 허용오차 밴드는 전체 1등에서 tolerance 이내다
-	 * ({@link LexicographicRanking}) — 즉 밴드는 항상 "밴드 기준으로 가장 좋은 쪽" 끝에 붙어 있다.
-	 * 그 기준으로 상위 N개를 들고 있으면 밴드 전체가 그 안에 들어온다. 밴드 밖 후보는 밴드 기준
-	 * 하나로만 줄 세우므로 상위 N개 안에서 이미 순서가 정해진다.
-	 *
-	 * <p><b>왜 잘라야 하나.</b> 2026-09-18 실측 — 카드 12장 × 허용월 4개를 60초 돌리면 유효 후보가
-	 * 74만 개를 넘어 두 목록에 쌓이다 {@code OutOfMemoryError} 로 죽었다. 40초에 74.6만 개를
-	 * 평가하므로 이 한계는 실제로 닿는다.
-	 *
-	 * <p>밴드 안에 이 수를 넘는 후보가 몰리면 일부가 잘려 순위가 달라질 수 있다 — 그때는
-	 * 경고 로그를 남긴다(조용히 넘어가지 않는다).
+	 * <p>예전에는 1만 개였다(허용오차 밴드를 통째로 담으려고). 밴딩을 폐기하면서 순위가 전순서가 되어
+	 * 보여줄 개수만 들고 있으면 된다(2026-09-24). 후보 1개 ≈ 1.1KB 실측이라 두 관점 합쳐도 약 22KB다.
 	 */
-	static final int CANDIDATE_BUFFER_LIMIT = 10_000;
-
-	/** 버림 대상(= 가장 나쁜 것)이 머리에 오는 순서. 동점은 candidateId 로 갈라 결정론을 지킨다(NFR-002). */
-	private static final Comparator<KeepReserveCandidate> KEEP_RESERVE_WORST_FIRST =
-			Comparator.comparing(KeepReserveCandidate::shortfallTotal)
-					.thenComparing(KeepReserveCandidate::candidateId)
-					.reversed();
-
-	private static final Comparator<MaxRevenueCandidate> MAX_REVENUE_WORST_FIRST =
-			Comparator.comparing(MaxRevenueCandidate::plannedRevenueTotal)
-					.thenComparing(Comparator.comparing(MaxRevenueCandidate::candidateId).reversed());
+	static final int TOP_K = 10;
 
 	/** 람다가 갱신할 카운터. 지역 변수는 effectively final 이라 담을 수 없다. */
 	private static final class Tally {
@@ -222,23 +204,24 @@ public final class AutoPlacementSearch {
 		private int evaluated;
 		private int rejected;
 		private boolean searchComplete = true;
-		private boolean candidatesDropped;
 	}
 
 	public static Result run(Input input) {
 		Objects.requireNonNull(input, "input");
-		boolean keepReserve = input.policy().profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE;
+		// 지키기형 목표선은 유보 비율로 그린다 — 비율이 없는 V6·V7 MAX_REVENUE 는 이 축을 모으지 못한다.
+		boolean collectKeepReserve = input.policy().reserveRatio() != null;
 
 		// 조합을 모아두지 않는다. 열거기가 하나씩 밀어주고 여기서 바로 평가한 뒤 버린다 —
 		// 살아 있는 조합은 항상 하나다. 예전에는 조합 전체를 List 로 모았고, 2026-09-18 실측에서
 		// 카드 6장 × 허용월 8개(26만 조합)가 예산 검사에 닿기도 전에 OutOfMemoryError 로 죽었다.
 		// 카운터·수집 목록은 람다가 잡을 수 있도록 홀더에 모은다.
 		Tally tally = new Tally();
-		// 유효 후보를 전부 들고 있지 않는다 — 밴드 기준 상위 CANDIDATE_BUFFER_LIMIT 개만 유지한다.
+		// 유효 후보를 전부 들고 있지 않는다 — 관점별 상위 TOP_K 개만 유지한다. 맨 앞 = 그중 가장 나쁜 것.
+		// 버림 순서는 순위의 역순 그 자체다 — 둘이 다르면 순위권 후보가 먼저 버려진다.
 		PriorityQueue<KeepReserveCandidate> keepReserveHeap =
-				new PriorityQueue<>(KEEP_RESERVE_WORST_FIRST);
+				new PriorityQueue<>(LexicographicRanking.KEEP_RESERVE_ORDER.reversed());
 		PriorityQueue<MaxRevenueCandidate> maxRevenueHeap =
-				new PriorityQueue<>(MAX_REVENUE_WORST_FIRST);
+				new PriorityQueue<>(LexicographicRanking.MAX_REVENUE_ORDER.reversed());
 
 		// A repeated pattern may have no start that keeps every occurrence within allowed months.
 		// That is a normal infeasible search, not a malformed enumerator request — RankSumEnumerator
@@ -277,53 +260,69 @@ public final class AutoPlacementSearch {
 					return true;
 				}
 
-				List<PlacementAssignment> placements = assignment.entrySet().stream()
-						.map(e -> new PlacementAssignment(e.getKey(), e.getValue()))
-						.toList();
-				String id = assignmentKey(assignment);
-
-				// BE-035 §구현범위 1 — 한 번의 탐색에서 두 관점을 모두 수집한다. 두 축은 서로 다른
-				// 전제조건을 갖는다: KEEP_RESERVE 는 실행 정책이 실제로 KEEP_RESERVE 여야 한다 —
-				// 목표선 비율(reserveRatio)은 그 정책에만 저장되어 있어(OperatingPolicy, MAX_REVENUE
-				// 는 reserveRatio 가 null 이다) 대체할 값이 없다. 반대로 MAX_REVENUE 축은 정책과
-				// 무관하게 계산되므로(PlannedRevenueCalculator 는 policy 를 받지 않는다) 실행 정책이
-				// KEEP_RESERVE 여도 baselineRevenue·baselineOperatingExpense 만 있으면 함께 수집한다.
-				if (keepReserve && result.goalEvaluable()) {
-					keepReserveHeap.add(new KeepReserveCandidate(
-							id, result.shortfallTotal(), result.shortfallMonthCount(), result.minimumCashBuffer(),
-							placements));
-					if (keepReserveHeap.size() > CANDIDATE_BUFFER_LIMIT) {
-						keepReserveHeap.poll();
-						tally.candidatesDropped = true;
+				// 숫자(1·2순위)만으로 탈락이 정해지면 배정 목록·ID 문자열을 만들지 않는다 — 후보 1개
+				// ≈ 1.1KB 중 ID 472B·배정 376B 가 이 둘이다(2026-09-24 실측). 숫자가 같을 때만 배정
+				// 순서로 가려야 하므로 그때 만든다.
+				List<PlacementAssignment> placements = null;
+				String id = null;
+				if (collectKeepReserve && result.goalEvaluable()) {
+					int numbers = keepReserveHeap.size() < TOP_K ? -1
+							: compareKeepReserveNumbers(result.shortfallTotal(), result.minimumCashBuffer(),
+									keepReserveHeap.peek());
+					if (numbers <= 0) {
+						placements = placementsOf(assignment);
+						id = assignmentKey(assignment);
+						KeepReserveCandidate candidate = new KeepReserveCandidate(
+								id, result.shortfallTotal(), result.shortfallMonthCount(), result.minimumCashBuffer(),
+								placements);
+						if (numbers < 0
+								|| LexicographicRanking.KEEP_RESERVE_ORDER.compare(candidate, keepReserveHeap.peek()) < 0) {
+							keepReserveHeap.add(candidate);
+							if (keepReserveHeap.size() > TOP_K) {
+								keepReserveHeap.poll();
+							}
+						}
 					}
 				}
 				if (result.revenueResolved()) {
-					maxRevenueHeap.add(new MaxRevenueCandidate(
-							id, result.plannedRevenueTotal(), result.plannedOperatingResult(),
-							result.minimumCashBuffer(), placements));
-					if (maxRevenueHeap.size() > CANDIDATE_BUFFER_LIMIT) {
-						maxRevenueHeap.poll();
-						tally.candidatesDropped = true;
+					int numbers = maxRevenueHeap.size() < TOP_K ? -1
+							: compareMaxRevenueNumbers(result.plannedRevenueTotal(), result.minimumCashBuffer(),
+									maxRevenueHeap.peek());
+					if (numbers <= 0) {
+						if (placements == null) {
+							placements = placementsOf(assignment);
+							id = assignmentKey(assignment);
+						}
+						MaxRevenueCandidate candidate = new MaxRevenueCandidate(
+								id, result.plannedRevenueTotal(), result.plannedOperatingResult(),
+								result.minimumCashBuffer(), placements);
+						if (numbers < 0
+								|| LexicographicRanking.MAX_REVENUE_ORDER.compare(candidate, maxRevenueHeap.peek()) < 0) {
+							maxRevenueHeap.add(candidate);
+							if (maxRevenueHeap.size() > TOP_K) {
+								maxRevenueHeap.poll();
+							}
+						}
 					}
 				}
 				return true;
 			});
 		}
 
+		// PriorityQueue 의 순회 순서는 정렬이 아니다 — 옮긴 뒤 반드시 순위순으로 다시 정렬한다.
 		List<KeepReserveCandidate> keepReserveCandidates = new ArrayList<>(keepReserveHeap);
 		List<MaxRevenueCandidate> maxRevenueCandidates = new ArrayList<>(maxRevenueHeap);
-		if (tally.candidatesDropped) {
-			log.warn("유효 후보가 버퍼({})를 넘어 밴드 기준 하위를 버렸다 — 허용오차 밴드에 이 수를 넘는 "
-					+ "후보가 몰렸다면 순위가 달라질 수 있다. keepReserve={} maxRevenue={}",
-					CANDIDATE_BUFFER_LIMIT, keepReserveCandidates.size(), maxRevenueCandidates.size());
-		}
 
 		int generated = tally.generated;
 		int evaluated = tally.evaluated;
 		int rejected = tally.rejected;
 		boolean searchComplete = tally.searchComplete;
 
-		boolean feasible = keepReserve ? !keepReserveCandidates.isEmpty() : !maxRevenueCandidates.isEmpty();
+		// 유효 후보가 있는 관점이 하나라도 있으면 INFEASIBLE 이 아니다(FR-OPT-010, 2026-09-24 사용자 결정 (a)).
+		// V8 MAX_REVENUE 실행에 매출·운영비가 없으면(OQ-036) 최고 매출형 목록만 비고 지키기형 상위 10개는
+		// 그대로 낸다 — 예전처럼 실행 정책 관점만 보면 이미 모은 지키기형 목록까지 버리고 "답 없음"이 됐다.
+		// 두 관점이 모두 비면(예: V6·V7 MAX_REVENUE 에 매출 없음) 지금처럼 INFEASIBLE 이다.
+		boolean feasible = !keepReserveCandidates.isEmpty() || !maxRevenueCandidates.isEmpty();
 		if (!feasible) {
 			// 끝까지 봤을 때만 INFEASIBLE 이다 — 그때만 "이 조건으로는 불가능하다"를 증명한 것이다.
 			// 예산이 모자라 중단했다면 아직 안 본 조합에 답이 있을 수 있으므로 BEST_SO_FAR 다
@@ -341,13 +340,10 @@ public final class AutoPlacementSearch {
 				? OptimizationResultState.BEST_SO_FAR
 				: input.reduced() ? OptimizationResultState.BEST_IN_REDUCED : OptimizationResultState.OPTIMAL;
 
-		// BE-035 — resultState 는 여전히 실행 정책(keepReserve)의 관점만으로 판정한다(위 feasible
-		// 분기). 여기서는 두 목록을 모두 순위화해 돌려준다 — 한쪽이 비어 있으면 각 랭킹 함수가
-		// 빈 리스트를 그대로 돌려준다(LexicographicRanking 의 candidates.isEmpty() 얼리 리턴).
-		List<KeepReserveCandidate> rankedKeepReserve = keepReserveCandidates.isEmpty() ? List.of()
-				: LexicographicRanking.rankKeepReserve(keepReserveCandidates, input.tolerance());
-		List<MaxRevenueCandidate> rankedMaxRevenue = maxRevenueCandidates.isEmpty() ? List.of()
-				: LexicographicRanking.rankMaxRevenue(maxRevenueCandidates, input.tolerance());
+		// 두 목록을 모두 순위화해 돌려준다 — 한쪽이 비어 있으면 빈 리스트 그대로다. 비어 있는 관점은
+		// OPT-02 plans[] 에서 0개로 나간다(그 관점은 평가 불가라는 뜻, opt.md OPT-02).
+		List<KeepReserveCandidate> rankedKeepReserve = LexicographicRanking.rankKeepReserve(keepReserveCandidates);
+		List<MaxRevenueCandidate> rankedMaxRevenue = LexicographicRanking.rankMaxRevenue(maxRevenueCandidates);
 		return new Result(
 				state, generated, evaluated, rejected, rankedKeepReserve, rankedMaxRevenue, searchComplete,
 				List.of());
@@ -370,6 +366,29 @@ public final class AutoPlacementSearch {
 							.orElse("");
 					return "FIXED_CARD_DATE(" + label + " " + month + ")";
 				})
+				.toList();
+	}
+
+	/**
+	 * {@link LexicographicRanking#KEEP_RESERVE_ORDER}의 숫자 기준(1·2순위)만 비교한다. 음수면 새 후보가
+	 * 더 좋고, 0이면 배정 순서로 가려야 한다.
+	 */
+	private static int compareKeepReserveNumbers(Money shortfallTotal, Money minimumCashBuffer,
+			KeepReserveCandidate other) {
+		int cmp = shortfallTotal.compareTo(other.shortfallTotal());
+		return cmp != 0 ? cmp : other.minimumCashBuffer().compareTo(minimumCashBuffer);
+	}
+
+	/** {@link LexicographicRanking#MAX_REVENUE_ORDER}의 숫자 기준(1·2순위)만 비교한다. 규약은 위와 같다. */
+	private static int compareMaxRevenueNumbers(Money plannedRevenueTotal, Money minimumCashBuffer,
+			MaxRevenueCandidate other) {
+		int cmp = other.plannedRevenueTotal().compareTo(plannedRevenueTotal);
+		return cmp != 0 ? cmp : other.minimumCashBuffer().compareTo(minimumCashBuffer);
+	}
+
+	private static List<PlacementAssignment> placementsOf(Map<String, YearMonth> assignment) {
+		return assignment.entrySet().stream()
+				.map(e -> new PlacementAssignment(e.getKey(), e.getValue()))
 				.toList();
 	}
 

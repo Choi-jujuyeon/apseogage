@@ -234,7 +234,7 @@ GET /stores/{storeId}/optimizations/{optimizationId}
 | 요구사항 | FR-AI-007 ~ 009, FR-OPT-007 ~ 010, BR-014, BR-015, FR-OPT-008, FR-OPT-010, FR-AI-009 |
 | 관련 이벤트 | 없음 |
 
-KEEP_RESERVE·MAX_REVENUE 관점의 추천안을 최대 2개 제시합니다. 같은 배치가 선택되면 중복 표시를 제공하며 요청 관점의 추천안을 확인합니다. 하나를 절대적 최적안으로 강요하지 않으며 최종 선택은 사용자에게 남깁니다. **유효 후보가 없어도 오류가 아니라 200으로 반환합니다.**
+KEEP_RESERVE·MAX_REVENUE 관점별로 상위 최대 10개를 순위대로 제시합니다(2026-09-24 변경, 이전: 유형별 1등만 최대 2개). 각 관점의 1등이 추천안이며, 두 1등이 같은 배치면 중복 표시를 제공합니다. 하나를 절대적 최적안으로 강요하지 않으며 최종 선택은 사용자에게 남깁니다. **유효 후보가 없어도 오류가 아니라 200으로 반환합니다.**
 
 ---
 
@@ -284,21 +284,21 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
 | evaluatedCandidates | 평가 후보 수 | number | O | 96 |
 | rejectedByConstraint | 제약 위반으로 제거된 수 | number | O | 71 |
 | retryCount | **AI 축소 라운드 재시도 횟수**(AI-003 소유, `FR-OPT-003`). `FR-OPT-009`(제한 재탐색)는 MVP 제외라 사용자 트리거 재탐색을 세지 않는다 (2026-09-14 OQ-044) | number | O | 0 |
-| plans | 대표 대안 (**최대 2개** — 운영 유형별 1등, 2026-09-14 OQ-043). 두 유형이 같은 배치면 1개만 담고 `duplicateAcrossProfiles=true` | Array | O | `[{}]` |
+| plans | 관점별 상위 대안 (**관점당 최대 10개, 합계 최대 20개** — 2026-09-24 변경, 이전: 운영 유형별 1등 최대 2개, OQ-043). `KEEP_RESERVE` 전체 → `MAX_REVENUE` 전체 순이며 각 관점 안에서 `rank` 오름차순이다. 두 관점의 1등이 같은 배치여도 **둘 다 담고** 두 1등 모두 `duplicateAcrossProfiles=true`. 관점별 순위를 낼 수 없으면(예: 매출 자료 부재로 MAX_REVENUE `NOT_EVALUABLE`) 그 관점 항목은 0개다. **이때도 다른 관점 목록은 그대로 내리며 `resultState`는 `INFEASIBLE`이 아니다** — 유효 후보가 있는 관점이 하나라도 있으면 답이 있는 것이다(2026-09-24, FR-OPT-010) | Array | O | `[{}]` |
 | plans[].approval | 고정 입력에 근거한 CARD-07 승인 자료. 과거 근거가 부족하면 null 또는 생략 | object | X | 아래 설명 |
 | plans[].planId | Plan ID | String | O | `pln_1` |
 | plans[].perspective | 관점. `KEEP_RESERVE` \| `MAX_REVENUE`. **운영 유형 enum과 같은 값이다** (2026-09-14 OQ-043 — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종을 대체) | String(ENUM) | O | `KEEP_RESERVE` |
-| plans[].duplicateAcrossProfiles | 두 운영 유형의 1등이 같은 배치라 하나로 합쳤는지. `true`면 화면에 "두 유형 추천이 같습니다"를 표시한다 (`FR-OPT-008`) | boolean | O | false |
-| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035). 지키기형 문구는 정책 기준을 따라간다 — `V7_20260921`은 `월 순현금 유보 목표`, `V6_20260908`은 `월말 목표` | String | O | `현금 부족 없이 월 순현금 유보 목표 미달이 가장 작음 (미달 1개월, 합계 408000원)` |
-| plans[].rank | 해당 관점 안에서의 순위. 추천안은 항상 1 | number | O | 1 |
-| plans[].title | 표시명 | String | O | `안정성 우선` |
+| plans[].duplicateAcrossProfiles | 두 운영 유형의 1등이 같은 배치인지. `rank=1` 항목에서만 `true`가 될 수 있다. `true`면 화면에 "두 유형 추천이 같습니다"를 표시한다 (`FR-OPT-008`). 2위 이하에서 같은 배치가 두 관점에 나와도 표시하지 않는다 | boolean | O | false |
+| plans[].selectionReason | 이 안을 고른 근거. `optimization_candidate.selection_reason` (BE-035). 2순위부터 `"{n}순위 — "` 접두가 붙는다(2026-09-24). 지키기형: `현금 부족 없이 {목표문구} 미달 합계 {x}원, 최저 잔액 {y}원` — 목표문구는 `V7_20260921`·`V8_20260924`가 `월 순현금 유보 목표`, `V6_20260908`이 `월말 목표`. 최고 매출형: `현금 부족 없이 12개월 계획 매출 {x}원, 최저 잔액 {y}원` | String | O | `현금 부족 없이 월 순현금 유보 목표 미달 합계 408000원, 최저 잔액 1420000원` |
+| plans[].rank | 해당 관점 안에서의 순위 1~10. `rank=1`이 추천안이다. 순위 기준은 [CARD-06 처리 규칙](card.md)(`FR-OPT-007`) | number | O | 1 |
+| plans[].title | 표시명. 1순위는 `지키기형 추천`·`최고 매출형 추천`, 2순위부터 `지키기형 {n}순위`·`최고 매출형 {n}순위` (2026-09-24) | String | O | `지키기형 추천` |
 | plans[].changes | 변경 내역 | Array | O | `[{}]` |
 | plans[].changes[].effectId | 효과 속성을 바꿀 때 필수인 효과 ID | String | X | `eff_machine` |
 | plans[].changes[].field | 실행 월은 executionMonths, 효과 필드는 [효과 계약](../card-effect.md) 기준 | String | O | `executionMonths` |
 | plans[].changes[].from / to | 변경 전·후 값 | Any | O | `["2026-11"]` / `["2026-12"]` |
 | plans[].changes[].label | 변경 설명 | String | O | `머신 구매 1개월 연기` |
 | plans[].kept | 유지된 항목 (잠금 카드 등) | Array | O | `[{}]` |
-| plans[].simulationResultId | 해당 Plan의 결과 ID | String | O | `res_01JP1` |
+| plans[].simulationResultId | 해당 Plan의 결과 ID. 2026-09-24 이후 탐색은 모든 항목에 있다. 그 전 탐색은 추천안·개선안에만 결과가 있어 **결과가 없는 2위 이하 항목은 plans[]에 내리지 않는다**. 1순위는 평가 실패로 결과가 없으면 `null`일 수 있다 | String | O | `res_01JP1` |
 | plans[].metrics.firstCashGapAt | Cash Gap 최초일 | String | X | `null` |
 | plans[].metrics.minimumBalance | 최저 잔액(원) | number | O | 1420000 |
 | plans[].metrics.safetyMargin | 안전마진(원) | number | O | -1580000 |
@@ -331,7 +331,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
       "planId": "pln_1",
       "perspective": "KEEP_RESERVE",
       "duplicateAcrossProfiles": false,
-      "selectionReason": "현금 부족 없이 월말 목표 미달이 가장 작은 평가 후보",
+      "selectionReason": "현금 부족 없이 월 순현금 유보 목표 미달 합계 0원, 최저 잔액 1420000원",
       "rank": 1,
       "title": "지키기형 추천",
       "changes": [
@@ -356,7 +356,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/optimizations/{optimization
       "planId": "pln_2",
       "perspective": "MAX_REVENUE",
       "duplicateAcrossProfiles": false,
-      "selectionReason": "12개월 계획 매출 합계가 가장 큰 평가 후보",
+      "selectionReason": "현금 부족 없이 12개월 계획 매출 120000000원, 최저 잔액 320000원",
       "rank": 1,
       "title": "최고 매출형 추천",
       "changes": [
@@ -603,7 +603,7 @@ POST /stores/{storeId}/scenarios/{scenarioId}/simulations
 
 ## v6 두 목표와 개선안의 관계
 
-카드 배치의 기본 비교 목표는 KEEP_RESERVE/MAX_REVENUE이며 저장된 OperatingPolicy를 따른다. **추천안(`plans[]`)의 `perspective`도 같은 2종을 쓴다 (2026-09-14 확정, OQ-043 `RESOLVED`)** — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종은 구형 운영 유형 3종(`STABLE`/`BALANCED`/`GROWTH`) 시절의 잔재이며 폐기한다. `plans[]`는 **운영 유형별 1등 정확히 2개**이고, 두 유형이 같은 배치를 가리키면 하나로 합쳐 `duplicateAcrossProfiles=true`로 안내한다(`FR-OPT-008` "동일 배치는 중복 안내한다"). 생산자는 BE-035다. NO_CASH_GAP은 현금 부족 금지다. **`KEEP_MINIMUM_RESERVE`(보유 목표의 Hard Constraint 승격)는 MVP 범위 밖이다 (2026-09-14 확정, OQ-042 `RESOLVED`)** — 접수 API였던 OPT-01이 `DEPRECATED`가 되었고 대체 입력을 신설하지 않으므로 이 enum 값은 실제로 들어오지 않는다. 기본 지키기형의 목표 미달만으로 NO_SOLUTION을 만들지 않는다. 허용하지 않은 금액·비율·기간·신규 대출은 바꾸지 않는다.
+카드 배치의 기본 비교 목표는 KEEP_RESERVE/MAX_REVENUE이며 저장된 OperatingPolicy를 따른다. **추천안(`plans[]`)의 `perspective`도 같은 2종을 쓴다 (2026-09-14 확정, OQ-043 `RESOLVED`)** — 구형 `STABILITY`/`SCHEDULE`/`GROWTH` 3종은 구형 운영 유형 3종(`STABLE`/`BALANCED`/`GROWTH`) 시절의 잔재이며 폐기한다. `plans[]`는 ~~운영 유형별 1등 정확히 2개~~ → **운영 유형별 상위 최대 10개**다(2026-09-24 변경). 각 유형의 `rank=1`이 추천안이고, 두 유형의 1등이 같은 배치를 가리키면 둘 다 남긴 채 `duplicateAcrossProfiles=true`로 안내한다(`FR-OPT-008` "두 유형의 1등이 같은 배치면 동일 배치임을 안내한다"). 유보 비율을 두 유형 모두 받으므로(`V8_20260924`) 실행 정책과 무관하게 두 목록을 한 탐색에서 만든다. 생산자는 BE-035다. NO_CASH_GAP은 현금 부족 금지다. **`KEEP_MINIMUM_RESERVE`(보유 목표의 Hard Constraint 승격)는 MVP 범위 밖이다 (2026-09-14 확정, OQ-042 `RESOLVED`)** — 접수 API였던 OPT-01이 `DEPRECATED`가 되었고 대체 입력을 신설하지 않으므로 이 enum 값은 실제로 들어오지 않는다. 기본 지키기형의 목표 미달만으로 NO_SOLUTION을 만들지 않는다. 허용하지 않은 금액·비율·기간·신규 대출은 바꾸지 않는다.
 
 **BE-032([card.md](card.md) CARD-06)와의 경계**: [CARD-06] 기본 흐름의 `goalEvaluation`에서는 희망 잔액(`storeReserveWish`) 미달이 항상 Soft Target(`TARGET_SHORTFALL`)이며 하드 제약이 아니다. **승격 경로는 MVP에 존재하지 않는다 (2026-09-14 확정, OQ-042 `RESOLVED`).** OQ-041이 지정했던 이 API의 `goal=KEEP_MINIMUM_RESERVE`는 OPT-01 폐기로 사라졌고 대체 입력을 만들지 않으므로, **모든 흐름에서 희망 잔액 미달은 Soft Target이며 Hard Constraint는 Cash Gap 하나뿐이다**(FR-OPT-006/BR-046, `docs/open-questions.md` OQ-041·OQ-042).
 

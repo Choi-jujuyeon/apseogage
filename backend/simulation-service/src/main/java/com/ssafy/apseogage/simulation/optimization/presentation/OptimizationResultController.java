@@ -151,7 +151,8 @@ public class OptimizationResultController {
 			@Schema(description = "평가된 후보 목록. 순위와 어떤 카드를 몇 월로 옮겼는지만 담는다")
 			List<CandidateDto> candidates,
 
-			@Schema(description = "사용자에게 보여줄 추천 실행안. 관점당 최대 1개, 전체 최대 2개다 (BE-035)")
+			@Schema(description = "관점별 상위 실행안. 관점당 최대 10개(rank 1~10), KEEP_RESERVE 전체 다음 MAX_REVENUE 전체 순이다. "
+					+ "각 관점의 rank=1 이 추천안이다 (FR-OPT-008)")
 			List<PlanDto> plans,
 
 			@Schema(description = "resultState=INFEASIBLE 일 때 무엇과 무엇이 부딪혔는지 (BE-034)")
@@ -190,8 +191,7 @@ public class OptimizationResultController {
 			@Schema(description = "관점 안에서의 순위. 1 이 그 관점의 1등이다", example = "1")
 			int rank,
 
-			@Schema(description = "추천 실행안으로 선정됐는지. plans[] 는 이 값이 true 인 후보에서만 만든다",
-					example = "true")
+			@Schema(description = "그 관점의 추천안(rank=1)인지", example = "true")
 			boolean selected,
 
 			@Schema(description = "이 후보가 바꾼 배치. 카드 ID 를 키로, 배정된 실행 월(YYYY-MM)을 값으로 갖는다",
@@ -203,8 +203,9 @@ public class OptimizationResultController {
 	}
 
 	/**
-	 * OPT-02 {@code plans[]}(BE-035 §구현범위 6). 관점별 {@code selected=true} 후보에서만
-	 * 만든다 — 관점당 최대 1개, Run 전체 최대 2개(두 관점이 같은 배치면 1개로 합쳐진다).
+	 * OPT-02 {@code plans[]}(FR-OPT-008, Spec 2026-09-24-search-v2-reduction-and-top10-ranking §8). 저장된
+	 * 후보 중 관점별 {@code rank ≤ 10}을 KEEP_RESERVE 전체 → MAX_REVENUE 전체, 각 관점 안 rank 오름차순으로
+	 * 만든다. 두 관점의 1등이 같은 배치여도 둘 다 남긴다.
 	 */
 	public record PlanDto(
 			@Schema(description = "실행안 식별자 (선정된 후보의 candidateId)", example = "cand_01JM1ZQ3M7XKPZ9WY2RTBCDEF")
@@ -214,14 +215,14 @@ public class OptimizationResultController {
 					allowableValues = {"KEEP_RESERVE", "MAX_REVENUE"}, example = "KEEP_RESERVE")
 			String perspective,
 
-			@Schema(description = "두 관점이 같은 배치를 1등으로 골랐는지. true 면 화면에 한 개로 합쳐 보여준다",
-					example = "false")
+			@Schema(description = "두 관점의 1등이 같은 배치인지. rank=1 인 항목에서만 true 가 될 수 있고, "
+					+ "true 면 화면에 \"두 유형 추천이 같습니다\"를 표시한다", example = "false")
 			boolean duplicateAcrossProfiles,
 
 			@Schema(description = "왜 이 안을 골랐는지의 선정 근거", example = "최저 잔액이 가장 높다")
 			String selectionReason,
 
-			@Schema(description = "관점 안에서의 순위. 실행안은 항상 1 이다", example = "1")
+			@Schema(description = "관점 안에서의 순위 1~10. 1 이 그 관점의 추천안이다", example = "1")
 			int rank,
 
 			@Schema(description = "화면에 띄우는 이름", example = "지키기형 추천")
@@ -249,27 +250,35 @@ public class OptimizationResultController {
 			@Schema(description = "고정된 계산 입력의 CARD-07 승인 자료. 원본 자료가 부족한 과거 결과는 null")
 			PlacementApproval approval) {
 
+		/** OPT-02 {@code plans[]} 관점당 상한 (FR-OPT-008). */
+		static final int PLANS_PER_PERSPECTIVE = 10;
+
 		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById) {
 			return of(candidates, cardsById, null);
 		}
 
 		static List<PlanDto> of(List<PersistedCandidate> candidates, Map<String, CardSnapshot> cardsById, PersistedRun run) {
 			List<PlanDto> plans = new ArrayList<>();
-			for (PersistedCandidate c : candidates) {
-				if (!c.selected()) {
-					continue;
-				}
-				// 리뷰 H-1′ — 다른 관점의 "1등"과 같을 때만 병합이다. 판정은 rank_no==1 로 잡는다
-				// (selected 가 아니다). rank_no 를 안 보고 modifiedConditions 만 비교하면, K=20
-				// 안에 같은 배치가 다른 순위로 다시 나타나는 흔한 경우까지 "동일 배치"로
-				// 오판정한다(v1.0 H-1, 거짓 양성). 반대로 selected 로 비교하면, 두 관점이 실제로
-				// 같은 배치일 때 병합되어 selected=false 로 낮아진 형제 행을 못 찾는다(v2.0 수정,
-				// 거짓 음성 — OptimizationJobExecutor.mergeDuplicateAcrossProfiles 참조).
-				// rank_no==1 은 병합 여부와 무관하게 그 관점의 1등을 가리키므로 둘 다 막는다.
-				boolean duplicateAcrossProfiles = candidates.stream()
+			// 관점별 상위 PLANS_PER_PERSPECTIVE 개 — 저장 순서(rank, perspective)를 관점 묶음으로 다시 세운다.
+			// 과거 탐색(관점당 20행 저장)도 같은 규칙으로 앞 10개만 내린다. 과거 탐색은 추천안·개선안에만
+			// 결과를 만들었으므로 결과가 없는 2위 이하 행은 내리지 않는다 — plans[].simulationResultId 는
+			// 필수다(opt.md OPT-02). 1순위(추천안)는 결과 유무와 무관하게 예전처럼 내린다.
+			List<PersistedCandidate> ordered = candidates.stream()
+					.filter(c -> c.rankNo() <= PLANS_PER_PERSPECTIVE)
+					.filter(c -> c.rankNo() == 1 || c.resultPublicId() != null)
+					.sorted(java.util.Comparator
+							.comparing((PersistedCandidate c) -> !"KEEP_RESERVE".equals(c.perspective()))
+							.thenComparingInt(PersistedCandidate::rankNo))
+					.toList();
+			for (PersistedCandidate c : ordered) {
+				// 리뷰 H-1′ — 두 관점의 1등(rank_no==1)끼리만 같은 배치인지 본다. 2위 이하는 같은 배치가
+				// 다른 관점에 다른 순위로 나오는 것이 정상이라 표시하지 않는다(거짓 양성 방지). selected 가
+				// 아니라 rank_no 로 잡는 것은 과거 탐색(병합으로 selected=false 가 된 1등 행)도 찾기 위해서다.
+				boolean duplicateAcrossProfiles = c.rankNo() == 1 && candidates.stream()
 						.anyMatch(other -> other.rankNo() == 1 && !other.perspective().equals(c.perspective())
 								&& other.modifiedConditions().equals(c.modifiedConditions()));
-				String title = "KEEP_RESERVE".equals(c.perspective()) ? "지키기형 추천" : "최고 매출형 추천";
+				String typeName = "KEEP_RESERVE".equals(c.perspective()) ? "지키기형" : "최고 매출형";
+				String title = c.rankNo() == 1 ? typeName + " 추천" : typeName + " " + c.rankNo() + "순위";
 				// tradeOff·actions 는 탐색 완료 시점에 저장된 값이다(AI-005, V21). 여기서 만들지
 				// 않는다 — 조회마다 다른 문장이 나오면 감수할 점을 믿을 수 없다.
 				PlacementApproval approval = approval(run, c, cardsById);
@@ -290,9 +299,12 @@ public class OptimizationResultController {
 			if (input.path("placementScheduleVersion").asInt() != 1 || !input.hasNonNull("operatingPolicy")) return null;
 			OperatingPolicy policy = mapper.treeToValue(input.get("operatingPolicy"), OperatingPolicy.class);
 			if (!candidate.perspective().equals(policy.profileType().name())) {
-				if (!"MAX_REVENUE".equals(candidate.perspective())) return null;
-				policy = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, null,
-						policy.basis(), policy.targetMetric(), policy.policyVersion());
+				// V8 은 두 유형 모두 비율을 받으므로 요청 비율을 그대로 옮겨 관점만 바꾼다(양방향).
+				// V6·V7 은 옛 규칙 — MAX_REVENUE 는 비율 null, KEEP_RESERVE 후보는 비율을 몰라 승인 자료가 없다.
+				boolean v8 = OperatingPolicy.POLICY_VERSION_V8_20260924.equals(policy.policyVersion());
+				if (!v8 && !"MAX_REVENUE".equals(candidate.perspective())) return null;
+				policy = new OperatingPolicy(OperatingPolicy.ProfileType.valueOf(candidate.perspective()),
+						v8 ? policy.reserveRatio() : null, policy.basis(), policy.targetMetric(), policy.policyVersion());
 			}
 			return PlacementApproval.of(run.scenarioVersion(), run.twinVersion(), run.engineVersion(),
 					policy, candidate.modifiedConditions(), cards);

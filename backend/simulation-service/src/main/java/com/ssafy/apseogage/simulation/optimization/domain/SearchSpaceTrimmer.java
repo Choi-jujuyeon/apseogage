@@ -26,11 +26,21 @@ import java.util.Set;
  * <p>세 단계다.
  *
  * <pre>
- * ① 등급     A등급(기간 안에 온전히 들어가고 Cash Gap 없음)이 하나라도 있으면 B등급을 뺀다.
+ * ⓪ 등급     A등급(기간 안에 온전히 들어가고 Cash Gap 없음)이 하나라도 있으면 B등급을 뺀다.
  *            하나도 없으면 B등급을 그대로 둔다 — 놓을 데가 없어지면 안 된다.
- * ② 충돌표   같은 달에 두 카드를 함께 놓고 돌려, 단독 대비 얼마나 나빠지는지 미리 잰다.
- * ③ 그리디   N 이 목표를 넘는 동안 "혼잡 기여 − 밀려날 때 손해"가 가장 큰 슬롯을 하나씩 뺀다.
+ * ① 단독     (카드, 월) 후보마다 그 카드만 그 달에 놓았을 때 <b>해당 월</b>의 유보 목표 대비 여유액.
+ * ② 쌍별     같은 달 두 카드를 함께 놓은 해당 월 여유액. 후보 점수 = 짝 중 음수가 있으면 음수만 합,
+ *            모두 0 이상이면 최솟값, 같은 달 짝이 없으면 ①의 단독 여유액.
+ * ③ 대체     점수 하위 최대 3개 중, 같은 카드의 남은 최선 월로 옮길 때 단독 여유액 감소가 가장
+ *            작은 후보 하나를 뺀다. N 이 목표 이하가 될 때까지 ②부터 반복한다.
  * </pre>
+ *
+ * <p>V2(2026-09-24, FR-OPT-003, Spec 2026-09-24-search-v2-reduction-and-top10-ranking §4) — 예전 ①②③은
+ * 0원에서 자른 미달액을 썼다. 미달이 전혀 없는 가게에서는 모든 값이 0이 되어 카드 ID 순으로 아무
+ * 슬롯이나 지웠다. 여유액은 부호가 있어 미달이 없어도 차이가 난다.
+ *
+ * <p><b>한계.</b> 배치 시작 월 한 달만 본다 — 반복 비용·지연 매출처럼 다른 달에 걸친 효과는 최종
+ * 전수 탐색에서만 반영된다. 3장 이상이 같은 달에 겹치는 부담도 쌍으로는 잡지 않는다.
  *
  * <p><b>①이 "기간을 넘치는 달을 막는다"가 아니다.</b> 지금이 1월이고 "광고 3개월 집행 +
  * 2개월 뒤 매출 효과" 카드를 12월에 놓으면 효과가 계산 기간 밖으로 나간다
@@ -38,11 +48,11 @@ import java.util.Set;
  * 지우면 안 된다 — 넣을 수 있어야 한다. 대안(A등급)이 있을 때만 뺀다.
  *
  * <p><b>왜 한 번 뺄 때마다 다시 고르나.</b> 인테리어를 12월에서 빼면 12월이 덜 붐빈다. 남은
- * 카드들의 "혼잡 기여"가 그만큼 줄어 다른 달이 1순위가 될 수 있다. 정적 배분(카드당 남길
+ * 카드들의 짝이 그만큼 줄어 후보 점수가 바뀌고 다른 달이 1순위가 될 수 있다. 정적 배분(카드당 남길
  * 개수를 미리 역산)은 "모든 카드를 비슷하게 남긴다"는 근거 없는 균등 가정이 들어간다 —
  * 그리디에는 그 가정이 없고 데이터가 개수를 정한다.
  *
- * <p><b>충돌표는 한 번만 만든다.</b> {@code conflict(A@m, B@m)} 은 그 두 슬롯만의 성질이라
+ * <p><b>쌍별 표는 한 번만 만든다.</b> {@code pair(A@m, B@m)} 은 그 두 슬롯만의 성질이라
  * 다른 슬롯을 빼도 값이 변하지 않는다. 변하는 것은 "그 달에 아직 누가 남아 있나"뿐이고,
  * 그건 매 반복 합을 다시 내며 반영한다.
  */
@@ -107,10 +117,10 @@ public final class SearchSpaceTrimmer {
 			return new Result(freeze(alive), removed, !AutoPlacementSearch.exceeds(alive, in.targetN()));
 		}
 
-		Map<YearMonth, Map<String, Map<String, Long>>> conflicts = conflictTable(alive, in);
+		Map<YearMonth, Map<String, Map<String, Long>>> pairs = pairTable(alive, in);
 
 		while (AutoPlacementSearch.exceeds(alive, stopAt)) {
-			Slot victim = pickVictim(alive, conflicts, in);
+			Slot victim = pickVictim(alive, pairs, in);
 			if (victim == null) {
 				break; // 모든 카드가 후보 1개다 — 더 뺄 수 없다. 거절하지 않고 이대로 넘긴다
 			}
@@ -144,21 +154,47 @@ public final class SearchSpaceTrimmer {
 		return gradeA.isEmpty() ? new ArrayList<>(months) : gradeA;
 	}
 
-	// ── ② 쌍별 충돌표 ───────────────────────────────────────────────────────
+	// ── ① 단독 여유액 ────────────────────────────────────────────────────────
 
 	/**
-	 * {@code conflict(A@m, B@m) = 위험(A와 B를 같이 m에) − 위험(A만 m에) − 위험(B만 m에)}
+	 * (카드, 월) 단독 배치의 <b>해당 월</b> 유보 목표 대비 여유액(원).
+	 * {@link CardMonthScore#placementMonthMargin()} 이 정본이다.
 	 *
-	 * <p><b>같은 달끼리만 잰다.</b> 서로 다른 달의 두 카드는 현금이 겹치지 않는다. 매출 증가가
-	 * 두 달 뒤에 오는 나비효과는 각자의 단독 점수에 이미 들어 있다.
+	 * <p>그 값이 없으면(V6 분모 부재 — 목표선을 못 그음) {@code minimumCashBuffer} 를 쓴다. 0원으로
+	 * 가장하지 않는다(BR-007). <b>전개 불가 월은 여기에 오지 않는다</b> — 그 월의 점수는 자리표시자라
+	 * 값이 없다. {@link #unresolved} 가 따로 가려 가장 먼저 지운다.
+	 */
+	private static long solo(String cardId, YearMonth month, Input in) {
+		CardMonthScore score = in.scoresByCard().getOrDefault(cardId, Map.of()).get(month);
+		if (score == null) {
+			return 0L;
+		}
+		Money margin = score.placementMonthMargin();
+		return margin != null ? margin.won() : score.minimumCashBuffer().won();
+	}
+
+	/**
+	 * 효과가 계산 기간 밖으로 나가거나 분모가 없어 <b>전개가 온전하지 않은</b> (카드, 월)인가. 이 월은
+	 * 여유액을 모른다 — 0원으로 가장하지 않고(BR-007) 축소에서 항상 가장 먼저 지운다. ⓪ 등급에서 대안이
+	 * 있으면 이미 빠졌으므로, 여기 남는 것은 그 카드에 A등급 월이 하나도 없을 때뿐이다.
+	 */
+	private static boolean unresolved(String cardId, YearMonth month, Input in) {
+		return in.unresolvedMonthsByCard().getOrDefault(cardId, Set.of()).contains(month);
+	}
+
+	// ── ② 쌍별 여유액 ───────────────────────────────────────────────────────
+
+	/**
+	 * {@code pair(A@m, B@m) = 두 카드를 같은 달 m 에 함께 놓았을 때 m 의 유보 목표 대비 여유액}
 	 *
-	 * <p>값을 0 에서 자르지 않는다. 한쪽이 매출을 올리는 카드면 <b>같이 놓는 편이 나을 수</b>
-	 * 있고, 그건 음수 충돌로 표현되는 게 맞다 — 그 슬롯은 빼면 손해라고 그리디가 읽는다.
+	 * <p><b>같은 달끼리만 잰다.</b> 배치 시작 월 한 달만 보는 근사다(클래스 문서 한계 참조).
+	 * 여유액을 계산할 수 없는 짝(목표선이 없음)과 한쪽이 전개 불가 월인 짝은 표에 넣지 않는다 — 부분
+	 * 전개로 잰 값은 여유액이 아니다. 점수 계산에서 빠진다.
 	 *
 	 * <p>키는 {@code month → cardA → cardB} 이고 두 방향 모두 채운다. 조회할 때 순서를
 	 * 신경 쓰지 않기 위해서다.
 	 */
-	static Map<YearMonth, Map<String, Map<String, Long>>> conflictTable(
+	static Map<YearMonth, Map<String, Map<String, Long>>> pairTable(
 			Map<String, List<YearMonth>> alive, Input in) {
 
 		Map<YearMonth, List<String>> cardsByMonth = new LinkedHashMap<>();
@@ -173,18 +209,23 @@ public final class SearchSpaceTrimmer {
 			YearMonth month = e.getKey();
 			List<String> cards = e.getValue();
 			if (cards.size() < 2) {
-				continue; // 혼자 있는 달에는 충돌이 없다
+				continue; // 혼자 있는 달에는 짝이 없다
 			}
 			cards.sort(Comparator.naturalOrder());
 			for (int i = 0; i < cards.size(); i++) {
 				for (int j = i + 1; j < cards.size(); j++) {
 					String a = cards.get(i);
 					String b = cards.get(j);
-					long together = pairRisk(a, b, month, in);
-					long conflict = together - risk(a, month, in) - risk(b, month, in);
+					if (unresolved(a, month, in) || unresolved(b, month, in)) {
+						continue;
+					}
+					Money margin = pairMargin(a, b, month, in);
+					if (margin == null) {
+						continue;
+					}
 					table.computeIfAbsent(month, m -> new LinkedHashMap<>())
-							.computeIfAbsent(a, c -> new LinkedHashMap<>()).put(b, conflict);
-					table.get(month).computeIfAbsent(b, c -> new LinkedHashMap<>()).put(a, conflict);
+							.computeIfAbsent(a, c -> new LinkedHashMap<>()).put(b, margin.won());
+					table.get(month).computeIfAbsent(b, c -> new LinkedHashMap<>()).put(a, margin.won());
 				}
 			}
 		}
@@ -192,117 +233,136 @@ public final class SearchSpaceTrimmer {
 	}
 
 	/** 두 카드를 같은 달에 함께 놓고 다시 잰다 — 전개 결과를 합쳐 {@link CardMonthScorer} 를 한 번 더 돌린다. */
-	private static long pairRisk(String cardA, String cardB, YearMonth month, Input in) {
+	private static Money pairMargin(String cardA, String cardB, YearMonth month, Input in) {
 		List<CashflowEntry> merged = new ArrayList<>(entriesOf(cardA, month, in));
 		merged.addAll(entriesOf(cardB, month, in));
-		CardMonthScore score = CardMonthScorer.score(
+		return CardMonthScorer.score(
 				in.baselineInput(), merged, in.policy(), in.baselineRevenue(), in.baselineNetCashflow(),
-				in.storeReserveWish());
-		return riskAmount(score);
+				in.storeReserveWish(), month).placementMonthMargin();
 	}
 
 	private static List<CashflowEntry> entriesOf(String cardId, YearMonth month, Input in) {
 		return in.entriesByCardMonth().getOrDefault(cardId, Map.of()).getOrDefault(month, List.of());
 	}
 
-	private static long risk(String cardId, YearMonth month, Input in) {
-		return riskAmount(in.scoresByCard().getOrDefault(cardId, Map.of()).get(month));
-	}
-
 	/**
-	 * 이 배치의 "나쁨"을 <b>원 단위</b>로 하나로 만든다. 카드가 달라도 직접 비교돼야 하므로
-	 * 정규화하지 않는다.
-	 *
-	 * <p>{@code shortfallTotal}(목표 미달 합계)이 정본이다. 그런데 {@code baselineRevenue} 가
-	 * 없으면(OQ-031 — FIN-I01 이 월별 매출 전망을 주기 전까지 프로덕션의 기본 상태다) 목표선
-	 * 자체를 못 그어 그 값이 {@code null} 이다. 그때는 항상 계산되는 {@code minimumCashBuffer}
-	 * 로 "현금이 얼마나 깊게 마이너스로 갔나"를 쓴다. 한 Run 안에서는 둘 중 하나로 일관되므로
-	 * 순위 비교가 성립한다 — 0원 미달로 가장하지 않는다(BR-007).
+	 * 후보 점수 — 같은 달에 <b>아직 살아 있는</b> 짝의 쌍별 여유액 중 음수가 있으면 음수만 합산,
+	 * 모두 0 이상이면 최솟값, 짝이 없으면 ①의 단독 여유액. 낮을수록 먼저 지울 후보다. 전개 불가 월은
+	 * {@link Long#MIN_VALUE} — 여유액을 모르므로 항상 가장 먼저 지운다.
 	 */
-	private static long riskAmount(CardMonthScore score) {
-		if (score == null) {
-			return 0L;
+	static long candidateScore(
+			String cardId, YearMonth month,
+			Map<String, List<YearMonth>> alive,
+			Map<YearMonth, Map<String, Map<String, Long>>> pairs,
+			Input in) {
+
+		if (unresolved(cardId, month, in)) {
+			return Long.MIN_VALUE;
 		}
-		if (score.evaluable() && score.shortfallTotal() != null) {
-			return score.shortfallTotal().won();
+		Map<String, Long> row = pairs.getOrDefault(month, Map.of()).getOrDefault(cardId, Map.of());
+		long negativeSum = 0;
+		boolean anyNegative = false;
+		Long minimum = null;
+		for (Map.Entry<String, Long> e : row.entrySet()) {
+			List<YearMonth> otherMonths = alive.get(e.getKey());
+			if (otherMonths == null || !otherMonths.contains(month)) {
+				continue; // 그 짝은 이 달 후보가 이미 지워졌다
+			}
+			long value = e.getValue();
+			if (value < 0) {
+				anyNegative = true;
+				negativeSum += value;
+			}
+			if (minimum == null || value < minimum) {
+				minimum = value;
+			}
 		}
-		Money buffer = score.minimumCashBuffer();
-		return buffer != null && buffer.isNegative() ? -buffer.won() : 0L;
+		if (anyNegative) {
+			return negativeSum;
+		}
+		return minimum != null ? minimum : solo(cardId, month, in);
 	}
 
-	// ── ③ 그리디 ───────────────────────────────────────────────────────────
+	// ── ③ 대체 비교 ─────────────────────────────────────────────────────────
 
-	private record Slot(String cardId, YearMonth month) {
+	record Slot(String cardId, YearMonth month) {
 	}
+
+	/** 제거 후보 하나 — ②의 점수와 ③의 대체 감소액. */
+	record Scored(Slot slot, long score, long loss) {
+	}
+
+	/** ② 하위 추림 순서: 후보 점수 asc → 카드 ID → 월. */
+	private static final Comparator<Scored> BY_SCORE = Comparator.comparingLong(Scored::score)
+			.thenComparing(s -> s.slot().cardId())
+			.thenComparing(s -> s.slot().month());
+
+	/** ③ 최종 선택 순서: 대체 감소액 asc → 후보 점수 asc → 카드 ID → 월. */
+	private static final Comparator<Scored> BY_LOSS = Comparator.comparingLong(Scored::loss)
+			.thenComparing(BY_SCORE);
+
+	/** ②에서 추리는 제거 후보 수 (FR-OPT-003). */
+	static final int REMOVAL_CANDIDATES = 3;
 
 	/**
-	 * {@code 제거 순위 = 그 달 혼잡에 기여하는 정도 − 그 카드가 밀려날 때 늘어나는 미달}
+	 * ②의 점수 하위 {@value #REMOVAL_CANDIDATES}개를 추리고, 그중 같은 카드의 남은 최선 월로 옮길 때
+	 * 단독 여유액이 가장 적게 줄어드는 후보를 고른다.
 	 *
-	 * <p><b>"덩치 크면서, 갈 데 있는 애부터"</b> 다. 혼잡만 보면 못 정한다 — 12월이 제일 박
-	 * 터진다는 것까지는 알아도, 그중 누구를 뺄지는 금액만으로 못 고른다. 금액이 더 큰
-	 * 설비교체가 12월에만 놓을 수 있으면 못 빼기 때문이다. 그래서 둘째 항이 필요하다.
-	 *
-	 * <p><b>차선이 나빠질수록 빼기 어려워진다.</b> 후보가 줄면 차선도 나빠져 손해 항이 커진다 —
-	 * 한 카드만 계속 깎이는 것을 막는 자동 브레이크다.
+	 * <p><b>"함께 놓으면 부담이 크면서, 다른 달로 옮겨도 아쉽지 않은 후보부터"</b> 다. 점수만 보면
+	 * 그 달에만 놓을 수 있는 큰 카드를 지울 수 있고, 감소액만 보면 부담 없는 달을 지울 수 있다.
 	 *
 	 * @return 뺄 슬롯. 모든 카드가 후보 1개면 {@code null}
 	 */
 	private static Slot pickVictim(
 			Map<String, List<YearMonth>> alive,
-			Map<YearMonth, Map<String, Map<String, Long>>> conflicts,
+			Map<YearMonth, Map<String, Map<String, Long>>> pairs,
+			Input in) {
+		return removalCandidates(alive, pairs, in).stream()
+				.min(BY_LOSS)
+				.map(Scored::slot)
+				.orElse(null);
+	}
+
+	/**
+	 * ②에서 추린 제거 후보(점수 하위 최대 {@value #REMOVAL_CANDIDATES}개, {@link #BY_SCORE} 순)와 각각의
+	 * ③ 대체 감소액.
+	 *
+	 * <p><b>감소액은 그 후보가 카드의 최선 월일 때만 생긴다.</b> 최선이 아닌 월을 지우면 그 카드는
+	 * 여전히 최선 월에 놓일 수 있어 잃는 것이 없다(감소 0). 최선 월은 전개가 온전한 월 중 단독 여유액이
+	 * 가장 큰 월이다(동점은 이른 월) — 전개 불가 월은 최선이 될 수 없다.
+	 */
+	static List<Scored> removalCandidates(
+			Map<String, List<YearMonth>> alive,
+			Map<YearMonth, Map<String, Map<String, Long>>> pairs,
 			Input in) {
 
-		Slot best = null;
-		long bestScore = 0;
+		List<Scored> scored = new ArrayList<>();
 		for (Map.Entry<String, List<YearMonth>> e : alive.entrySet()) {
 			String cardId = e.getKey();
 			List<YearMonth> months = e.getValue();
 			if (months.size() <= 1) {
 				continue; // 카드당 마지막 1개는 못 뺀다 — 놓을 데는 남겨둔다
 			}
-			// months 는 좋은 달 먼저다. 최선을 빼야만 차선으로 밀려난다.
-			long bestRisk = risk(cardId, months.get(0), in);
-			long runnerUpRisk = risk(cardId, months.get(1), in);
-			long lossIfBestRemoved = runnerUpRisk - bestRisk;
+			// 이 카드의 최선·차선 월 — 전개 온전 먼저, 그다음 단독 여유액 desc, 동점은 이른 월 먼저
+			List<YearMonth> byMargin = months.stream()
+					.sorted(Comparator.comparing((YearMonth m) -> unresolved(cardId, m, in))
+							.thenComparing(Comparator.comparingLong((YearMonth m) -> solo(cardId, m, in)).reversed())
+							.thenComparing(Comparator.naturalOrder()))
+					.toList();
+			YearMonth best = byMargin.get(0);
+			long lossIfBestRemoved = unresolved(cardId, best, in) || unresolved(cardId, byMargin.get(1), in)
+					? 0L // 비교할 여유액이 없다 — 모르는 값으로 감소액을 지어내지 않는다
+					: solo(cardId, best, in) - solo(cardId, byMargin.get(1), in);
 
-			for (int i = 0; i < months.size(); i++) {
-				YearMonth month = months.get(i);
-				long score = crowding(cardId, month, alive, conflicts)
-						- (i == 0 ? lossIfBestRemoved : 0L);
-				if (best == null || score > bestScore
-						|| (score == bestScore && isEarlier(cardId, month, best))) {
-					best = new Slot(cardId, month);
-					bestScore = score;
-				}
+			for (YearMonth month : months) {
+				scored.add(new Scored(new Slot(cardId, month), candidateScore(cardId, month, alive, pairs, in),
+						month.equals(best) ? lossIfBestRemoved : 0L));
 			}
 		}
-		return best;
-	}
-
-	/** 이 슬롯이 그 달에서 아직 살아 있는 다른 카드들에게 주는 타격의 합. 빼면 그만큼 풀린다. */
-	private static long crowding(
-			String cardId, YearMonth month,
-			Map<String, List<YearMonth>> alive,
-			Map<YearMonth, Map<String, Map<String, Long>>> conflicts) {
-
-		Map<String, Long> row = conflicts.getOrDefault(month, Map.of()).get(cardId);
-		if (row == null) {
-			return 0L;
-		}
-		long sum = 0;
-		for (Map.Entry<String, Long> e : row.entrySet()) {
-			List<YearMonth> otherMonths = alive.get(e.getKey());
-			if (otherMonths != null && otherMonths.contains(month)) {
-				sum += e.getValue();
-			}
-		}
-		return sum;
-	}
-
-	/** 동점을 (카드 ID, 월) 오름차순으로 깬다 — 뽑히는 슬롯까지 결정론으로 만든다(NFR-002). */
-	private static boolean isEarlier(String cardId, YearMonth month, Slot incumbent) {
-		int byCard = cardId.compareTo(incumbent.cardId());
-		return byCard != 0 ? byCard < 0 : month.isBefore(incumbent.month());
+		return scored.stream()
+				.sorted(BY_SCORE)
+				.limit(REMOVAL_CANDIDATES)
+				.toList();
 	}
 
 	// ── 공통 ───────────────────────────────────────────────────────────────

@@ -23,10 +23,17 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
 | 필드 | 타입 | 필수·규칙 |
 | --- | --- | --- |
 | profileType | enum | KEEP_RESERVE / MAX_REVENUE. 기존 STABLE/BALANCED/GROWTH는 역사 조회 전용 |
-| reserveRatio | number 또는 null | KEEP_RESERVE에서 0.10~0.70, MAX_REVENUE에서 null. UI 기본값 0.30은 사용자 확인 후 저장 |
-| basis | enum | **V7**: `BASELINE_NET_CASHFLOW` — 자동 배치 카드를 뺀 월별 순현금흐름. **V6**: `BASELINE_REVENUE` |
-| targetMetric | enum | **V7**: `MONTH_NET_CASHFLOW` — 그 달의 순현금흐름. **V6**: `MONTH_END_CASH_BALANCE` |
-| policyVersion | string | `V7_20260921` 또는 `V6_20260908`. 결과 및 구형 입력 이행 식별 |
+| reserveRatio | number 또는 null | **V8**: 두 유형 모두 0.10~0.70 필수. **V6·V7**: KEEP_RESERVE에서 0.10~0.70, MAX_REVENUE에서 null. UI 기본값 0.30은 사용자 확인 후 저장 |
+| basis | enum | **V7·V8**: `BASELINE_NET_CASHFLOW` — 자동 배치 카드를 뺀 월별 순현금흐름. **V6**: `BASELINE_REVENUE` |
+| targetMetric | enum | **V7·V8**: `MONTH_NET_CASHFLOW` — 그 달의 순현금흐름. **V6**: `MONTH_END_CASH_BALANCE` |
+| policyVersion | string | `V8_20260924`, `V7_20260921` 또는 `V6_20260908`. 결과 및 구형 입력 이행 식별 |
+
+> **2026-09-24 — 유보 비율을 두 유형 모두에서 받는다 (`V8_20260924`, `FR-SCN-027`, `BR-046`).**
+> 한 번의 탐색으로 지키기형·최고 매출형 상위 10개를 함께 내려면([OPT-02](endpoints/opt.md)) 최고 매출형으로
+> 실행해도 지키기형 목표선이 있어야 한다. V8의 목표 계산식은 V7과 같고 **MAX_REVENUE도 같은 비율로 목표를 만든다**는
+> 점만 다르다. 최고 매출형 순위에는 이 목표를 쓰지 않는다 — 지키기형 순위와 탐색공간 축소에만 쓴다.
+> 신규 저장만 `V8_20260924`이며, `V6`·`V7`로 저장된 시나리오는 옛 규칙 그대로 계산한다(MAX_REVENUE 비율 null 유지).
+> V8에서 MAX_REVENUE의 `reserveRatio=null`은 `400 VALIDATION_ERROR`다.
 
 > **2026-09-21 — 지키기형 목표가 "월말 누적 잔액"에서 "그 달 순현금 유보"로 바뀌었다 (`FR-SCN-027`).**
 > `basis`·`targetMetric` 리터럴이 함께 바뀌므로 **`policyVersion`으로 구분한다.** `V6_20260908`으로
@@ -42,19 +49,21 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
   "reserveRatio": 0.30,
   "basis": "BASELINE_NET_CASHFLOW",
   "targetMetric": "MONTH_NET_CASHFLOW",
-  "policyVersion": "V7_20260921"
+  "policyVersion": "V8_20260924"
 }
 ```
 
 ```json
 {
   "profileType": "MAX_REVENUE",
-  "reserveRatio": null,
+  "reserveRatio": 0.30,
   "basis": "BASELINE_NET_CASHFLOW",
   "targetMetric": "MONTH_NET_CASHFLOW",
-  "policyVersion": "V7_20260921"
+  "policyVersion": "V8_20260924"
 }
 ```
+
+V7 이하로 저장된 MAX_REVENUE는 `"reserveRatio": null`, `"policyVersion": "V7_20260921"`로 복원된다.
 
 ## 3. GoalEvaluation
 
@@ -68,7 +77,7 @@ CARD-05·06·07, SCN-03, SIM/RES/DASH에서 공통 `operatingPolicy` 객체를 �
 | monthly[].baselineRevenue | int64 | 목표선 분모(**V6**). V7에서는 표시용으로만 남는다 |
 | monthly[].baselineNetCashflow | int64 | **V7 신설** — 목표선 분모. 자동 배치 카드를 뺀 그 달 순현금흐름. **음수 가능** |
 | monthly[].storeReserveWish | int64 | 해당 실행에서 확인한 사업장 희망 잔액. **V7의 유보 목표에는 섞지 않는다** |
-| monthly[].targetBalance | int64 | **V6**: max(storeReserveWish, baselineRevenue × ratio). **V7**: 아래 §3-1 참조. MAX_REVENUE의 비율 항은 0 |
+| monthly[].targetBalance | int64 | **V6**: max(storeReserveWish, baselineRevenue × ratio). **V7·V8**: 아래 §3-1 참조. V6·V7의 MAX_REVENUE는 비율 항이 0이고, V8은 두 유형 모두 같은 식 |
 | monthly[].endingBalance | int64 | 계획 월말 현금 잔액 |
 | monthly[].netCashflow | int64 | **V7 신설** — 계획 반영 후 그 달 순현금흐름. V7의 미달 판정 대상 |
 | monthly[].shortfall | int64 | **V6**: max(0, targetBalance − endingBalance). **V7**: max(0, targetBalance − netCashflow) |
@@ -106,7 +115,7 @@ baselineNetCashflow[m] <  0  →  targetBalance[m] = baselineNetCashflow[m]     
 `shortfall = 0`이 될 수 있다 — **"비수기에는 돈 쓰는 카드 말고 돈 버는 카드를 놓아라"**가 별도
 규칙 없이 이 식에서 나온다.
 
-`MAX_REVENUE`는 비율 항이 없어 `targetBalance = 0`이다(V6의 `storeReserveWish` 자리를 비운다).
+**V7**의 `MAX_REVENUE`는 비율 항이 없어 `targetBalance = 0`이다(V6의 `storeReserveWish` 자리를 비운다). **V8**의 `MAX_REVENUE`는 위 식을 그대로 쓴다 — 목표선은 지키기형과 같고 최고 매출형 순위에는 쓰지 않는다.
 
 ## 4. 일정·효과 저장과 재현
 
@@ -167,7 +176,7 @@ S15P21A308-224의 저장 매핑은 사용자 전달 담당자 동의로 확정�
 | --- | --- | --- |
 | runDurationMonths | scenario_card.run_duration_months | INT NULL 또는 1~12. 기본값 없음. 미확정 상태/기존 행의 NULL을 1개월로 바꾸지 않음 |
 | effects[].periodAnchor | scenario_card_effect.period_anchor | FIRST_EXECUTION / EACH_EXECUTION. 기존 start_offset_month·duration_months와 함께 복원. 기존 NULL은 재확인 필요 |
-| 계획 operatingPolicy | scenario_version.operating_policy | §2의 JSON 키를 그대로 저장. KEEP_RESERVE 비율은 JSON 숫자, MAX_REVENUE는 명시적 JSON null |
+| 계획 operatingPolicy | scenario_version.operating_policy | §2의 JSON 키를 그대로 저장. KEEP_RESERVE 비율은 JSON 숫자, MAX_REVENUE는 V6·V7에서 명시적 JSON null, **V8에서 JSON 숫자**(2026-09-24 — DB CHECK 변경 Migration 필요) |
 | 결과 operatingPolicy | simulation_result.assumption_snapshot.operatingPolicy | 해당 실행의 정책 값을 복사. 현재 매장/최신 계획 설정으로 재구성하지 않음 |
 | 결과 goalEvaluation | simulation_result.profile_evaluation | §3의 goalEvaluation 객체 자체를 저장. 중복 goal_evaluation 컬럼/테이블 없음 |
 
