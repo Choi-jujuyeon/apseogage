@@ -71,10 +71,13 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   )
   function Harness() {
     const [view, setView] = useState(initialView)
+    const [ready, setReady] = useState(simulationReady)
     return (
+      <>
+      {!ready && <button onClick={() => setReady(true)}>테스트 자동 계산 완료</button>}
       <LiveScenarioEditor
         scope={scope}
-        simulationReady={simulationReady}
+        simulationReady={ready}
         twinVersion={3}
         months={[
           '2026-10',
@@ -93,6 +96,7 @@ function open(initialView = 'sim-pick', simulationReady = true) {
         view={view}
         onGo={setView}
       />
+      </>
     )
   }
   return renderPrototype(<Harness />)
@@ -160,7 +164,7 @@ it('creates, restores and continues with a custom card through the public API', 
   await screen.findByRole('button', { name: '2026-10 시작' })
   expect(requests).toHaveLength(1)
 })
-it.each([true, false])('saves confirmed cards before showing dated schedule (existing draft=%s)', async (hasDraft) => {
+it.each([[true, true], [false, true], [false, false]])('saves confirmed cards before showing dated schedule (existing draft=%s, ready=%s)', async (hasDraft, ready) => {
   let document: unknown = empty
   const requests: RequestInit[] = []
   const creates: RequestInit[] = []
@@ -206,7 +210,7 @@ it.each([true, false])('saves confirmed cards before showing dated schedule (exi
       return Response.json(document, { headers: { ETag: '"2"' } })
     }),
   )
-  open()
+  open('sim-pick', ready)
   await screen.findByText('서버 직원 채용')
   expect(screen.getByTitle('금액 고치기')).toHaveTextContent('—')
   await userEvent.click(screen.getByTitle('금액 고치기'))
@@ -216,6 +220,11 @@ it.each([true, false])('saves confirmed cards before showing dated schedule (exi
   )
   await userEvent.click(screen.getByRole('button', { name: '담기' }))
   await userEvent.click(screen.getByRole('button', { name: /1장으로 시작/ }))
+  if (!ready) {
+    expect(screen.queryByRole('button', { name: '가정 확인하고 준비하기' })).not.toBeInTheDocument()
+    expect(creates).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: '테스트 자동 계산 완료' }))
+  }
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '2026-10 시작' })).toBeInTheDocument(),
   )
