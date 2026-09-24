@@ -90,6 +90,28 @@ beforeEach(() => {
   vi.useFakeTimers()
   sessionStorage.clear()
 })
+it('moves once even when the parent rerenders during completion', async () => {
+  const first = vi.fn()
+  const latest = vi.fn()
+  const state = { job: snapshot({ status: 'SUCCEEDED', result: { kind: 'TWIN', id: '3' } }) } as unknown as ReturnType<typeof import('../useJobStatus').useJobStatus>
+  const view = render(<SyncView state={state} onDone={first} />)
+  await tick(1000)
+  view.rerender(<SyncView state={{ ...state, job: { ...state.job!, result: { kind: 'TWIN', id: '3' } } }} onDone={latest} />)
+  await tick(1100)
+  expect(latest).toHaveBeenCalledExactlyOnceWith({ kind: 'TWIN', id: '3' })
+  expect(first).not.toHaveBeenCalled()
+})
+it('offers recovery for a long job without declaring failure', async () => {
+  const recheck = vi.fn()
+  const back = vi.fn()
+  const state = { job: snapshot(), recheck } as unknown as ReturnType<typeof import('../useJobStatus').useJobStatus>
+  render(<SyncView state={state} onConnections={back} />)
+  await tick(60000)
+  fireEvent.click(screen.getByRole('button', { name: '진행 상태 다시 확인' }))
+  fireEvent.click(screen.getByRole('button', { name: '이전 화면으로 돌아가기' }))
+  expect(recheck).toHaveBeenCalledOnce()
+  expect(back).toHaveBeenCalledOnce()
+})
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
