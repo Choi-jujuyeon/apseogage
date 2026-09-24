@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { money, monthLabel, type Baseline } from './model'
+import { manwon, money, monthLabel, type Baseline } from './model'
 import { useTwin } from './useTwin'
 import { TwinNotice, TwinSection, TwinMoreLink } from './TwinReport'
-import { DiagnosticSummary } from '@/features/diagnostic-summary/DiagnosticSummary'
 import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
 import { MonthlyCashChart } from './MonthlyCashChart'
@@ -116,21 +115,24 @@ function DailyForecast({ baseline }: { baseline: Baseline }) {
   )
 }
 
-function CashRow({ rows }: { rows: [string, number | string | null | undefined, string][] }) {
+/** [라벨, 값(숫자면 원 단위로 표기), 부제(없으면 생략), 색(없으면 위치 기본값)] */
+type CashRowItem = [string, number | string | null | undefined, string?, string?]
+function CashRow({ rows }: { rows: CashRowItem[] }) {
   return (
     <div className={styles.cashRow}>
-      {rows.map(([label, value, note], i) => (
+      {rows.map(([label, value, note, color], i) => (
         <div key={label} className={styles.metric}>
           <span className={styles.note}>{label}</span>
           <strong
             style={{
               color:
-                i === 0 ? 'var(--money-in)' : i === 1 ? 'var(--money-out)' : 'var(--text-title)',
+                color ??
+                (i === 0 ? 'var(--money-in)' : i === 1 ? 'var(--money-out)' : 'var(--text-title)'),
             }}
           >
             {typeof value === 'string' ? value : money(value)}
           </strong>
-          <span className={styles.note}>{note}</span>
+          {note && <span className={styles.note}>{note}</span>}
         </div>
       ))}
     </div>
@@ -269,7 +271,14 @@ export function TwinDiagnosticFlow({
           ))}
         </div>
       </TwinSection>
-      {month?.month && <DiagnosticSummary previewCharts={false} month={month.month} compact />}
+      {/* 돈 흐름 탭은 AI 요약(DiagnosticSummary)을 부르지 않는다. 달을 바꿀 때마다 LLM 요약을 새로
+          만들면서도 본문을 쓰지 않아 로딩 문구만 깜빡였다. 정적 제목으로 대체한다 (S15P21A308-492). */}
+      <div className={styles.summaryHeading}>
+        <span className={styles.summaryEyebrow}>
+          {`${month.month.slice(0, 4)}년 ${monthLabel(month.month)} 분석 요약`}
+        </span>
+        <h2 className={styles.heading}>{`${monthLabel(month.month)} 현금흐름 요약`}</h2>
+      </div>
       <div className={styles.insight}>
         <p className={styles.note}>
           {isCurrent
@@ -285,7 +294,13 @@ export function TwinDiagnosticFlow({
           {isCurrent
             ? d?.availableCash != null
               ? `통장 잔액에서 남은 고정비 ${money(d?.remainingFixedCost)}와 세금 준비금 ${money(d?.taxReserve)}을 뺀 금액이에요.`
-              : `${missing.join('·') || '현금 범위'} 확인 후 쓸 수 있는 돈을 계산해요. 위 금액은 지출 예정액을 빼기 전 잔액이에요.`
+              // "지금 마음 편히 쓸 수 있는 돈" = 잔액 − 남은 고정비 − 세금 준비금. 그 셋 중 빠진 것이 있으면
+              // 계산할 수 없어 잔액을 그대로 보여 주고, 무엇이 빠져서 그런지와 이 숫자의 뜻을 적는다.
+              : `${
+                  missing.length
+                    ? `${missing.join('·')}을 아직 확인하지 않아 "지금 쓸 수 있는 돈" 은 계산하지 못했어요.`
+                    : '쓸 수 있는 돈을 계산할 자료가 아직 부족해요.'
+                } 위 금액은 남은 고정비와 세금을 빼기 전 통장 잔액이에요.`
             : '선택한 달에 관측된 들어온 돈에서 나간 돈을 뺀 금액이에요.'}
         </p>
         {/* 이번 달 큰 숫자(잔액)와 아래 "N월 남은 돈"(순현금흐름)은 다른 지표라 값이 다를 수 있다.
@@ -293,25 +308,33 @@ export function TwinDiagnosticFlow({
             관측된 범위가 다를 수 있어 그 차이는 시작 잔액이 아닐 수 있다. 서버가 월초 잔액을 내려 주면
             그때 실제 값으로 안내를 붙인다 (S15P21A308-492 후속). */}
       </div>
+      {/* 프로토타입처럼 만원 단위로 적는다. 정확한 원 단위는 위 큰 숫자와 월별 상세에 있다. */}
       <CashRow
         rows={[
-          [`${monthLabel(month.month)} 들어온 돈`, month?.cashIn, '계좌 관측'],
+          [`${monthLabel(month.month)} 들어온 돈`, manwon(month?.cashIn)],
           [
             `${monthLabel(month.month)} 나간 돈`,
-            month?.cashOut == null ? null : `-${money(month.cashOut)}`,
-            '계좌 관측',
+            month?.cashOut == null ? manwon(null) : `-${manwon(month.cashOut)}`,
           ],
-          [`${monthLabel(month.month)} 남은 돈`, month?.netCashFlow, '계좌 관측 순현금흐름'],
+          [`${monthLabel(month.month)} 남은 돈`, manwon(month?.netCashFlow)],
           // 기준은 기준월 앞 12개월 중 자료가 온전한 달의 순현금흐름 평균(monthlyAverageNetCashFlow).
           // "작년" 은 달력 연도로 읽혀 어긋나고 "보통 달" 은 기간이 없어 모호해 "최근 1년" 으로 적는다.
+          // 많으면 유입 색, 적으면 안내(파랑) 색 — 프로토타입의 "+106만원 많아요 / -20만원 적어요".
           [
             '최근 1년 평균보다',
             difference == null
               ? '비교 기준 확인 필요'
-              : `${difference > 0 ? '+' : ''}${money(difference)}`,
+              : difference === 0
+                ? '평균과 같아요'
+                : `${difference > 0 ? '+' : '-'}${manwon(Math.abs(difference))} ${difference > 0 ? '많아요' : '적어요'}`,
             d?.monthlyAverageNetCashFlow != null
-              ? `최근 1년은 한 달에 ${money(d.monthlyAverageNetCashFlow)}씩 남았어요.`
+              ? `최근 1년은 한 달에 ${manwon(d.monthlyAverageNetCashFlow)}씩 남았어요.`
               : '최근 1년 자료가 아직 없어 비교할 수 없어요.',
+            difference == null || difference === 0
+              ? 'var(--text-title)'
+              : difference > 0
+                ? 'var(--money-in)'
+                : 'var(--info-text)',
           ],
         ]}
       />

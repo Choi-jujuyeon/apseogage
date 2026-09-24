@@ -192,7 +192,7 @@ const ALERT_TYPE_OPTIONS = [
             const n = !live && t === '평소와 다른 점' ? 4 : 0;
             const on = t === '돈 흐름';
             return (
-              <button type="button" key={t} onClick={() => onGoTab && onGoTab(t)} style={{
+              <button type="button" className="diag-tab" key={t} onClick={() => onGoTab && onGoTab(t)} style={{
                 all: 'unset', cursor: 'pointer', position: 'relative',
                 display: 'flex', alignItems: 'center', gap: 6, padding: '0 0 12px',
                 font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)',
@@ -504,7 +504,7 @@ const ALERT_TYPE_OPTIONS = [
             const on = tab === t;
             const n = t === '평소와 다른 점' ? (notifications.list.isError ? 0 : notifications.list.data?.unreadCount || 0) : 0;
             return (
-              <button type="button" key={t} onClick={() => setTab(t)} style={{
+              <button type="button" className="diag-tab" key={t} onClick={() => setTab(t)} style={{
                 all: 'unset', cursor: 'pointer', position: 'relative',
                 display: 'flex', alignItems: 'center', gap: 6, padding: '0 0 12px',
                 font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)',
@@ -1196,7 +1196,7 @@ const ALERT_TYPE_OPTIONS = [
           {TABS.map(t => {
             const on = tab === t;
             return (
-              <button type="button" key={t} onClick={() => setTab(t)} style={{
+              <button type="button" className="diag-tab" key={t} onClick={() => setTab(t)} style={{
                 all: 'unset', cursor: 'pointer', position: 'relative', padding: '0 0 12px',
                 font: 'var(--fw-bold) var(--fs-body)/1.3 var(--font-ui)',
                 color: on ? 'var(--brand)' : 'var(--text-muted)', transition: 'color .22s'

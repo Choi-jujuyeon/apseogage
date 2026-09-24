@@ -322,15 +322,25 @@ describe('public partial Twin', () => {
     expect(await screen.findByRole('list', { name: '2026-09 관측 지출 구성' })).toHaveTextContent(
       '인건비',
     )
-    expect(screen.getByText('+1,623,750원')).toBeInTheDocument()
+    // 현금 행은 프로토타입처럼 만원 단위, 평균 비교는 많아요/적어요 와 색으로 (S15P21A308-492).
+    const more = screen.getByText('+162만원 많아요')
+    expect(more).toBeInTheDocument()
+    expect(more).toHaveStyle({ color: 'var(--money-in)' })
     // 비교 기준은 기준월 앞 12개월 평균이라 달력 연도("작년")가 아닌 "최근 1년" 으로 적는다.
     expect(screen.getByText('최근 1년 평균보다')).toBeInTheDocument()
-    expect(screen.getByText('최근 1년은 한 달에 366,250원씩 남았어요.')).toBeInTheDocument()
+    expect(screen.getByText('최근 1년은 한 달에 37만원씩 남았어요.')).toBeInTheDocument()
     expect(screen.queryByText(/완료된 달에는 평균|보통 달/)).not.toBeInTheDocument()
     expect(screen.getByText('9월 들어온 돈')).toBeInTheDocument()
+    expect(screen.getByText('200만원')).toBeInTheDocument()
     expect(screen.getByText('9월 나간 돈')).toBeInTheDocument()
-    expect(screen.getByText('-10,000원')).toBeInTheDocument()
+    expect(screen.getByText('-1만원')).toBeInTheDocument()
     expect(screen.getByText('9월 남은 돈')).toBeInTheDocument()
+    expect(screen.getByText('199만원')).toBeInTheDocument()
+    expect(screen.queryByText(/^계좌 관측/)).not.toBeInTheDocument()
+    // 쓸 수 있는 돈을 못 계산한 이유(세금 준비금 미확인)를 그대로 적는다.
+    expect(
+      screen.getByText(/세금 준비금을 아직 확인하지 않아 "지금 쓸 수 있는 돈" 은 계산하지 못했어요\. 위 금액은 남은 고정비와 세금을 빼기 전 통장 잔액이에요\./),
+    ).toBeInTheDocument()
     expect(screen.getByText('현재 확인된 통장 잔액')).toBeInTheDocument()
     // 잔액(1,990,032원)과 9월 남은 돈(1,990,000원)은 다른 지표다. 차이를 "시작 잔액" 으로 계산해
     // 내보내지도, 별도 안내 줄을 붙이지도 않는다 — 잔액·거래의 계좌 범위가 다를 수 있다.
@@ -1096,7 +1106,7 @@ describe('public partial Twin', () => {
       expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
     },
   )
-  it('places the monthly AI summary in money flow while the report shows the analysis period', async () => {
+  it('shows a static monthly heading in money flow without calling the AI summary, while the report shows the analysis period', async () => {
     const previous = route
     route = (url, init) =>
       url.includes('/diagnostics/summary')
@@ -1126,17 +1136,15 @@ describe('public partial Twin', () => {
     expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
     expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
-    // 돈 흐름 탭은 AI 한 줄 대신 달 이름 제목을 쓴다 (S15P21A308-492).
+    // 돈 흐름 탭은 AI 요약을 부르지 않고 달 이름 제목만 정적으로 둔다 (S15P21A308-492).
+    // 달을 바꿀 때마다 LLM 요약을 새로 만들면서 본문은 쓰지 않아 로딩 문구만 깜빡였다.
     expect(await screen.findByText('9월 현금흐름 요약')).toBeVisible()
+    expect(screen.getByText('2026년 9월 분석 요약')).toBeVisible()
+    expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
     expect(screen.queryByText('서버가 확인한 이전 월 진단')).not.toBeInTheDocument()
-    const summary = screen.getByRole('region', { name: '한 줄 진단' })
-    expect(summary).toHaveTextContent('2026년 9월')
-    expect(summary).toHaveTextContent('9월 현금흐름 요약')
-    // 돈 흐름 탭은 AI 본문 문장을 내지 않는다. 아래 현금 행과 숫자가 겹친다 (S15P21A308-492).
-    expect(summary).not.toHaveTextContent('8월 확정 자료의 설명이에요.')
-    expect(summary).not.toHaveTextContent('진단에 사용한 자료와 기준')
-    expect(summary).not.toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
-    expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)
+    expect(screen.queryByText('8월 확정 자료의 설명이에요.')).not.toBeInTheDocument()
+    expect(screen.queryByText('가게의 진단 요약을 불러오고 있어요.')).not.toBeInTheDocument()
+    expect(requests.some((r) => r.url.includes('/diagnostics/summary?month='))).toBe(false)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
     expect(screen.queryByText(/아래 돈 흐름·매출 차트는 화면 확인용 예시/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '평소와 다른 점' })).toBeEnabled()

@@ -297,3 +297,12 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* 진단 하위 탭(요약 리포트 · 돈 흐름 · 평소와 다른 점). 프로토타입은 활성 탭을 브랜드 색 글자와
+   2px 밑줄 바로만 표시하고 사각 테두리가 없다. 포커스도 같은 신호(브랜드 색 글자)로 보여 준다
+   (S15P21A308-492). */
+.prototype-responsive button.diag-tab:focus-visible,
+button.diag-tab:focus-visible {
+  outline: none !important;
+  color: var(--brand) !important;
+}
