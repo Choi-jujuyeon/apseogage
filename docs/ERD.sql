@@ -1456,6 +1456,8 @@ ALTER TABLE simulation.scenario_card_effect ADD CONSTRAINT scenario_card_effect_
 -- S15P21A308-474 / BE-047 (V29): 지키기형 목표를 월말 누적 잔액(V6)에서 월 순현금 유보(V7)로
 -- 전환하며 리터럴 조합을 하나 더 허용했다. 옛 V6 저장분은 그대로 읽혀야 해서 지우지 않고 OR 로
 -- 추가한다 — 세 리터럴(basis·targetMetric·policyVersion)은 항상 같은 버전 것이어야 한다.
+-- 경우의 수 V2 (V30, Spec 2026-09-24-search-v2-reduction-and-top10-ranking): V8_20260924 조합을 OR 로
+-- 추가했다. basis·targetMetric 은 V7 과 같고 두 유형 모두 reserveRatio 0.10~0.70 이 필수다. V6·V7 규칙은 그대로다.
 ALTER TABLE simulation.scenario_version
   ADD CONSTRAINT scenario_version_operating_policy_ck CHECK (
     operating_policy IS NULL OR COALESCE(
@@ -1469,10 +1471,14 @@ ALTER TABLE simulation.scenario_version
         ) OR (
           operating_policy->>'basis' = 'BASELINE_NET_CASHFLOW'
           AND operating_policy->>'targetMetric' = 'MONTH_NET_CASHFLOW'
-          AND operating_policy->>'policyVersion' = 'V7_20260921'
+          AND operating_policy->>'policyVersion' IN ('V7_20260921', 'V8_20260924')
         )
       )
+      AND operating_policy->>'profileType' IN ('KEEP_RESERVE', 'MAX_REVENUE')
       AND CASE
+        WHEN operating_policy->>'policyVersion' = 'V8_20260924'
+          THEN jsonb_typeof(operating_policy->'reserveRatio') = 'number'
+            AND (operating_policy->>'reserveRatio')::numeric BETWEEN 0.10 AND 0.70
         WHEN operating_policy->>'profileType' = 'KEEP_RESERVE'
           AND jsonb_typeof(operating_policy->'reserveRatio') = 'number'
           THEN (operating_policy->>'reserveRatio')::numeric BETWEEN 0.10 AND 0.70
@@ -2171,7 +2177,7 @@ COMMENT ON COLUMN simulation.simulation_result.public_id IS 'API 공개 식별�
 COMMENT ON COLUMN simulation.simulation_result.profile_evaluation IS 'BR-040·BR-046 / FR-SIM-022 API goalEvaluation 객체 저장. 정책은 assumption_snapshot.operatingPolicy로 구분. KEEP_RESERVE / MAX_REVENUE 목표 미달과 Cash Gap은 별개. 기존 JSON 보존; BASELINE 또는 평가 없음은 NULL';
 COMMENT ON COLUMN simulation.scenario_card.run_duration_months IS 'FR-SCN-030·BR-047 runDurationMonths: 한 회차 길이 1~12개월. 미확정/기존 행은 NULL, 자동 1개월 기본값 없음';
 COMMENT ON COLUMN simulation.scenario_card_effect.period_anchor IS 'BR-047 periodAnchor: FIRST_EXECUTION / EACH_EXECUTION. 나비효과는 FIRST_EXECUTION. 기존 NULL은 사용자 재확인 후 명시 저장';
-COMMENT ON COLUMN simulation.scenario_version.operating_policy IS 'BR-040·BR-046 operatingPolicy 버전별 Snapshot: profileType, reserveRatio, basis, targetMetric, policyVersion. MAX_REVENUE의 reserveRatio는 JSON null. 기존 reserve_policy_*에서 자동 변환하지 않음';
+COMMENT ON COLUMN simulation.scenario_version.operating_policy IS 'BR-040·BR-046 operatingPolicy 버전별 Snapshot: profileType, reserveRatio, basis, targetMetric, policyVersion. V6·V7 MAX_REVENUE의 reserveRatio는 JSON null, V8_20260924는 두 유형 모두 숫자(V30). 기존 reserve_policy_*에서 자동 변환하지 않음';
 COMMENT ON COLUMN simulation.simulation_result.limitation_snapshot IS 'v1.5 §3.1 계산에 포함하지 않은 정보. BR-023 한계를 함께 공개한다';
 COMMENT ON COLUMN simulation.simulation_result.comparison_summary IS 'v1.5 §3.1 저장 당시·기본 예상과의 차이 요약. FR-RES-002 / FR-RES-017';
 COMMENT ON COLUMN simulation.simulation_result.base_month IS 'FR-RES-019 / BR-028 기준월(해당 월 1일). 편집기·결과·Dashboard 가 같은 기준월을 사용한다. 요구사항 §9 SimulationResult 기준월';
