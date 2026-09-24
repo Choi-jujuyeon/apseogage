@@ -41,7 +41,7 @@ class OptimizationJobExecutorTest {
 				BASE_MONTH.plusMonths(1), BASE_MONTH.plusMonths(2)).toBuilder().enabled(false).build();
 		var cards = List.of(active, inactiveFixed, inactiveAuto);
 		var result = OptimizationJobExecutor.runWithReduction(cards, baselineInput(), keepReserve(),
-				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK,
+				flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK,
 				2, 1, null, null).result();
 		assertThat(result.generatedCandidates()).isEqualTo(2);
 		assertThat(result.rankedCandidates()).hasSize(2);
@@ -59,7 +59,7 @@ class OptimizationJobExecutorTest {
 				Money.of(10_000_000L), Money.of(10_000_000L), Money.ZERO, Money.ZERO,
 				Money.ZERO, null, BASE_MONTH.plusMonths(11).atEndOfMonth(), "HIGH", List.of(), List.of());
 		var result = OptimizationJobExecutor.run(List.of(autoPlacedCard("cost", 12_000_000L, BASE_MONTH)),
-				baseline, keepReserve(), flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				baseline, keepReserve(), flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK);
 		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
 		assertThat(result.rankedCandidates()).isEmpty();
 	}
@@ -69,7 +69,7 @@ class OptimizationJobExecutorTest {
 		var card = autoPlacedCard("duration", 1_000_000L, BASE_MONTH.plusMonths(11)).toBuilder()
 				.runDurationMonths(2).build();
 		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
-				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK);
 		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
 	}
 	@Test
@@ -80,7 +80,7 @@ class OptimizationJobExecutorTest {
 						new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 11), "AUTO_PLACED", true, null, null, 1, null)))
 				.build();
 		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
-				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK);
 		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
 		assertThat(result.rankedCandidates()).isEmpty();
 	}
@@ -93,7 +93,7 @@ class OptimizationJobExecutorTest {
 						new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 11), "AUTO_PLACED", true, null, null, 1, null)))
 				.build();
 		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
-				flatRevenue(10_000_000L), null, BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK);
 		assertThat(result.rankedCandidates()).hasSize(1);
 		assertThat(result.rankedCandidates().get(0).minimumCashBuffer()).isEqualTo(Money.of(8_000_000L));
 		assertThat(result.rankedCandidates().get(0).assignments()).containsExactly(
@@ -200,7 +200,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		assertThat(result.resultState()).isEqualTo(OptimizationResultState.OPTIMAL);
 		assertThat(result.generatedCandidates()).isEqualTo(2);
@@ -217,7 +217,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		assertThat(result.generatedCandidates()).isEqualTo(3); // 잠긴 카드는 N에 기여하지 않는다
 	}
@@ -229,7 +229,7 @@ class OptimizationJobExecutorTest {
 
 		assertThatThrownBy(() -> OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK))
+				FAR_DEADLINE, FIXED_CLOCK))
 				.isInstanceOf(OptimizationJobExecutor.NoSearchableVariableException.class);
 	}
 
@@ -243,7 +243,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserveV7(), null, null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		assertThat(result.resultState()).isEqualTo(OptimizationResultState.OPTIMAL);
 		assertThat(result.rankedCandidates())
@@ -267,7 +267,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserveV7(), null, null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		var byMonth = new java.util.HashMap<YearMonth, KeepReserveCandidate>();
 		for (KeepReserveCandidate c : result.rankedCandidates()) {
@@ -291,10 +291,10 @@ class OptimizationJobExecutorTest {
 
 		var first = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				new BigDecimal("0.05"), FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 		var second = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				new BigDecimal("0.05"), FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		assertThat(first).isEqualTo(second);
 	}
@@ -309,10 +309,10 @@ class OptimizationJobExecutorTest {
 
 		var plain = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 		var withReduction = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 200, 20, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, 200, 20, null, null);
 
 		assertThat(withReduction.result()).isEqualTo(plain);
 		assertThat(withReduction.reductionRounds()).isZero();
@@ -337,7 +337,7 @@ class OptimizationJobExecutorTest {
 
 		OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, nMax, 1, null, () -> signals.add("search"));
+				FAR_DEADLINE, FIXED_CLOCK, nMax, 1, null, () -> signals.add("search"));
 
 		assertThat(signals).containsExactly("search");
 	}
@@ -352,7 +352,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 1, 1, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, 1, 1, null, null);
 
 		assertThat(result.reductionRounds()).isEqualTo(2);
 		assertThat(result.result().resultState()).isEqualTo(OptimizationResultState.BEST_IN_REDUCED);
@@ -376,7 +376,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 0, 0, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, 0, 0, null, null);
 
 		assertThat(result.reductionRounds()).isZero();
 		assertThat(result.result().resultState())
@@ -396,10 +396,10 @@ class OptimizationJobExecutorTest {
 
 		var first = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 2, 1, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, 2, 1, null, null);
 		var second = OptimizationJobExecutor.runWithReduction(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null,
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK, 2, 1, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, 2, 1, null, null);
 
 		assertThat(second.reductionRounds()).isEqualTo(first.reductionRounds());
 		assertThat(second.result()).isEqualTo(first.result());
@@ -442,18 +442,22 @@ class OptimizationJobExecutorTest {
 				.contains("월말 목표 미달");
 	}
 
+	/**
+	 * 2026-09-24 요구사항 변경(FR-OPT-008) — 유형 안에서 지표가 같은 후보를 중복으로 묶지 않는다. 배치가
+	 * 다르면 다른 안이고, OPT-02 가 관점별 상위 10개를 모두 내리므로 전부 평가한다. 예전 테스트
+	 * ({@code marksIntraPerspectiveDuplicatesAndSkipsTheirEvaluation})는 이 규칙으로 바꿨다.
+	 */
 	@Test
-	@DisplayName("같은 관점 안에서 순위 기준 튜플이 상위 후보와 같으면 is_duplicate=true이고 "
-			+ "GoalEvaluation을 계산하지 않는다")
-	void marksIntraPerspectiveDuplicatesAndSkipsTheirEvaluation() {
+	@DisplayName("같은 관점 안에서 지표가 같아도 중복으로 묶지 않고, 저장 대상 전부를 평가한다")
+	void keepsSameMetricCandidatesAndEvaluatesAll() {
 		List<CardSnapshot> cards =
-				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10)));
+				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
 
 		KeepReserveCandidate c1 = new KeepReserveCandidate(
 				"c1", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(10)));
-		KeepReserveCandidate c2 = new KeepReserveCandidate( // c1과 튜플이 완전히 같다 — 중복
-				"c2", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(10)));
-		KeepReserveCandidate c3 = new KeepReserveCandidate( // 튜플이 다르다 — 중복 아님
+		KeepReserveCandidate c2 = new KeepReserveCandidate( // c1과 지표가 완전히 같다 — 그래도 다른 안
+				"c2", Money.of(100_000L), 1, Money.of(500_000L), List.of(cardAAssignment(11)));
+		KeepReserveCandidate c3 = new KeepReserveCandidate(
 				"c3", Money.of(200_000L), 2, Money.of(300_000L), List.of(cardAAssignment(10)));
 		var result = new AutoPlacementSearch.Result(
 				OptimizationResultState.OPTIMAL, 3, 3, 0, List.of(c1, c2, c3), List.of(), true, List.of());
@@ -461,29 +465,23 @@ class OptimizationJobExecutorTest {
 		var rows = OptimizationJobExecutor.selectForPersistence(
 				cards, result, baselineInput(), keepReserve(), flatRevenue(10_000_000L), null);
 
-		assertThat(rows).hasSize(3);
-		var row1 = rows.get(0);
-		var row2 = rows.get(1);
-		var row3 = rows.get(2);
-		assertThat(row1.candidateId()).isEqualTo("c1");
-		assertThat(row1.selected()).isTrue();
-		assertThat(row1.isDuplicate()).isFalse();
-		assertThat(row1.goalEvaluation()).as("추천안은 반드시 평가된다").isNotNull();
-
-		assertThat(row2.candidateId()).isEqualTo("c2");
-		assertThat(row2.selected()).isFalse();
-		assertThat(row2.isDuplicate()).isTrue();
-		assertThat(row2.goalEvaluation()).as("중복 후보는 평가하지 않는다(OQ-049 D1)").isNull();
-
-		assertThat(row3.candidateId()).isEqualTo("c3");
-		assertThat(row3.isDuplicate()).isFalse();
-		assertThat(row3.goalEvaluation()).as("중복이 아닌 개선안 후보는 평가된다").isNotNull();
+		assertThat(rows).extracting(AutoPlacementSearch.PersistableCandidate::candidateId)
+				.containsExactly("c1", "c2", "c3");
+		assertThat(rows).extracting(AutoPlacementSearch.PersistableCandidate::rankNo).containsExactly(1, 2, 3);
+		assertThat(rows).extracting(AutoPlacementSearch.PersistableCandidate::selected)
+				.containsExactly(true, false, false);
+		assertThat(rows.get(1).selectionReason())
+				.isEqualTo("2순위 — 현금 부족 없이 월말 목표 미달 합계 100000원, 최저 잔액 500000원");
+		assertThat(rows).allSatisfy(row -> {
+			assertThat(row.isDuplicate()).as("유형 안 중복 묶음은 폐기됐다").isFalse();
+			assertThat(row.goalEvaluation()).as("plans[] 는 모두 simulationResultId 가 필요하다").isNotNull();
+		});
 	}
 
+	/** 2026-09-24 FR-OPT-008 — 두 1등이 같아도 둘 다 남긴다. 한쪽을 내리면 그 관점 목록이 9개가 된다. */
 	@Test
-	@DisplayName("두 관점의 1등이 같은 배치면 KEEP_RESERVE만 추천안으로 남고 "
-			+ "MAX_REVENUE는 중복으로 표시된다 (FR-OPT-008)")
-	void mergesDuplicateAcrossProfiles() {
+	@DisplayName("두 관점의 1등이 같은 배치면 둘 다 추천안으로 남고 둘 다 duplicateAcrossProfiles=true (FR-OPT-008)")
+	void marksDuplicateAcrossProfilesKeepingBoth() {
 		List<CardSnapshot> cards =
 				List.of(autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10)));
 
@@ -502,14 +500,17 @@ class OptimizationJobExecutorTest {
 		var keepRow = rows.stream().filter(r -> "KEEP_RESERVE".equals(r.perspective())).findFirst().orElseThrow();
 		var revenueRow = rows.stream().filter(r -> "MAX_REVENUE".equals(r.perspective())).findFirst().orElseThrow();
 
-		assertThat(keepRow.selected()).isTrue();
-		assertThat(keepRow.duplicateAcrossProfiles()).isTrue();
-		assertThat(keepRow.isDuplicate()).isFalse();
-
-		assertThat(revenueRow.selected()).isFalse();
-		assertThat(revenueRow.isDuplicate()).isTrue();
-		assertThat(revenueRow.duplicateAcrossProfiles()).isTrue();
-		assertThat(revenueRow.selectionReason()).isEqualTo("두 운영 유형의 1등이 같은 배치");
+		for (var row : List.of(keepRow, revenueRow)) {
+			assertThat(row.selected()).isTrue();
+			assertThat(row.duplicateAcrossProfiles()).isTrue();
+			assertThat(row.isDuplicate()).isFalse();
+			assertThat(row.goalEvaluation()).isNotNull();
+		}
+		assertThat(revenueRow.selectionReason()).isEqualTo("현금 부족 없이 12개월 계획 매출 120000000원, 최저 잔액 500000원");
+		assertThat(keepRow.selectionReason()).isEqualTo("현금 부족 없이 월말 목표 미달 합계 100000원, 최저 잔액 500000원");
+		assertThat(revenueRow.goalEvaluation())
+				.as("두 관점에 같은 배치가 나오면 한 번만 계산해 재사용한다")
+				.isSameAs(keepRow.goalEvaluation());
 	}
 
 	@Test
@@ -520,7 +521,7 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.run(
 				cards, baselineInput(), keepReserve(), flatRevenue(10_000_000L), flatExpense(3_000_000L),
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		assertThat(result.rankedCandidates()).as("실행 정책 자신의 관점").isNotEmpty();
 		assertThat(result.rankedMaxRevenueCandidates())
@@ -529,7 +530,7 @@ class OptimizationJobExecutorTest {
 	}
 
 	@Test
-	@DisplayName("실행 정책이 MAX_REVENUE면 KEEP_RESERVE 축은 채워지지 않는다 — reserveRatio 를 모른다")
+	@DisplayName("V6·V7 실행 정책이 MAX_REVENUE면 KEEP_RESERVE 축은 채워지지 않는다 — reserveRatio 가 null 이다")
 	void neverCollectsKeepReserveUnderMaxRevenuePolicy() {
 		List<CardSnapshot> cards = List.of(
 				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
@@ -538,12 +539,30 @@ class OptimizationJobExecutorTest {
 
 		var result = OptimizationJobExecutor.run(
 				cards, baselineInput(), maxRevenue, flatRevenue(10_000_000L), flatExpense(3_000_000L),
-				BigDecimal.ZERO, FAR_DEADLINE, FIXED_CLOCK);
+				FAR_DEADLINE, FIXED_CLOCK);
 
 		assertThat(result.rankedMaxRevenueCandidates()).isNotEmpty();
 		assertThat(result.rankedCandidates())
-				.as("MAX_REVENUE 정책에는 KEEP_RESERVE 의 reserveRatio 가 저장돼 있지 않다")
+				.as("V6·V7 MAX_REVENUE 정책에는 KEEP_RESERVE 의 reserveRatio 가 저장돼 있지 않다")
 				.isEmpty();
+	}
+
+	@Test
+	@DisplayName("V8 실행 정책이 MAX_REVENUE여도 비율이 있어 KEEP_RESERVE 축이 함께 채워진다 (FR-SCN-027)")
+	void collectsKeepReserveUnderV8MaxRevenuePolicy() {
+		List<CardSnapshot> cards = List.of(
+				autoPlacedCard("card_a", 1_000_000L, YearMonth.of(2026, 10), YearMonth.of(2026, 11)));
+		var maxRevenueV8 = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, new BigDecimal("0.30"),
+				"BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924");
+
+		var result = OptimizationJobExecutor.run(
+				cards, baselineInput(), maxRevenueV8, flatRevenue(10_000_000L), flatExpense(3_000_000L),
+				FAR_DEADLINE, FIXED_CLOCK);
+
+		assertThat(result.rankedMaxRevenueCandidates()).isNotEmpty();
+		assertThat(result.rankedCandidates())
+				.as("V8 은 두 유형 모두 비율을 받아 지키기형 목표선을 그릴 수 있다")
+				.hasSize(2);
 	}
 
 	private static Map<YearMonth, Money> flatExpense(long won) {

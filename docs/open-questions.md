@@ -1583,6 +1583,8 @@ KEEP_MINIMUM_RESERVE` 필드가 있다. FR-OPT-006이 말하는 "명시적 최�
 
 **상태**: `RESOLVED` — **2관점 채택 (사용자 결정, 2026-09-14)** · 제기: 2026-09-14 (BE-035 문서 감사)
 
+> **2026-09-24 부분 대체 (사용자 결정 — 경우의 수 V2)**: 관점 2종(`KEEP_RESERVE`/`MAX_REVENUE`)은 그대로다. 다만 "추천안 정확히 2개"는 **유형별 상위 최대 10개**(각 유형 1등이 추천안)로 바뀌었고, 두 유형 1등이 같은 배치면 하나로 합치지 않고 둘 다 남긴 채 동일 배치를 안내한다(`FR-OPT-008` 개정, Spec `docs/specs/2026-09-24-search-v2-reduction-and-top10-ranking.md`).
+
 **관련 요구사항**: `FR-AI-007`(안정성·일정 유지·성장 유지 Rescue Plan 최대 3개) · `FR-RES-003`(최대 3개 동시 비교) · `FR-OPT-008`(두 운영 유형의 추천 배치 비교) · `BR-040`(운영 유형 2종)
 
 **관련 문서**: `docs/api-spec/endpoints/opt.md` [OPT-02] `plans[].perspective` · `docs/ERD.sql` `simulation.optimization_candidate.perspective` · `docs/api-spec/endpoints/ai.md` §Rescue Plan 관점 · 화면 `SCR-10`

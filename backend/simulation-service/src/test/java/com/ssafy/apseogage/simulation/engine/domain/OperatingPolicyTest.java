@@ -179,4 +179,49 @@ class OperatingPolicyTest {
 				null, "BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V6_20260908");
 		assertThat(policy.toJson()).contains("\"reserveRatio\":null");
 	}
+
+	// ── V8 (2026-09-24, FR-SCN-027 · BR-046) — 두 유형 모두 비율 필수 ──
+
+	@Test
+	@DisplayName("V8 은 KEEP_RESERVE·MAX_REVENUE 모두 비율을 받고 순현금 목표로 판정한다")
+	void v8AcceptsRatioForBothProfiles() {
+		for (OperatingPolicy.ProfileType type : OperatingPolicy.ProfileType.values()) {
+			OperatingPolicy policy = new OperatingPolicy(type, new BigDecimal("0.30"),
+					"BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924");
+			assertThat(policy.isNetCashflowGoal()).isTrue();
+			assertThat(policy.toJson()).contains("\"reserveRatio\":0.30", "\"policyVersion\":\"V8_20260924\"");
+		}
+	}
+
+	@Test
+	@DisplayName("V8 MAX_REVENUE 의 비율 null 은 거부한다")
+	void v8MaxRevenueNullRatioRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, null,
+				"BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("V8 도 비율 범위 0.10~0.70 을 지킨다")
+	void v8EnforcesRatioRange() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, new BigDecimal("0.71"),
+				"BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("V7 MAX_REVENUE 는 옛 규칙 그대로 비율이 있으면 거부한다 — 저장분 검증을 바꾸지 않는다")
+	void v7MaxRevenueStillRequiresNullRatio() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE, new BigDecimal("0.30"),
+				"BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V7_20260921"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("V8 버전에 V6 리터럴을 섞으면 거부한다")
+	void v8WithV6BasisRejected() {
+		assertThatThrownBy(() -> new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE, new BigDecimal("0.30"),
+				"BASELINE_REVENUE", "MONTH_END_CASH_BALANCE", "V8_20260924"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
 }

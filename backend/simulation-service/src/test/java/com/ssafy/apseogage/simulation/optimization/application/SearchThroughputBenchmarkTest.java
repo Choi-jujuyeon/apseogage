@@ -165,7 +165,7 @@ class SearchThroughputBenchmarkTest {
 					fixture, baselineInput(), keepReserve(),
 					Collections.nCopies(12, Money.of(30_000_000L)),
 					heavy ? operatingExpense() : Map.of(),
-					BigDecimal.ZERO, start.plusSeconds(40), Clock.systemUTC());
+					start.plusSeconds(40), Clock.systemUTC());
 			double secs = (Instant.now().toEpochMilli() - start.toEpochMilli()) / 1000.0;
 			System.out.printf("%-30s %,14d %8s %,14.0f%n",
 					heavy ? "4개 (일회성+매출%+3개월반복+운영비%)" : "2개 (일회성+매출%)",

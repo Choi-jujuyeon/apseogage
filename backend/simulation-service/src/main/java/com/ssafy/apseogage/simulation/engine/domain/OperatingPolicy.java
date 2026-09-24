@@ -16,7 +16,11 @@ import java.util.Objects;
  * {@code targetMetric=MONTH_NET_CASHFLOW}). 보유 현금이 넉넉하면 목표가 자동 달성돼 순위가
  * 무의미해지는 문제(2026-09-21 실측)를 고친다 — {@link MonthlyGoals} §계산식 참조.
  *
- * <p>{@code MAX_REVENUE}는 두 버전 모두 비율 항이 없다. 이 값 자체는
+ * <p><b>V8</b>({@code policyVersion=V8_20260924}): 목표 식은 V7과 같고, <b>{@code MAX_REVENUE}도
+ * 비율을 받는다</b>(FR-SCN-027, BR-046, Spec 2026-09-24-search-v2-reduction-and-top10-ranking §1).
+ * 최고 매출형으로 실행해도 지키기형 순위와 탐색공간 축소가 같은 목표선을 쓰기 위해서다.
+ *
+ * <p>V6·V7의 {@code MAX_REVENUE}는 비율 항이 없다. 이 값 자체는
  * {@link SimulationEngine#runMonthly}의 {@code entries}에 어떤 영향도 주지 않는다(FR-SCN-028) —
  * {@link MonthlyGoals}가 이 정책으로 목표 12칸을 만들어 평가선으로만 쓴다.
  *
@@ -28,10 +32,11 @@ import java.util.Objects;
  * DB CHECK가 이미 거부하는 값이 계산 경로에 들어오지 않게 한다.
  *
  * @param profileType KEEP_RESERVE / MAX_REVENUE
- * @param reserveRatio KEEP_RESERVE면 0.10~0.70 필수, MAX_REVENUE면 null 필수
- * @param basis 목표 산정 기준. V6: {@code BASELINE_REVENUE}. V7: {@code BASELINE_NET_CASHFLOW}
- * @param targetMetric 목표 지표. V6: {@code MONTH_END_CASH_BALANCE}. V7: {@code MONTH_NET_CASHFLOW}
- * @param policyVersion 결과·구형 입력 이행 식별 버전. {@code V6_20260908} 또는 {@code V7_20260921}
+ * @param reserveRatio V8은 두 유형 모두 0.10~0.70 필수. V6·V7은 KEEP_RESERVE면 0.10~0.70 필수,
+ *     MAX_REVENUE면 null 필수
+ * @param basis 목표 산정 기준. V6: {@code BASELINE_REVENUE}. V7·V8: {@code BASELINE_NET_CASHFLOW}
+ * @param targetMetric 목표 지표. V6: {@code MONTH_END_CASH_BALANCE}. V7·V8: {@code MONTH_NET_CASHFLOW}
+ * @param policyVersion 결과·구형 입력 이행 식별 버전. {@code V6_20260908}·{@code V7_20260921}·{@code V8_20260924}
  */
 public record OperatingPolicy(
 		ProfileType profileType,
@@ -53,6 +58,9 @@ public record OperatingPolicy(
 	public static final String TARGET_METRIC_MONTH_NET_CASHFLOW = "MONTH_NET_CASHFLOW";
 	public static final String POLICY_VERSION_V7_20260921 = "V7_20260921";
 
+	/** V30 {@code scenario_version_operating_policy_ck} 확장이 허용하는 V8 리터럴 — basis·targetMetric 은 V7과 같다. */
+	public static final String POLICY_VERSION_V8_20260924 = "V8_20260924";
+
 	public OperatingPolicy {
 		Objects.requireNonNull(profileType, "profileType");
 		Objects.requireNonNull(basis, "basis");
@@ -68,21 +76,24 @@ public record OperatingPolicy(
 		boolean isV6 = BASIS_BASELINE_REVENUE.equals(basis)
 				&& TARGET_METRIC_MONTH_END_CASH_BALANCE.equals(targetMetric)
 				&& POLICY_VERSION_V6_20260908.equals(policyVersion);
-		boolean isV7 = BASIS_BASELINE_NET_CASHFLOW.equals(basis)
-				&& TARGET_METRIC_MONTH_NET_CASHFLOW.equals(targetMetric)
-				&& POLICY_VERSION_V7_20260921.equals(policyVersion);
-		if (!isV6 && !isV7) {
+		boolean netCashflowLiterals = BASIS_BASELINE_NET_CASHFLOW.equals(basis)
+				&& TARGET_METRIC_MONTH_NET_CASHFLOW.equals(targetMetric);
+		boolean isV7 = netCashflowLiterals && POLICY_VERSION_V7_20260921.equals(policyVersion);
+		boolean isV8 = netCashflowLiterals && POLICY_VERSION_V8_20260924.equals(policyVersion);
+		if (!isV6 && !isV7 && !isV8) {
 			throw new IllegalArgumentException(
 					"basis/targetMetric/policyVersion 조합이 V6(" + BASIS_BASELINE_REVENUE + "/"
 							+ TARGET_METRIC_MONTH_END_CASH_BALANCE + "/" + POLICY_VERSION_V6_20260908
-							+ ") 또는 V7(" + BASIS_BASELINE_NET_CASHFLOW + "/" + TARGET_METRIC_MONTH_NET_CASHFLOW
-							+ "/" + POLICY_VERSION_V7_20260921 + ") 중 하나로 맞아떨어져야 한다: basis=" + basis
+							+ ") 또는 V7·V8(" + BASIS_BASELINE_NET_CASHFLOW + "/" + TARGET_METRIC_MONTH_NET_CASHFLOW
+							+ "/" + POLICY_VERSION_V7_20260921 + "|" + POLICY_VERSION_V8_20260924
+							+ ") 중 하나로 맞아떨어져야 한다: basis=" + basis
 							+ ", targetMetric=" + targetMetric + ", policyVersion=" + policyVersion);
 		}
 
-		if (profileType == ProfileType.KEEP_RESERVE) {
+		// V8 — 두 유형 모두 비율이 필수다. V6·V7 저장분은 옛 규칙 그대로 읽는다(MAX_REVENUE null).
+		if (profileType == ProfileType.KEEP_RESERVE || isV8) {
 			if (reserveRatio == null) {
-				throw new IllegalArgumentException("KEEP_RESERVE 는 reserveRatio 가 필수다");
+				throw new IllegalArgumentException(profileType + "(" + policyVersion + ") 는 reserveRatio 가 필수다");
 			}
 			if (reserveRatio.compareTo(MIN_RESERVE_RATIO) < 0 || reserveRatio.compareTo(MAX_RESERVE_RATIO) > 0) {
 				throw new IllegalArgumentException(
@@ -100,11 +111,11 @@ public record OperatingPolicy(
 	}
 
 	/**
-	 * {@code true}면 목표 분모·비교 대상이 순현금흐름이다(V7). {@code false}면 월말 누적 잔액
+	 * {@code true}면 목표 분모·비교 대상이 순현금흐름이다(V7·V8). {@code false}면 월말 누적 잔액
 	 * 기준(V6)이다. {@link MonthlyGoals}·{@link GoalEvaluation}이 이 값으로 계산식을 가른다.
 	 */
 	public boolean isNetCashflowGoal() {
-		return POLICY_VERSION_V7_20260921.equals(policyVersion);
+		return POLICY_VERSION_V7_20260921.equals(policyVersion) || POLICY_VERSION_V8_20260924.equals(policyVersion);
 	}
 
 	/**

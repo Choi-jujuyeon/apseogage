@@ -32,12 +32,13 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>{@code perspective}·{@code is_duplicate}·{@code selection_reason}·{@code simulation_result_id}는
  * {@link AutoPlacementSearch.PersistableCandidate}(BE-035,
  * {@code OptimizationJobExecutor#selectForPersistence}가 조립)로 채운다. {@code score}(단일
- * 스칼라 점수)는 채우지 않는다 — 사전식 순위는 단일 점수가 아니라 기준 3개의 순서다
- * (2026-09-14 OQ-043, ERD COMMENT).
+ * 스칼라 점수)는 채우지 않는다 — 사전식 순위는 단일 점수가 아니라 기준 2개의 순서다
+ * (FR-OPT-007, ERD COMMENT).
  *
- * <p>추천안(관점당 최대 1개) + Job 소유 관점의 개선안(최대 10개, {@code is_duplicate=false})만
- * {@code simulation_result_id}를 갖는다(OQ-049 D1) — 나머지 저장 후보는 순위·배정만 남고 그
- * 컬럼이 {@code NULL}이다. 후보 {@code SimulationResult}는 <b>월별 해상도만</b> 채운다 — 일별
+ * <p>2026-09-24(Spec 2026-09-24-search-v2-reduction-and-top10-ranking §7)부터 관점별 상위 최대 10개를
+ * 저장하고 <b>모든 행</b>이 {@code simulation_result_id}를 갖는다(평가 실패 시에만 {@code NULL}).
+ * {@code is_duplicate}는 항상 {@code false}다. 그 전 탐색은 추천안 + Job 소유 관점 개선안(최대 10개)만
+ * 결과를 가졌다(OQ-049 D1). 후보 {@code SimulationResult}는 <b>월별 해상도만</b> 채운다 — 일별
  * 30일 축은 계산하지 않는다(후보 탐색 자체가 월별 배치 문제이고, {@code CandidateEvaluator}가
  * 월별 전개만 만든다). 그래서 daily 전용 NOT NULL 컬럼(minimum_balance 등)에도 월별 값을 쓰고,
  * CHECK 제약(safety_margin = minimum_balance - effective_reserve_amount 등)은 그 값들로부터
@@ -56,7 +57,7 @@ public class JdbcOptimizationRunRepository {
 	}
 
 	/**
-	 * @param topK 관점별로 저장할 최대 후보 수(K=20, 2026-09-14 사용자 결정). 관점마다 앞에서부터
+	 * @param topK 관점별로 저장할 최대 후보 수(K=10, 2026-09-24 — 예전 K=20). 관점마다 앞에서부터
 	 *     자른다 — 두 관점을 합쳐 자르지 않는다(Spec §구현범위 5)
 	 * @param reductionRounds AI-003 Track B 축소 라운드 수(0~3). Track A나 축소 미적용은 0.
 	 *     {@code retry_no}·{@code reduction_rounds} 두 컬럼에 같은 값을 쓴다(OQ-044 일원화,
@@ -129,7 +130,7 @@ public class JdbcOptimizationRunRepository {
 				"SELECT optimization_run_id FROM simulation.optimization_run WHERE public_id = :publicId",
 				Map.of("publicId", runPublicId), Long.class);
 
-		// BE-035 §구현범위 5 — 관점별로 K=20을 자른다(두 관점을 합쳐 자르지 않는다).
+		// BE-035 §구현범위 5 — 관점별로 topK 를 자른다(두 관점을 합쳐 자르지 않는다).
 		List<AutoPlacementSearch.PersistableCandidate> keepReserveRows = persistableCandidates.stream()
 				.filter(c -> "KEEP_RESERVE".equals(c.perspective()))
 				.toList();
@@ -220,8 +221,8 @@ public class JdbcOptimizationRunRepository {
 		}
 
 		// BE-035 — perspective·is_duplicate·selection_reason·simulation_result_id 를 같이 읽는다.
-		// simulation_result 는 추천안 + Job 소유 관점 개선안(최대 10개)만 있다(OQ-049 D1) — LEFT
-		// JOIN 으로 나머지 후보(metrics 없음)도 행 자체는 그대로 나온다.
+		// 2026-09-24 이후 탐색은 모든 행에 simulation_result 가 있다. 그 전 탐색은 추천안 + Job 소유 관점
+		// 개선안만 있어(OQ-049 D1) LEFT JOIN 으로 나머지 후보(metrics 없음)도 행 자체는 그대로 나온다.
 		List<PersistedCandidate> candidates = jdbc.query(
 				"""
 				SELECT oc.public_id, oc.rank_no, oc.selected, oc.perspective, oc.is_duplicate,

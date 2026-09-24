@@ -1,35 +1,33 @@
 package com.ssafy.apseogage.simulation.optimization.domain;
 
 import com.ssafy.apseogage.simulation.engine.domain.Money;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.YearMonth;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
 /**
- * 사전식 순위 + 1단계 허용오차 밴딩(BE-033 Spec 2026-09-14-be033-auto-placement-candidate-search §5).
+ * 사전식 순위 (FR-OPT-007, FR-SCN-031, Spec 2026-09-24-search-v2-reduction-and-top10-ranking §5).
  *
- * <p>가중합이 아니다. 1단계 기준에서 승부가 나면 2·3단계를 보지 않는다(BR-040, FR-OPT-007).
+ * <p>가중합이 아니다. 1단계 기준에서 승부가 나면 2단계를 보지 않는다(BR-040).
  *
  * <pre>
- * KEEP_RESERVE  : 목표 미달 합계(작을수록 좋음) -&gt; 최저 현금 여유(클수록 좋음) -&gt; 미달 월 수(작을수록 좋음)
- * MAX_REVENUE   : 12개월 계획 매출 합계(클수록 좋음) -&gt; 운영손익(클수록 좋음) -&gt; 현금 여유(클수록 좋음)
+ * KEEP_RESERVE  : 유보 목표 미달 합계(작을수록 좋음) -&gt; 12개월 최저 월말 잔액(클수록 좋음)
+ * MAX_REVENUE   : 12개월 계획 매출 합계(클수록 좋음) -&gt; 12개월 최저 월말 잔액(클수록 좋음)
+ * 최종 동점      : 배치(실행 월 -&gt; 카드 ID) 오름차순
  * </pre>
  *
- * <p><b>2026-09-21 — KEEP_RESERVE 의 2·3단계 순서를 바꿨다</b>(FR-SCN-031, BE-047). 유보 목표가
- * 월 순현금흐름 기준(V7)이 되면서 통장 잔액이 1단계 기준에서 빠졌다 — 그대로 두면 통장 100만인
- * 가게와 2억인 가게가 같은 점수를 받는다. 미달 합계가 같을 때 <b>현금이 더 두둑하게 남는 배치</b>가
- * 앞서도록 최저 현금 여유를 2단계로 올렸다.
+ * <p><b>2026-09-24 — 허용오차 밴딩을 폐기했다.</b> 예전(BE-033)에는 1등 값의 일정 비율 안을 동점으로
+ * 묶어 2단계로 재정렬했다. 묶음에 누가 드는지는 전체 1등이 정해져야 알 수 있어 후보를 전부(상한 1만)
+ * 들고 있어야 했고, 1등 미달이 0원이면 묶음이 "미달 0원 전부"가 되어 그마저 넘쳤다.
  *
- * <p><b>1단계 기준에만</b> 허용오차 밴딩을 적용한다. 전체 최고값(best)을 고정 기준으로 밴드를
- * 만들고, 밴드 안의 후보만 2단계 기준으로 재정렬한다. <b>후보끼리 짝지어 "오차 이내면 같다"고
- * 비교하지 않는다.</b> 짝비교로 만들면 추이성이 깨진다 — A~B, B~C 인데 A~C 가 아닐 수 있어
- * {@link Comparator} 계약을 위반하고, 1등이 입력 순서에 따라 달라진다(재현성 상실). 그래서 이
- * 클래스는 밴드 소속 여부를 <b>고정된 전체 최고값 하나</b>로만 판정한 뒤 in-band/out-of-band
- * 두 그룹으로 나눠 각각 독립적으로 정렬하고 이어붙인다.
+ * <p><b>이 클래스의 두 Comparator가 순위의 단일 정의다.</b> 두 기준이 모두 같으면 배치 순서로 깨므로
+ * 전순서(total order)다 — 어느 시점의 K등보다 나쁜 후보는 이후 어떤 후보가 와도 K등 안에 들 수 없다.
+ * 그래서 {@link AutoPlacementSearch}가 이 순서의 역순 힙으로 상위 K개만 스트리밍 유지해도 전체를
+ * 정렬해 자른 것과 결과가 같다. 힙 버림 순서와 최종 정렬이 다르면 순위권 후보가 먼저 버려진다.
+ *
+ * <p>지키기형 {@code shortfallMonthCount}, 최고 매출형 {@code operatingResult}는 순위 기준이 아니다
+ * (2026-09-24 변경). 결과 표시용으로 레코드에 남는다.
  */
 public final class LexicographicRanking {
 
@@ -53,7 +51,7 @@ public final class LexicographicRanking {
 
 	/**
 	 * @param shortfallTotal 월별 목표 미달 합계(BR-046 {@code TARGET_SHORTFALL}의 합)
-	 * @param shortfallMonthCount 미달이 발생한 월 수
+	 * @param shortfallMonthCount 미달이 발생한 월 수 — 표시용, 순위 기준 아님
 	 * @param minimumCashBuffer 12개월 중 최저 현금 여유(음수 가능)
 	 */
 	public record KeepReserveCandidate(
@@ -70,7 +68,7 @@ public final class LexicographicRanking {
 
 	/**
 	 * @param plannedRevenueTotal 12개월 계획 매출 합계(BR-040 — 잔액 합계로 대체하지 않는다)
-	 * @param operatingResult 모델 포함 운영손익
+	 * @param operatingResult 모델 포함 운영손익 — 표시용, 순위 기준 아님
 	 * @param minimumCashBuffer 12개월 중 최저 현금 여유(음수 가능)
 	 */
 	public record MaxRevenueCandidate(
@@ -85,77 +83,28 @@ public final class LexicographicRanking {
 		}
 	}
 
-	/** {@code KEEP_RESERVE} 순위. 밴드 안: 최저 여유 desc -&gt; 미달 월 수 asc. 밴드 밖: 미달 합계 asc. */
-	public static List<KeepReserveCandidate> rankKeepReserve(
-			List<KeepReserveCandidate> candidates, BigDecimal tolerance) {
+	/** {@code KEEP_RESERVE} 순위: 미달 합계 asc -&gt; 최저 월말 잔액 desc -&gt; 배치 순서. 앞이 더 좋다. */
+	public static final Comparator<KeepReserveCandidate> KEEP_RESERVE_ORDER =
+			Comparator.comparing(KeepReserveCandidate::shortfallTotal)
+					.thenComparing(Comparator.comparing(KeepReserveCandidate::minimumCashBuffer).reversed())
+					.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments()));
+
+	/** {@code MAX_REVENUE} 순위: 계획 매출 desc -&gt; 최저 월말 잔액 desc -&gt; 배치 순서. 앞이 더 좋다. */
+	public static final Comparator<MaxRevenueCandidate> MAX_REVENUE_ORDER =
+			Comparator.comparing(MaxRevenueCandidate::plannedRevenueTotal).reversed()
+					.thenComparing(Comparator.comparing(MaxRevenueCandidate::minimumCashBuffer).reversed())
+					.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments()));
+
+	/** {@link #KEEP_RESERVE_ORDER}로 정렬한다. */
+	public static List<KeepReserveCandidate> rankKeepReserve(List<KeepReserveCandidate> candidates) {
 		Objects.requireNonNull(candidates, "candidates");
-		requireNonNegativeTolerance(tolerance);
-		if (candidates.isEmpty()) {
-			return List.of();
-		}
-
-		Money best = candidates.stream()
-				.map(KeepReserveCandidate::shortfallTotal)
-				.min(Money::compareTo)
-				.orElseThrow();
-		// best 가 음수여도(예: 여유 지표를 쓰는 다른 호출부) best*(1+e) 는 절댓값 방향이 아니라
-		// 부호 방향으로 밴드를 넓혀 오히려 좁아질 수 있다 — best 자체가 밴드 밖으로 밀려날 수도
-		// 있다. |best|*e 를 더하는 오프셋 방식은 best 의 부호와 무관하게 "best 보다 |best|*e
-		// 안쪽으로 더 나쁜 값까지" 를 뜻해 항상 옳다.
-		Money bandLimit = best.plus(scale(best.abs(), tolerance));
-
-		List<KeepReserveCandidate> inBand = new ArrayList<>();
-		List<KeepReserveCandidate> outOfBand = new ArrayList<>();
-		for (KeepReserveCandidate candidate : candidates) {
-			(candidate.shortfallTotal().compareTo(bandLimit) <= 0 ? inBand : outOfBand).add(candidate);
-		}
-
-		inBand.sort(Comparator.comparing(KeepReserveCandidate::minimumCashBuffer).reversed()
-				.thenComparingInt(KeepReserveCandidate::shortfallMonthCount)
-				.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments())));
-		outOfBand.sort(Comparator.comparing(KeepReserveCandidate::shortfallTotal)
-				.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments())));
-
-		List<KeepReserveCandidate> result = new ArrayList<>(inBand.size() + outOfBand.size());
-		result.addAll(inBand);
-		result.addAll(outOfBand);
-		return List.copyOf(result);
+		return candidates.stream().sorted(KEEP_RESERVE_ORDER).toList();
 	}
 
-	/** {@code MAX_REVENUE} 순위. 밴드 안: 운영손익 desc -&gt; 최저 여유 desc. 밴드 밖: 계획 매출 desc. */
-	public static List<MaxRevenueCandidate> rankMaxRevenue(
-			List<MaxRevenueCandidate> candidates, BigDecimal tolerance) {
+	/** {@link #MAX_REVENUE_ORDER}로 정렬한다. */
+	public static List<MaxRevenueCandidate> rankMaxRevenue(List<MaxRevenueCandidate> candidates) {
 		Objects.requireNonNull(candidates, "candidates");
-		requireNonNegativeTolerance(tolerance);
-		if (candidates.isEmpty()) {
-			return List.of();
-		}
-
-		Money best = candidates.stream()
-				.map(MaxRevenueCandidate::plannedRevenueTotal)
-				.max(Money::compareTo)
-				.orElseThrow();
-		// KEEP_RESERVE 와 같은 이유로 |best|*e 를 빼는 오프셋 방식을 쓴다 — best 부호와 무관하다.
-		Money bandLimit = best.minus(scale(best.abs(), tolerance));
-
-		List<MaxRevenueCandidate> inBand = new ArrayList<>();
-		List<MaxRevenueCandidate> outOfBand = new ArrayList<>();
-		for (MaxRevenueCandidate candidate : candidates) {
-			(candidate.plannedRevenueTotal().compareTo(bandLimit) >= 0 ? inBand : outOfBand).add(candidate);
-		}
-
-		inBand.sort(Comparator.comparing(MaxRevenueCandidate::operatingResult)
-				.reversed()
-				.thenComparing(Comparator.comparing(MaxRevenueCandidate::minimumCashBuffer).reversed())
-				.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments())));
-		outOfBand.sort(Comparator.comparing(MaxRevenueCandidate::plannedRevenueTotal)
-				.reversed()
-				.thenComparing((a, b) -> compareAssignments(a.assignments(), b.assignments())));
-
-		List<MaxRevenueCandidate> result = new ArrayList<>(inBand.size() + outOfBand.size());
-		result.addAll(inBand);
-		result.addAll(outOfBand);
-		return List.copyOf(result);
+		return candidates.stream().sorted(MAX_REVENUE_ORDER).toList();
 	}
 
 	/** 실행 월 오름차순 -&gt; 카드 ID 오름차순으로 정렬한 배정 목록을 원소별로 비교한다. */
@@ -170,20 +119,5 @@ public final class LexicographicRanking {
 			}
 		}
 		return Integer.compare(sortedA.size(), sortedB.size());
-	}
-
-	private static Money scale(Money base, BigDecimal factor) {
-		long won = BigDecimal.valueOf(base.won())
-				.multiply(factor)
-				.setScale(0, RoundingMode.HALF_UP)
-				.longValueExact();
-		return Money.of(won);
-	}
-
-	private static void requireNonNegativeTolerance(BigDecimal tolerance) {
-		Objects.requireNonNull(tolerance, "tolerance");
-		if (tolerance.signum() < 0) {
-			throw new IllegalArgumentException("허용오차는 음수일 수 없다: " + tolerance);
-		}
 	}
 }

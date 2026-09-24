@@ -23,6 +23,10 @@ import java.util.Objects;
  * 비율 항이 없어 {@code targetBalance[i] = 0}이다 — {@code storeReserveWish}(잔액)를 흐름 목표에
  * 섞지 않는다(단위가 다르다).
  *
+ * <p><b>V8</b>(Spec 2026-09-24-search-v2-reduction-and-top10-ranking §2): {@code MAX_REVENUE}도 비율을
+ * 받으므로 {@code KEEP_RESERVE}와 <b>같은 V7 식</b>으로 목표를 만든다. 최고 매출형 순위에는 쓰지 않고
+ * 지키기형 순위·탐색공간 축소가 쓴다. 비율이 없는 V6·V7의 {@code MAX_REVENUE}만 아래 옛 규칙을 탄다.
+ *
  * <p>{@code baselineRevenue}가 없거나(전체 {@code null}) 12칸이 아니면(V6) 또는
  * {@code baselineNetCashflow}가 없거나 12칸이 아니면(V7) {@code KEEP_RESERVE} 목표를 만들지
  * 않는다({@link #of}가 {@code null}을 반환한다) — 0원·추정으로 채우지 않는다(OQ-031·OQ-036,
@@ -78,9 +82,9 @@ public record MonthlyGoals(
 	 * @param baselineNetCashflow V7({@code policy.isNetCashflowGoal()}) 전용 분모. V6이면 값이
 	 *     있어도 계산에 쓰지 않는다 — 표시용으로만 {@link MonthlyGoals#baselineNetCashflow()}에
 	 *     담긴다
-	 * @return {@code KEEP_RESERVE}인데 필요한 분모(V6은 {@code baselineRevenue}, V7은
-	 *     {@code baselineNetCashflow})가 없거나 12칸이 아니면 {@code null}. 그 외에는 목표
-	 *     12칸을 담은 {@link MonthlyGoals}
+	 * @return 비율로 목표를 만드는 정책({@code KEEP_RESERVE}, V8 {@code MAX_REVENUE})인데 필요한 분모(V6은
+	 *     {@code baselineRevenue}, V7·V8은 {@code baselineNetCashflow})가 없거나 12칸이 아니면
+	 *     {@code null}. 그 외에는 목표 12칸을 담은 {@link MonthlyGoals}
 	 */
 	public static MonthlyGoals of(
 			OperatingPolicy policy, List<Money> baselineRevenue, List<Money> baselineNetCashflow,
@@ -90,7 +94,8 @@ public record MonthlyGoals(
 
 		boolean netCashflowBasis = policy.isNetCashflowGoal();
 
-		if (policy.profileType() == OperatingPolicy.ProfileType.MAX_REVENUE) {
+		// 비율이 없는 MAX_REVENUE(V6·V7)만 옛 규칙이다 — V8 MAX_REVENUE 는 비율이 있어 아래 식을 그대로 탄다.
+		if (policy.profileType() == OperatingPolicy.ProfileType.MAX_REVENUE && policy.reserveRatio() == null) {
 			// V7 — storeReserveWish(잔액)를 흐름 목표에 섞지 않는다. 비율 항이 없으니 목표는 0이다.
 			// V6 — storeReserveWish 는 MonthlyProjectionInput 의 canonical 생성자가 이미 음수를
 			// 거부해 이 지점에는 음수가 도달하지 않는다 — 클램프는 도달 불가 방어 코드였다(CLAUDE.md §8).
@@ -99,7 +104,7 @@ public record MonthlyGoals(
 			return new MonthlyGoals(policy, baselineRevenue, baselineNetCashflow, storeReserveWish, targets);
 		}
 
-		// KEEP_RESERVE
+		// KEEP_RESERVE (V6·V7·V8) 와 V8 MAX_REVENUE
 		BigDecimal ratio = policy.reserveRatio();
 		if (netCashflowBasis) {
 			// V7 — baselineNetCashflow 는 필수 입력이다. 없으면 추정하지 않고 null 을 반환한다.
