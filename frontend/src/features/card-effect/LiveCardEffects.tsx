@@ -201,12 +201,12 @@ export function LiveCardEffects({
           gap: 20,
         }}
       >
-        <div style={{ display: 'flex', gap: 12, alignItems: 'start' }}>
+        <div className="ripple-heading" style={{ display: 'flex', gap: 12, alignItems: 'start' }}>
           <div style={{ flex: 1 }}>
             <span
               style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}
             >
-              나비효과
+              나비효과 <span className="live-ripple-badge">{inputs.some((input, index) => effects[index]?.effectRole === 'BUTTERFLY' && input.enabled) ? '적용 중' : '적용 안 함'}</span>
             </span>
             <PrototypeDialogTitle style={{ margin: '8px 0', font: '700 20px/1.35 var(--font-ui)' }}>
               {card.title}을 하면 따라오는 일
@@ -215,11 +215,11 @@ export function LiveCardEffects({
               따라오는 매출과 지출을 직접 정해서 시뮬레이션에 적용해보세요.
             </p>
           </div>
-          <button style={button} disabled={busy} aria-label="닫기" onClick={close}>
+          <button className="live-ripple-close" style={button} disabled={busy} aria-label="닫기" onClick={close}>
             ×
           </button>
         </div>
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <section className="live-ripple-advice">
           <strong>이 카드를 하면 따라올 수 있는 일</strong>
           <button
             style={button}
@@ -310,6 +310,10 @@ export function LiveCardEffects({
               >
                 {positive ? '좋은 쪽으로 따라오는 일' : '주의할 점'}
               </strong>
+              {!effects.some((effect, index) => effect.effectRole === 'BUTTERFLY' &&
+                ((effect.effectType.includes('INCOME') || effect.effectType === 'REVENUE_RATE_CHANGE') ===
+                  (inputs[index]!.direction === 'INCREASE')) === positive) &&
+                <p className="live-ripple-empty">{positive ? '늘어나는 매출이나 줄어드는 비용을 추가해 보세요.' : '추가로 드는 비용이나 줄어드는 매출을 함께 살펴보세요.'}</p>}
               {effects.map(
                 (effect, index) =>
                   effect.effectRole === 'BUTTERFLY' &&
@@ -540,12 +544,12 @@ export function LiveCardEffects({
             )}
           </div>
         )}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <div className="live-ripple-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <button style={button} disabled={busy} onClick={close}>
             취소
           </button>
           <button
-            style={{ ...button, background: 'var(--brand)', color: 'var(--white)' }}
+            style={{ ...button, background: 'var(--ink-900)', color: 'var(--white)' }}
             disabled={busy}
             onClick={() => void save()}
           >

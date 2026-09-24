@@ -251,7 +251,8 @@ it.each([[true, true], [false, true], [false, false], [true, false]])('saves con
     await userEvent.click(screen.getByRole('button',{name:/카드 배치하러 가기/}))
     expect(await screen.findByText('1년 배치')).toBeVisible()
     expect(screen.getByRole('button',{name:/서버 직원 채용 배치 1회차/})).toBeEnabled()
-    expect(allUrls.some(url=>/analys|baseline-calculation|preview|simulations/.test(url))).toBe(false)
+    expect(allUrls.some(url=>/analys|baseline-calculation|simulations/.test(url))).toBe(false)
+    expect(allUrls.some(url=>url.endsWith('/preview'))).toBe(true)
   }
 })
 it('omits the new-plan action without discarding the saved draft', async () => {
@@ -356,7 +357,7 @@ it.each(['KEEP_RESERVE', 'MAX_REVENUE'])(
   },
 )
 
-it('reads an existing draft but does not request preview or execute while readiness is false', async () => {
+it('requests the saved draft preview even when the current Twin readiness is false', async () => {
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
     if (url.includes('?status=DRAFT'))
@@ -365,14 +366,38 @@ it('reads an existing draft but does not request preview or execute while readin
         page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
       })
     if (url.endsWith('/scenarios/scn_1')) return Response.json(empty, { headers: { ETag: '"1"' } })
+    if (url.endsWith('/preview')) return Response.json({
+      resultKind: 'PREVIEW', previewStatus: 'READY', inputVersion: 1,
+      scenarioVersion: 1, twinVersion: 3,
+      monthly: Array.from({ length: 12 }, (_, i) => ({
+        month: `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
+        endingBalance: 12000, netCashFlow: 0,
+      })),
+    })
     throw Error(`Unexpected ${url}`)
   })
   vi.stubGlobal('fetch', fetcher)
   open('sim-place', false)
   expect(await screen.findByText('실제 계획 · 저장된 초안')).toBeVisible()
-  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  await waitFor(() => expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled())
   expect(screen.getByText('AI 추천 배치')).toBeVisible()
-  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/preview'))).toBe(false)
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/preview'))).toBe(true)
+})
+
+it('explains a missing server baseline and offers recovery without rerunning transaction classification', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('?status=DRAFT')) return Response.json({ content: [empty], page: { totalElements: 1, totalPages: 1 } })
+    if (url.endsWith('/preview')) return Response.json({ code: 'TWIN_NOT_READY', message: 'not ready', requestId: 'qa' }, { status: 409 })
+    return Response.json(empty, { headers: { ETag: '"1"' } })
+  })
+  vi.stubGlobal('fetch', fetcher)
+  open('sim-place', false)
+  expect(await screen.findByRole('button', { name: '가게 자료 확인' })).toBeVisible()
+  expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+  await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/preview'))).toHaveLength(2))
+  expect(fetcher.mock.calls.some(([url]) => /analys|baseline-calculation|simulations/.test(String(url)))).toBe(false)
 })
 
 it('keeps live editor in one full-width column and blocks presets without an action mapping', async () => {
