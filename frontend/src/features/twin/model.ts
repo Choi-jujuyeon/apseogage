@@ -89,6 +89,12 @@ export const twinScopeKey = (scope: TwinScope) =>
   JSON.stringify([scope.userId, scope.businessId, scope.storeId])
 export const money = (value: number | null | undefined) =>
   value == null ? '자료 부족' : `${value.toLocaleString('ko-KR')}원`
+/** 만원 단위 표기(반올림). 1만원 미만은 원 단위로 그대로 적어 0만원으로 뭉개지 않는다. */
+export const manwon = (value: number | null | undefined) => {
+  if (value == null) return '자료 부족'
+  if (value !== 0 && Math.abs(value) < 10000) return money(value)
+  return `${Math.round(value / 10000).toLocaleString('ko-KR')}만원`
+}
 export const monthLabel = (month: string) => `${Number(month.slice(5))}월`
 export function validVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0

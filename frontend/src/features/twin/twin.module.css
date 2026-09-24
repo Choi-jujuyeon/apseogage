@@ -426,8 +426,19 @@
 }
 .period {
   margin: 0;
-  font: var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui);
-  color: var(--danger-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--fw-bold) 12px/1 var(--font-ui);
+  color: var(--brand);
+  letter-spacing: 0.04em;
+}
+.period::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--brand);
 }
 .insight h2 {
   margin: 0;
@@ -836,4 +847,27 @@
   .daySummary > strong {
     width: 100%;
   }
+}
+/* 돈 흐름 탭의 정적 요약 제목. AI 요약 블록(DiagnosticSummary)의 눈썹 라벨·제목 모양을 그대로 따른다. */
+.summaryHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 30px;
+  border-bottom: 1px solid var(--line);
+}
+.summaryEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: var(--fw-bold) 12px/1 var(--font-ui);
+  color: var(--brand);
+  letter-spacing: 0.04em;
+}
+.summaryEyebrow::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--brand);
 }
