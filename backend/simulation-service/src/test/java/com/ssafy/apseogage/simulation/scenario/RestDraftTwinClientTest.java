@@ -31,44 +31,33 @@ class RestDraftTwinClientTest {
             String body=ex.getRequestURI().getPath().endsWith("baseline")?frozen:ex.getRequestURI().getPath().contains("twin-views")?view:ex.getRequestURI().getPath().contains("references")?reference:snapshot;
             byte[] bytes=body.getBytes(StandardCharsets.UTF_8);ex.getResponseHeaders().add("Content-Type","application/json");
             ex.sendResponseHeaders(200,bytes.length);ex.getResponseBody().write(bytes);ex.close();});server.start();
-        client=new RestDraftTwinClient("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build(),calculations);
+        client=new RestDraftTwinClient("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build());
     }
     @AfterEach void stop(){server.stop(0);}
     @Test void latestIsResolvedThenExactSnapshotIsVerified(){
         assertThat(client.resolve(new Scope(7,77,42),null)).isEqualTo(new DraftTwinPort.Basis(77,42,88,14));
-        assertThat(paths).containsExactly("/internal/twin-views/current","/internal/twin-views/baseline?twinVersion=14","/internal/twins/77/versions/14");
+        assertThat(paths).containsExactly("/internal/twin-views/current","/internal/twins/77/versions/14");
     }
-    @Test void incompleteReadinessBlocksBeforeSnapshot(){frozen=frozen.replace("true","false");
-        assertThatThrownBy(()->client.resolve(new Scope(7,77,42),14L)).isInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class);
-        assertThat(calls).isEqualTo(2);
+    @Test void incompleteReadinessStillAllowsOwnedDraftWithoutRequestingCalculation(){
+        frozen=frozen.replace("true","false");computed.put("status","NOT_REQUESTED");
+        assertThat(client.resolve(new Scope(7,77,42),14L)).isEqualTo(new DraftTwinPort.Basis(77,42,88,14));
+        assertThat(paths).containsExactly("/internal/twin-views/versions/14","/internal/twins/77/versions/14");
+        org.mockito.Mockito.verifyNoInteractions(calculations);
     }
     @Test void mismatchedScopeOrVersionAndFractionalIdsAreRejected(){
         for(String bad:List.of(snapshot.replace("77","999"),snapshot.replace("14","13"),snapshot.replace("88","88.5"))){
             snapshot=bad;assertThatThrownBy(()->client.resolve(new Scope(7,77,42),14L)).isInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class);
         }
     }
-    @Test void pendingCalculationIsNotReadyEvenWhenFinancialFlagIsTrue(){
-        view=view.replace("false","true");computed.put("status","PENDING");
-        assertThatThrownBy(()->client.resolve(new Scope(7,77,42),14L))
-            .isInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class);
-        assertThat(paths).hasSize(2);
+    @Test void pendingCalculationDoesNotBlockEditing(){
+        computed.put("status","PENDING");
+        assertThat(client.resolve(new Scope(7,77,42),14L).internalVersionId()).isEqualTo(88);
+        org.mockito.Mockito.verifyNoInteractions(calculations);
     }
-    @Test void successfulCalculationMustMatchFrozenBasis(){
-        var original=computed.deepCopy();
-        for(String field:List.of("businessId","storeId","twinVersion","inputVersion","minimumReserveAmount")){
-            computed.removeAll();computed.setAll(original);computed.put(field,999999);
-            assertThatThrownBy(()->client.resolve(new Scope(7,77,42),14L))
-                .as(field).isInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class);
-        }
-        for(String field:List.of("asOf","assumptionVersion","modelVersion")){
-            computed.removeAll();computed.setAll(original);computed.put(field,"different");
-            assertThatThrownBy(()->client.resolve(new Scope(7,77,42),14L))
-                .as(field).isInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class);
-        }
-        computed.removeAll();computed.setAll(original);computed.putArray("monthly");
-        assertThatThrownBy(()->client.resolve(new Scope(7,77,42),14L))
+    @Test void requestedVersionMustMatchResolvedVersion(){
+        assertThatThrownBy(()->client.resolve(new Scope(7,77,42),13L))
             .isInstanceOf(com.ssafy.apseogage.simulation.common.error.BusinessException.class);
-        assertThat(paths).noneMatch(path->path.startsWith("/internal/twins/"));
+        assertThat(paths).containsExactly("/internal/twin-views/versions/13");
     }
     @Test void existingReferenceCanBeReadWithoutSimulationReadiness(){view=view.replace("true","false");
         assertThat(client.reference(new Scope(7,77,42),88).versionNo()).isEqualTo(14);

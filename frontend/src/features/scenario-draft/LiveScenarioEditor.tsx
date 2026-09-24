@@ -6,13 +6,12 @@ import { SimulationExecution } from '@/features/job-status/SimulationExecution'
 import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
 import { placementChanges, type PlacementLayout } from './livePlacementInput'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { parseManWonInput } from '@/shared/lib/money'
 import { twinApi } from '@/features/twin/api'
 import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import type { Baseline } from '@/features/twin/model'
-import { TwinPlanGate } from '@/features/twin/TwinPlanEntry'
-import { AutomaticSimulationPreparation } from '@/features/twin/AutomaticSimulationPreparation'
+import { planningMonths } from './planningMonths'
 import { useQuery } from '@tanstack/react-query'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
@@ -74,14 +73,14 @@ function ScopedEditor({
     retry: false,
     queryFn: ({ signal }) => twinApi.baseline(scope, doc!.twinVersion, signal),
   })
-  const months =
-    doc && doc.twinVersion !== twinVersion
-      ? frozen.isError
-        ? []
-        : (frozen.data?.monthly?.map((row) => row.month!) ?? [])
-      : currentMonths
   const selectedBaseline =
-    doc?.twinVersion === twinVersion ? baseline : frozen.isError ? null : frozen.data
+    !doc || doc.twinVersion === twinVersion ? baseline : frozen.isError ? null : frozen.data
+  const months = planningMonths(
+    doc && doc.twinVersion !== twinVersion
+      ? frozen.data?.monthly?.map((row) => row.month!) ?? []
+      : currentMonths,
+    selectedBaseline?.baseDate,
+  )
   const matchedBaseline =
     selectedBaseline?.twinVersion === doc?.twinVersion ? selectedBaseline : null
   const revenue = baselineRevenueManWon(readRippleBasis(matchedBaseline))
@@ -106,22 +105,6 @@ function ScopedEditor({
     twinVersion: number
   } | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
-  const [preparing, setPreparing] = useState(false)
-  const continuePreparation = useRef(() => {})
-  const pendingAction = useRef<
-    | { kind: 'cards'; selection: string[]; values: Record<string, number>; presets: PublicCardPreset[] }
-    | { kind: 'custom'; body: ReturnType<typeof customCardInput>; key: string; resolve: (card: EditorCard | null) => void }
-    | null
-  >(null)
-  const cancelPreparation = () => {
-    if (pendingAction.current?.kind === 'custom') pendingAction.current.resolve(null)
-    pendingAction.current = null
-    setPreparing(false)
-  }
-  useEffect(() => () => {
-    if (pendingAction.current?.kind === 'custom') pendingAction.current.resolve(null)
-    pendingAction.current = null
-  }, [])
   const addKeys = useRef(new Map<string, string>())
   const activeCards = doc?.cards.filter((c) => c.status !== 'INACTIVE') ?? []
   const picked = input?.picked ?? activeCards.map((c) => c.cardId)
@@ -161,15 +144,9 @@ function ScopedEditor({
     doc && scheduleInput?.version === doc.scenarioVersion ? scheduleInput!.plans : storedPlans
   const labels = Object.fromEntries(activeCards.map((c) => [c.cardId, c.title]))
   const start = async () => {
-    if (simulationReady && (await state.begin())) onGo('sim-pick')
+    if (await state.begin()) onGo('sim-pick')
   }
   const createCustom = async (body: ReturnType<typeof customCardInput>, key: string) => {
-    if (!simulationReady) {
-      setPreparing(true)
-      return new Promise<EditorCard | null>(resolve => {
-        pendingAction.current = { kind: 'custom', body, key, resolve }
-      })
-    }
     let created: EditorCard | null = null
     const ok = await state.save(async (initial, signal) => {
       const response = await scenarioEditorApi.addCard(
@@ -195,11 +172,6 @@ function ScopedEditor({
   ) => {
     setInputError(null)
     setInput({ picked: selection, amounts: values })
-    if (!simulationReady) {
-      pendingAction.current = { kind: 'cards', selection, values, presets }
-      setPreparing(true)
-      return
-    }
     try {
       const ok = await state.save(async (initial, signal) => {
         const commands = selection.map((id) => {
@@ -334,32 +306,16 @@ function ScopedEditor({
       onGo('sim-place')
   }
   const Button = prototypeWindow.DS.Button
-  // Resume using the newly loaded Twin/draft, not the version captured before preparation.
-  useLayoutEffect(() => {
-    continuePreparation.current = () => {
-      const action = pendingAction.current
-      if (!action) return
-      pendingAction.current = null
-      setPreparing(false)
-      if (action.kind === 'cards') void saveCards(action.selection, action.values, action.presets)
-      else void createCustom(action.body, action.key).then(action.resolve)
-    }
-  })
-  useEffect(() => {
-    if (simulationReady && preparing) continuePreparation.current()
-  }, [simulationReady, preparing])
   let content
   if (view === 'sim-intro')
     content = <prototypeWindow.SimIntro onNext={() => onGo('sim-pick')} onSkip={() => onGo('sim-pick')} />
   else if (view === 'sim-pick' && !state.loading)
     content = (
-      <>
-      <div style={{ display: preparing ? 'none' : undefined }}>
       <prototypeWindow.SimPick
         persistenceEnabled
         onCreateCustom={createCustom}
         existingCards={doc?.cards ?? []}
-        saving={state.busy || state.loading || preparing}
+        saving={state.busy || state.loading}
         recommendationContext={doc ? { businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion } : null}
         classifier={twinVersion ? createCard10Classifier({ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc?.twinVersion ?? twinVersion }) : undefined}
         picked={picked}
@@ -368,13 +324,8 @@ function ScopedEditor({
         onNext={saveCards}
         onBack={() => onGo('sim-intro')}
       />
-      </div>
-      {preparing && !simulationReady && <AutomaticSimulationPreparation onCancel={cancelPreparation} />}
-      </>
     )
   else if (state.loading) content = <p role="status">저장된 초안을 불러오는 중이에요.</p>
-  else if (!simulationReady && (!doc || preparing))
-    content = <TwinPlanGate>{null}</TwinPlanGate>
   else if (!doc)
     content = (
         <div>
@@ -658,7 +609,7 @@ function LivePlacement({
           <>
             <div role={query.isError ? 'alert' : 'status'}>
               {!simulationReady
-                ? '자료 준비가 끝나면 이 초안을 미리 보거나 계산할 수 있어요.'
+                ? '카드 배치는 저장할 수 있어요. 이 분석 기준의 기본 예상이 없어 결과 계산은 아직 할 수 없어요.'
                 : query.isPending
                   ? '지금 계획을 계산하는 중이에요.'
                   : query.isError
