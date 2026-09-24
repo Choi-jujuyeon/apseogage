@@ -265,7 +265,8 @@ public class TwinRepository {
 				    twin_version_id, source_cash_flow_event_id, event_type, direction, amount,
 				    flow_status, category, occurred_at, expected_at, affects_cash_balance, created_at,
 				    source_type, source_record_id, is_one_time, user_confirmed, source_known_at, reconciliation_status,
-				    classification_source, classification_confidence, source_public_id, planned_schedule, description)
+				    classification_source, classification_confidence, source_public_id, planned_schedule, description,
+				    payment_channel)
 				SELECT :twinVersionId, e.cash_flow_event_id, e.event_type, e.direction, e.amount,
 				       e.flow_status, e.category, e.occurred_at, e.expected_at,
 				       e.affects_cash_balance, :now, e.source_type, e.source_record_id, e.is_one_time,
@@ -280,7 +281,10 @@ public class TwinRepository {
 				       e.classification_source, e.classification_confidence, e.public_id,
 				       CASE WHEN e.flow_status='PLANNED' AND e.source_type='USER'
 				            THEN jsonb_build_object('recurrence', e.recurrence_rule) END,
-				       e.description
+				       e.description,
+				       (SELECT se.payment_channel FROM financial.settlement_expectation se
+				         WHERE se.cash_flow_event_id = e.cash_flow_event_id
+				         ORDER BY se.settlement_expectation_id LIMIT 1)
 				  FROM financial.cash_flow_event e
 				 WHERE e.business_id = :businessId
 				   AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
@@ -332,12 +336,12 @@ public class TwinRepository {
 				    twin_version_id, source_recurring_pattern_id, category, direction,
 				    frequency, interval_value, average_amount, expected_day,
 				    merchant_name_normalized, pattern_status, created_at,
-				    source_pattern_public_id, effective_from, effective_to)
+				    source_pattern_public_id, effective_from, effective_to, last_occurred_on)
 				SELECT :twinVersionId, p.recurring_pattern_id,
 				       COALESCE(p.confirmed_category, p.suggested_category), p.direction,
 				       p.frequency, p.interval_value, COALESCE(p.confirmed_amount, p.average_amount),
 				       p.expected_day, p.merchant_name_normalized, p.pattern_status, :now,
-				       p.public_id, (p.created_at AT TIME ZONE 'Asia/Seoul')::date, p.ends_at
+				       p.public_id, (p.created_at AT TIME ZONE 'Asia/Seoul')::date, p.ends_at, p.last_occurred_on
 				  FROM financial.recurring_pattern p
 				 WHERE p.business_id = :businessId
 				   AND (CAST(:storeId AS BIGINT) IS NULL OR p.store_id = :storeId OR p.store_id IS NULL)

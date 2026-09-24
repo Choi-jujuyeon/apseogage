@@ -50,7 +50,8 @@ public final class TwinResponses {
     public record Scheduled(String scheduledCashflowId,String direction,String category,
         @Schema(nullable=true,types={"integer","null"}) Long amount,OffsetDateTime expectedAt,String source,String reconciliationStatus,
         @Schema(nullable=true,types={"string","null"},description="동결된 거래처 표시명. 없으면 null") String displayName,
-        @Schema(nullable=true,types={"string","null"},description="동결된 원본 설명. V37 이전 버전은 null") String description) {}
+        @Schema(nullable=true,types={"string","null"},description="동결된 원본 설명. V37 이전 버전은 null") String description,
+        @Schema(nullable=true,types={"string","null"},description="정산 예정의 결제 채널. CARD | DELIVERY | EASY_PAY. 사용자 예정·V40 이전 버전은 null") String paymentChannel) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Versions(String classificationVersion,String patternVersion,String forecastVersion,String schemaVersion) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)

@@ -76,6 +76,8 @@ class TwinSnapshotServiceTest {
 					+ " (SELECT financial_twin_id FROM financial.financial_twin WHERE business_id = ?)", business);
 			jdbc.update("DELETE FROM financial.financial_twin WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.recurring_pattern WHERE business_id = ?", business);
+			// settlement_expectation 이 cash_flow_event 를 참조한다 (S15P21A308-492 채널 동결 테스트가 넣는다).
+			jdbc.update("DELETE FROM financial.settlement_expectation WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.cash_flow_event WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.financial_account WHERE business_id = ?", business);
 			jdbc.update("DELETE FROM financial.data_source WHERE business_id = ?", business);
@@ -297,8 +299,29 @@ class TwinSnapshotServiceTest {
 		insertEvent(90_000L, "EXPECTED", "SETTLEMENT", null, LocalDate.of(2026, 10, 1));
 		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
 		jdbc.update("UPDATE financial.cash_flow_event SET source_type = 'POS' WHERE business_id = ?", BUSINESS);
-		assertThat(service.find(BUSINESS, null, created.versionNo()).orElseThrow()
-				.expectedFlows().getFirst().sourceType()).isEqualTo("BANK");
+		var frozen = service.find(BUSINESS, null, created.versionNo()).orElseThrow().expectedFlows().getFirst();
+		assertThat(frozen.sourceType()).isEqualTo("BANK");
+		// S15P21A308-492: settlement_expectation 이 없는 EXPECTED 행의 결제 채널은 null 이다. 지어내지 않는다.
+		assertThat(frozen.paymentChannel()).isNull();
+	}
+
+	/** S15P21A308-492 — 정산 예정의 결제 채널은 생성 때 동결되고, 그 뒤 원본이 바뀌어도 버전 값은 그대로다. */
+	@Test
+	void freezesSettlementPaymentChannelAtCapture() {
+		insertEvent(90_000L, "EXPECTED", "SETTLEMENT", null, LocalDate.of(2026, 10, 1));
+		long eventId = jdbc.queryForObject(
+				"SELECT cash_flow_event_id FROM financial.cash_flow_event WHERE business_id = ? AND flow_status = 'EXPECTED'",
+				Long.class, BUSINESS);
+		jdbc.update("INSERT INTO financial.settlement_expectation"
+				+ " (business_id, cash_flow_event_id, payment_channel, gross_amount, deduction_amount, expected_net_amount,"
+				+ "  expected_settlement_at, settlement_status, created_at, updated_at, store_id, public_id)"
+				+ " VALUES (?, ?, 'DELIVERY', 100000, 10000, 90000, ?, 'PENDING', now(), now(), NULL, ?)",
+				BUSINESS, eventId, LocalDate.of(2026, 10, 1).atStartOfDay(KST).toOffsetDateTime(),
+				PublicId.generate(PublicId.Prefix.SCHEDULE).value());
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		jdbc.update("UPDATE financial.settlement_expectation SET payment_channel = 'CARD' WHERE business_id = ?", BUSINESS);
+		var frozen = service.find(BUSINESS, null, created.versionNo()).orElseThrow().expectedFlows().getFirst();
+		assertThat(frozen.paymentChannel()).isEqualTo("DELIVERY");
 	}
 
 	// ── fixtures ────────────────────────────────────────────────

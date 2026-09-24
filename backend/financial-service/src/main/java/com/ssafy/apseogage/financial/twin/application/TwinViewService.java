@@ -4,7 +4,7 @@ import com.ssafy.apseogage.financial.common.error.*;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
 import com.ssafy.apseogage.financial.twin.domain.BaselineInput.Coverage;
 import com.ssafy.apseogage.financial.twin.domain.BaselineProjection;
-import com.ssafy.apseogage.financial.twin.domain.RecurringNextDate;
+import com.ssafy.apseogage.financial.twin.domain.RecurringNextExpectedAt;
 import com.ssafy.apseogage.financial.twin.infrastructure.*;
 import java.time.*;
 import java.util.*;
@@ -56,11 +56,11 @@ public class TwinViewService {
         var scheduled=new ArrayList<>(snapshots.expectedFlows(h.twinVersionId()).stream().map(r->map("scheduledCashflowId",r.publicId(),
                 "direction",r.direction(),"category",r.category(),"amount",r.amount(),"expectedAt",r.expectedAt(),
                 "source",r.sourceType(),"reconciliationStatus",r.reconciliationStatus(),
-                "displayName",r.displayName(),"description",r.description())).toList());
+                "displayName",r.displayName(),"description",r.description(),"paymentChannel",r.paymentChannel())).toList());
         scheduled.addAll(planned.details(h.twinVersionId(),h.asOf()).stream().map(pf->{var r=pf.cash();return map(
                 "scheduledCashflowId",r.sourceKey(),"direction",r.direction(),"category",pf.category(),"amount",r.amount(),
                 "expectedAt",r.dueAt(),"source","USER","reconciliationStatus",r.reconciliation().name(),
-                "displayName",pf.displayName(),"description",pf.description());}).toList());
+                "displayName",pf.displayName(),"description",pf.description(),"paymentChannel",null);}).toList());
         result.put("scheduledCashflows",scheduled);
         result.put("settlementPattern",null);result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("versions",map("classificationVersion",null,"patternVersion",null,"forecastVersion",null,"schemaVersion",null));
@@ -111,13 +111,14 @@ public class TwinViewService {
                 "관측 자료와 가정에 따른 부분 예상입니다. 현금 흐름과 위험 계산은 준비되지 않았습니다.");
         return result;
     }
-    /* label 은 동결된 거래처 정규화명이고 nextExpectedAt 은 기준 시각 이후 첫 발생일이다 (S15P21A308-492).
+    /* label 은 동결된 거래처 정규화명이고 nextExpectedAt 은 기준일 다음 첫 발생일이다 (S15P21A308-492).
+       규칙은 REC-01 과 같은 NextOccurrence(FR-NORM-004) 하나만 쓴다 — 화면마다 다른 날짜가 나오지 않게.
        둘 다 조회 안내용이며 scheduledCash 계산 입력에는 들어가지 않는다. */
     private Map<String,Object> recurring(TwinSnapshotReader.RecurringFlow r,Instant asOf) {
         return map("patternId",r.publicId(),"label",r.merchantName(),"category",r.category(),"amount",r.amount(),"averageAmount",r.amount(),
                 "frequency",map("type",r.frequency(),"dayOfMonth",r.dayOfMonth(),"intervalValue",r.intervalValue()),
                 "effectiveFrom",r.effectiveFrom(),"effectiveTo",r.effectiveTo(),"source","CONFIRMED_RECURRING",
-                "nextExpectedAt",RecurringNextDate.next(r.frequency(),r.intervalValue(),r.dayOfMonth(),r.effectiveFrom(),r.effectiveTo(),asOf));
+                "nextExpectedAt",RecurringNextExpectedAt.of(r.frequency(),r.dayOfMonth(),r.lastOccurredOn(),r.effectiveTo(),asOf));
     }
     private static Map<String,Object> common(Frozen f) {
         var result=map("twinVersion",f.header().versionNo(),"asOf",f.header().asOf(),"baseDate",date(f.header().asOf()),

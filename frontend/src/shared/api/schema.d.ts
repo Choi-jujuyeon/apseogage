@@ -3013,6 +3013,8 @@ export interface components {
             displayName?: string | null;
             /** @description 동결된 원본 설명. V37 이전 버전은 null */
             description?: string | null;
+            /** @description 정산 예정의 결제 채널. CARD | DELIVERY | EASY_PAY. 사용자 예정·V40 이전 버전은 null */
+            paymentChannel?: string | null;
         };
         TwinDiagnostic: {
             /** Format: date-time */
