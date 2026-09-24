@@ -9,6 +9,7 @@ import { placementChanges, type PlacementLayout } from './livePlacementInput'
 import { useEffect, useRef, useState } from 'react'
 import { parseManWonInput } from '@/shared/lib/money'
 import { twinApi } from '@/features/twin/api'
+import { ApiError } from '@/shared/api'
 import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import type { Baseline } from '@/features/twin/model'
 import { planningMonths } from './planningMonths'
@@ -51,7 +52,6 @@ function ScopedEditor({
   twinVersion,
   months: currentMonths,
   baseline,
-  simulationReady = true,
 }: Props) {
   const state = useLiveScenario(scope, twinVersion, true)
   const doc = state.draft
@@ -433,13 +433,13 @@ function ScopedEditor({
               twinVersion: doc.twinVersion,
             })
         }}
-        simulationReady={simulationReady}
         scope={scope}
         draft={doc}
         fallbackMonths={months}
         amounts={amounts}
         state={state}
         onSchedule={() => onGo('sim-when')}
+        onCheckData={() => onGo('first-flow')}
         onBack={() => onGo('sim-type')}
       />
     )
@@ -532,18 +532,18 @@ function ScopedEditor({
 function LivePlacement({
   state,
   onSchedule,
+  onCheckData,
   scope,
   draft,
   onEditEffects,
   onBack,
-  simulationReady,
   fallbackMonths,
   amounts,
 }: {
   state: ReturnType<typeof useLiveScenario>
   onSchedule: () => void
+  onCheckData: () => void
   scope: TwinScope
-  simulationReady: boolean
   fallbackMonths: string[]
   amounts: Record<string, number>
   onEditEffects: (cardId: string) => void
@@ -557,7 +557,8 @@ function LivePlacement({
   } | null>(null)
   const [placementError, setPlacementError] = useState<string | null>(null)
   const query = useQuery({
-    enabled: simulationReady,
+    // The draft can reference an older Twin than the dashboard. Ask the server
+    // about this exact saved version; current-Twin readiness must not suppress it.
     queryKey: [
       'scenario-preview',
       scope.userId,
@@ -595,7 +596,13 @@ function LivePlacement({
       }}
     >
       {({ start, blocked, panel, result }) => {
-        const preview = simulationReady && !query.isError ? query.data : undefined
+        const preview = !query.isError ? query.data : undefined
+        const previewCode = query.error instanceof ApiError ? query.error.body.code : null
+        const previewMessage = previewCode === 'TWIN_NOT_READY'
+          ? '이 계획의 기준 자료에 기본 예상 계산이 아직 없어요. 연결 자료와 계산 상태를 확인해 주세요.'
+          : previewCode === 'INCOMPLETE_CARD_EXISTS'
+            ? '확인이 필요한 카드가 있어요. 고른 카드를 눌러 금액과 나비효과를 확인해 주세요.'
+            : '미리보기를 계산하지 못했어요.'
         const cards = draft.cards.filter((card) => card.status !== 'INACTIVE')
         const months = preview?.monthly.map((row) => row.month) ?? fallbackMonths
         const scheduleReady = cards.every(
@@ -608,18 +615,21 @@ function LivePlacement({
         const status = (
           <>
             <div role={query.isError ? 'alert' : 'status'}>
-              {!simulationReady
-                ? '카드 배치는 저장할 수 있어요. 이 분석 기준의 기본 예상이 없어 결과 계산은 아직 할 수 없어요.'
-                : query.isPending
+              {query.isPending
                   ? '지금 계획을 계산하는 중이에요.'
                   : query.isError
-                    ? '미리보기를 계산하지 못했어요.'
+                    ? previewMessage
                     : !scheduleReady
                       ? '카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.'
                       : '저장된 계획의 미리보기예요.'}
               {query.isError && (
                 <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
                   다시 시도
+                </Button>
+              )}
+              {previewCode === 'TWIN_NOT_READY' && (
+                <Button variant="secondary" size="sm" onClick={onCheckData}>
+                  가게 자료 확인
                 </Button>
               )}
             </div>
@@ -847,7 +857,6 @@ function LivePlacement({
               recommendations.busy ||
               !!state.error ||
               query.isFetching ||
-              !simulationReady ||
               cards.some((card) => card.status !== 'READY')
             }
           />
