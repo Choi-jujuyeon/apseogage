@@ -712,7 +712,7 @@ class BaselineE2eTest {
         for(var row:ledger.path("cardTransactions")) {
             var date=LocalDate.parse(row.path("date").asString());
             if(!date.isBefore(start) && !date.isAfter(through) && "APPROVED".equals(row.path("status").asString())
-                    && !row.path("oneTime").asBoolean() && java.util.Set.of("원두","우유","시럽","포장재").contains(row.path("categoryName").asString()))
+                    && !row.path("oneTime").asBoolean() && java.util.Set.of("원두","우유","시럽","포장재","MATERIAL_COST").contains(row.path("categoryName").asString()))
                 materials.merge(row.path("cardRef").asString(),row.path("amount").asLong(),Math::addExact);
         }
         assertThat(sales).isPositive();assertThat(materials).isNotEmpty();

@@ -8,15 +8,29 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from cafe_seed_210 import build_ledger
 from generate_seed_210 import encoded
+from generate_seed_200 import pos_csv
+import restaurant_seed
+
+# The restaurant profile reuses every source rule; only the ledger and display names differ.
+PROFILES = {
+    'cafe': dict(ledger=build_ledger, storeCode='CAFE-SEED-021', insuranceTitle='카페 화재보험 갱신',
+                 insuranceAmount=480000, loanRefPrefix='loan-cafe-', ruleVersion='cafe-auto-baseline-2',
+                 disclaimer='합성 카페 테스트 원장. 실제 금융 이력·사용자 확인이 아닙니다.', label='Cafe'),
+    'restaurant': dict(ledger=restaurant_seed.build_ledger, storeCode=restaurant_seed.STORE_CODE,
+                       insuranceTitle='식당 화재보험 갱신', insuranceAmount=560000, loanRefPrefix='loan-restaurant-',
+                       ruleVersion='restaurant-auto-baseline-1',
+                       disclaimer='가상 식당 시연 원장. 실제 금융 이력·사용자 확인이 아닙니다.', label='Restaurant'),
+}
 
 
-def build(as_of):
+def build(as_of, profile='cafe'):
     if not date(2026, 9, 1) <= as_of <= date(2026, 11, 1):
         raise ValueError('Supported analysis dates: 2026-09-01..2026-11-01')
+    p = PROFILES[profile]
     cutoff = as_of - timedelta(days=1)
     # This separately versioned scenario retains a reconcilable late receipt.
     # The immutable 2.1.0 fixture keeps its original five-calendar-day delay.
-    data = build_ledger(observation_end=cutoff, settlement_delay_business_days=2)
+    data = p['ledger'](observation_end=cutoff, settlement_delay_business_days=2)
     for loan in data['raw/accounts.json']['loanAccounts']:
         balance = loan['openingOutstanding']
         due = date.fromisoformat(loan['nextRepaymentAt'])
@@ -48,7 +62,7 @@ def build(as_of):
         due = date(year, 10, 15)
         if as_of <= due <= horizon_end:
             plans.append(dict(sourceRecordId=f'plan-insurance-{year}', dueDate=str(due),
-                              amount=480000, title='카페 화재보험 갱신', category='보험료', status='PLANNED'))
+                              amount=p['insuranceAmount'], title=p['insuranceTitle'], category='보험료', status='PLANNED'))
     evidence['futureOtherPayments'] = [dict(
         sourceRef=row['sourceRecordId'], dueDate=row['dueDate'], amount=row['amount'],
         sourceCategory=row['category'], category='OPERATING_COST', status=row['status'],
@@ -62,10 +76,10 @@ def build(as_of):
                          or tx['sourceRecordId'].startswith('hc-check-')
                          or tx['sourceRecordId'] == 'hc-pending-boundary')
     for row in data['raw/bank-transactions.json']['transactions']:
-        if row['sourceRecordId'] in ('tx-aircon-2025-07-17', 'tx-insurance-2026-10-15'):
+        if row['sourceRecordId'] in ('tx-aircon-2025-07-17', 'tx-insurance-2026-10-15') or row['sourceRecordId'].startswith('tx-misc-'):
             row['oneTime'] = True
     for row in evidence['futureLoanSchedule']['installments']:
-        row['sourceRef'] = 'loan-cafe-' + row['dueDate']
+        row['sourceRef'] = p['loanRefPrefix'] + row['dueDate']
         row['status'] = 'SCHEDULED'
     # Only actual closed sales weeks are imported as settlement statements.
     # Open-week POS is still visible; source rules schedule its eventual receipt.
@@ -76,10 +90,10 @@ def build(as_of):
     files = {name: encoded(value) for name, value in data.items() if not name.startswith('golden/')}
     version = '2.2.' + as_of.strftime('%Y%m%d')
     manifest = dict(seedVersion=version, inputSchemaVersion=2,
-        generatorRuleVersion='cafe-auto-baseline-2', generatedBy='infra/seed/tools/generate_cafe_auto_baseline.py',
+        generatorRuleVersion=p['ruleVersion'], generatedBy='infra/seed/tools/generate_cafe_auto_baseline.py',
         period={'start': '2024-09-01', 'end': str(cutoff)}, timeZone='Asia/Seoul',
         baseMonth=as_of.strftime('%Y-%m'), planningBaseDate=str(as_of), planningMonthlyEnd=str(horizon_end),
-        storeCode='CAFE-SEED-021', disclaimer='합성 카페 테스트 원장. 실제 금융 이력·사용자 확인이 아닙니다.',
+        storeCode=p['storeCode'], disclaimer=p['disclaimer'],
         requiredInputs=list(files),
         files=[dict(path=name, scope='INPUT', sha256=hashlib.sha256(content).hexdigest(), bytes=len(content))
                for name, content in sorted(files.items())])
@@ -92,8 +106,15 @@ def main():
     parser.add_argument('--as-of', required=True, type=date.fromisoformat)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--profile', choices=sorted(PROFILES), default='cafe')
+    parser.add_argument('--export-pos', type=Path, help='Write a new POS_STANDARD CSV; never overwrite an existing file')
     args = parser.parse_args()
-    files = build(args.as_of)
+    files = build(args.as_of, args.profile)
+    if args.export_pos:
+        if args.export_pos.exists():
+            raise SystemExit('POS export target exists; choose a new file')
+        args.export_pos.parent.mkdir(parents=True, exist_ok=True)
+        args.export_pos.write_text(pos_csv(files), encoding='utf-8', newline='')
     existing = {p.relative_to(args.output).as_posix() for p in args.output.rglob('*') if p.is_file()}
     if args.verify:
         if existing != set(files) or any((args.output / name).read_bytes() != content for name, content in files.items()):
@@ -105,7 +126,7 @@ def main():
             target = args.output / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-    print(f'Cafe observations through {args.as_of - timedelta(days=1)}: {len(files)} files')
+    print(f"{PROFILES[args.profile]['label']} observations through {args.as_of - timedelta(days=1)}: {len(files)} files")
 
 
 if __name__ == '__main__':
