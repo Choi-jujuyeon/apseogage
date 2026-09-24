@@ -2,7 +2,7 @@
 
 ## 2026-09-23 자동 추정 입력 schema 3 — 사용자 승인 구현, REVIEW 유지
 
-Financial V37은 기존 schema 1/2를 보존하면서 저장 check에 3을 추가한다. 입력 JSON은
+Financial V38은 기존 schema 1/2를 보존하면서 저장 check에 3을 추가한다 (9월 24일 Develop 통합 시 재배정). 입력 JSON은
 `{observation,estimatedBaseline}`이며 approvedBaseline과 estimatedBaseline을 함께 제공할 수 없다.
 FIN-I01은 승인 입력과 별도의 estimatedBaseline을 제공한다. 자동 입력은 아래 계약이다.
 

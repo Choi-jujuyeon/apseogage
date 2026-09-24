@@ -323,10 +323,29 @@ describe('public partial Twin', () => {
       '인건비',
     )
     expect(screen.getByText('+1,623,750원')).toBeInTheDocument()
+    // 비교 기준은 기준월 앞 12개월 평균이라 달력 연도("작년")가 아닌 "최근 1년" 으로 적는다.
+    expect(screen.getByText('최근 1년 평균보다')).toBeInTheDocument()
+    expect(screen.getByText('최근 1년은 한 달에 366,250원씩 남았어요.')).toBeInTheDocument()
+    expect(screen.queryByText(/완료된 달에는 평균|보통 달/)).not.toBeInTheDocument()
+    expect(screen.getByText('9월 들어온 돈')).toBeInTheDocument()
+    expect(screen.getByText('9월 나간 돈')).toBeInTheDocument()
+    expect(screen.getByText('-10,000원')).toBeInTheDocument()
+    expect(screen.getByText('9월 남은 돈')).toBeInTheDocument()
     expect(screen.getByText('현재 확인된 통장 잔액')).toBeInTheDocument()
-    expect(screen.getByText('54,321원')).toBeInTheDocument()
-    expect(screen.queryByText('98,765원')).not.toBeInTheDocument()
-    expect(screen.getByText(/9. 16. · 매출/)).toBeInTheDocument()
+    // 잔액(1,990,032원)과 9월 남은 돈(1,990,000원)은 다른 지표다. 차이를 "시작 잔액" 으로 계산해
+    // 내보내지도, 별도 안내 줄을 붙이지도 않는다 — 잔액·거래의 계좌 범위가 다를 수 있다.
+    expect(screen.queryByText(/시작 잔액|이전부터 있던 잔액/)).not.toBeInTheDocument()
+    // 카드 합계와 행 금액 둘 다 부호를 붙여 표시된다. 기준일(9.16) 이전 미정산 행은 목록에 없다.
+    const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
+    expect(within(incoming).getAllByText('+54,321원')).toHaveLength(2)
+    expect(screen.queryByText(/98,765원/)).not.toBeInTheDocument()
+    expect(within(incoming).getByText('9.16')).toBeInTheDocument()
+    expect(within(incoming).getByText('오늘')).toBeInTheDocument()
+    expect(within(incoming).getByText('매출')).toBeInTheDocument()
+    expect(within(incoming).queryByText(/예정 금액|정산 확인/)).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '앞으로 나갈 돈' })).toHaveTextContent(
+      '현재 등록된 지급 예정이 없어요.',
+    )
     expect(screen.queryByText('지금 마음 편히 쓸 수 있는 돈')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '예상 준비하기' }))
     expect(screen.getByRole('dialog', { name: '기본 예상 가정 확인' })).toBeInTheDocument()
@@ -1064,7 +1083,7 @@ describe('public partial Twin', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('분석이 실패한 것은 아니에요')
     expect(screen.queryByRole('button', { name: '분석 다시 시도' })).not.toBeInTheDocument()
   })
-  it.each(['sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place'])(
+  it.each(['sim-when', 'sim-type', 'sim-place'])(
     'blocks direct new-plan route #%s for partial readiness',
     async (view) => {
       window.history.replaceState(null, '', `/#${view}`)
@@ -1107,10 +1126,15 @@ describe('public partial Twin', () => {
     expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
     expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
-    expect(await screen.findByText('서버가 확인한 이전 월 진단')).toBeVisible()
+    // 돈 흐름 탭은 AI 한 줄 대신 달 이름 제목을 쓴다 (S15P21A308-492).
+    expect(await screen.findByText('9월 현금흐름 요약')).toBeVisible()
+    expect(screen.queryByText('서버가 확인한 이전 월 진단')).not.toBeInTheDocument()
     const summary = screen.getByRole('region', { name: '한 줄 진단' })
     expect(summary).toHaveTextContent('2026년 9월')
-    expect(summary).toHaveTextContent('진단에 사용한 자료와 기준')
+    expect(summary).toHaveTextContent('9월 현금흐름 요약')
+    // 돈 흐름 탭은 AI 본문 문장을 내지 않는다. 아래 현금 행과 숫자가 겹친다 (S15P21A308-492).
+    expect(summary).not.toHaveTextContent('8월 확정 자료의 설명이에요.')
+    expect(summary).not.toHaveTextContent('진단에 사용한 자료와 기준')
     expect(summary).not.toHaveTextContent('아래 관측 자료의 기간·기준과 구분')
     expect(requests.some((r) => r.url.endsWith('/diagnostics/summary?month=2026-09'))).toBe(true)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
@@ -1259,7 +1283,12 @@ describe('public partial Twin', () => {
       await screen.findByRole('heading', { name: '아직 저장한 계획이 없어요', level: 1 }),
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /새 시뮬레이션 시작하기/ }))
-    expect(await screen.findByText('시뮬레이션 준비하기')).toBeVisible()
+    expect(await screen.findByRole('button', { name: /시뮬레이션 시작하기/ })).toBeVisible()
+    expect(screen.queryByText('새 시뮬레이션 만들기에서 필요한 가정을 확인할 수 있어요. 저장된 히스토리는 계속 확인할 수 있어요.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
+    await waitFor(() => expect(window.location.hash).toBe('#sim-pick'))
+    expect(screen.queryByText('시뮬레이션 준비하기')).not.toBeInTheDocument()
+    expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
   })
   it('does not block the real alerts tab while Twin retrieval fails', async () => {
     const previous = route

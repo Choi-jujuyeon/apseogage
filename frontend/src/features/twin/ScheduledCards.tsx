@@ -1,0 +1,111 @@
+import type { ReactNode } from 'react'
+import type { ApprovedAssumptions } from './assumptions'
+import { money } from './model'
+import { TwinMoreLink } from './TwinReport'
+import {
+  byDate,
+  daysBetween,
+  daysLeftLabel,
+  recurringRows,
+  replacedPatternIds,
+  scheduledRow,
+  shortDate,
+  type CardRow,
+  type Recurring,
+  type Scheduled,
+} from './scheduledView'
+import styles from './twin.module.css'
+
+/** 앞으로 나갈 돈 · 앞으로 들어올 돈 카드 두 장. 행 규칙은 scheduledView.ts 주석 참고. */
+export function ScheduledCards({
+  rows,
+  recurringOutflows,
+  assumptions,
+  baseDate,
+  onPlanned,
+}: {
+  rows: Scheduled[]
+  /** 분석이 잡은 반복 지출. 다음 발생일이 있는 것만 나갈 돈에 예상 행으로 올린다 (S15P21A308-492). */
+  recurringOutflows?: Recurring[] | null
+  /** 가정 확인에서 반복 패턴을 대체한 지급이 있으면 그 패턴은 숨긴다. */
+  assumptions?: ApprovedAssumptions | null
+  baseDate: string
+  onPlanned?: () => void
+}) {
+  const scheduled = rows.map(scheduledRow)
+  const outgoing = [
+    ...scheduled.filter((row) => row.direction === 'OUT'),
+    ...recurringRows(recurringOutflows, replacedPatternIds(assumptions)),
+  ].sort(byDate)
+  const incoming = scheduled.filter((row) => row.direction === 'IN').sort(byDate)
+  return (
+    <div className={styles.scheduleCards}>
+      <ScheduledCard
+        title="앞으로 나갈 돈"
+        direction="OUT"
+        rows={outgoing}
+        baseDate={baseDate}
+        action={<TwinMoreLink onClick={onPlanned}>＋ 예정 추가</TwinMoreLink>}
+      />
+      <ScheduledCard title="앞으로 들어올 돈" direction="IN" rows={incoming} baseDate={baseDate} />
+    </div>
+  )
+}
+
+function ScheduledCard({
+  title,
+  direction,
+  rows,
+  baseDate,
+  action,
+}: {
+  title: string
+  direction: 'IN' | 'OUT'
+  rows: CardRow[]
+  baseDate: string
+  action?: ReactNode
+}) {
+  const sum = rows.reduce((acc, row) => acc + (row.amount ?? 0), 0)
+  const recurringCount = rows.filter((row) => row.recurring).length
+  const sign = direction === 'OUT' ? '-' : '+'
+  const signed = (amount: number) => `${sign}${money(amount)}`
+  return (
+    <section className={styles.scheduleCard} aria-label={title}>
+      <div className={styles.scheduleHead}>
+        <h3>{title}</h3>
+        {action}
+        {rows.length > 0 && (
+          <span className={styles.scheduleSum}>
+            <strong className={direction === 'OUT' ? styles.moneyOut : styles.moneyIn}>
+              {signed(sum)}
+            </strong>
+            {recurringCount > 0 && <small>반복 예상 {recurringCount}건 포함</small>}
+          </span>
+        )}
+      </div>
+      {rows.length ? (
+        <ul className={styles.scheduleRows}>
+          {rows.map((row) => (
+            <li key={row.key} className={row.recurring ? styles.recurringRow : undefined}>
+              <span className={styles.scheduleWhen}>
+                <b>{row.date ? shortDate(row.date) : '날짜 확인 전'}</b>
+                {row.date && <small>{daysLeftLabel(daysBetween(baseDate, row.date))}</small>}
+              </span>
+              <span className={styles.scheduleWhat}>
+                <span>{row.name}</span>
+                {row.subtitle && <small>{row.subtitle}</small>}
+              </span>
+              <strong className={direction === 'OUT' ? undefined : styles.moneyIn}>
+                {row.amount == null ? money(row.amount) : signed(row.amount)}
+              </strong>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={styles.note}>
+          현재 등록된 {direction === 'OUT' ? '지급' : '입금'} 예정이 없어요.
+        </p>
+      )}
+    </section>
+  )
+}

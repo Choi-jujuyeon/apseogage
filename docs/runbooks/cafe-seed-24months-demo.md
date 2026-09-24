@@ -1,5 +1,7 @@
 # 카페 24개월 Seed 시연
 
+> 자동 기본 예상의 발표 준비·화면 순서는 [새 시연 시나리오](cafe-auto-baseline-demo.md)를 따른다.
+
 > 2026-09-23 후속 안내: 아래는 기존 **2.0.0·명시 가정 확인 경로**의 절차다.
 > 신규2.1.0/날짜별2.2 자동 기본 예상은 별도 [설계](../specs/2026-09-23-auto-baseline-demo-design.md)와
 > [진행 중 검증·실행 명령](../verification/2026-09-23-auto-baseline-demo.md)을 따른다.

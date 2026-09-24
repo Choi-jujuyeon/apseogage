@@ -40,6 +40,20 @@
 .prototype-responsive .prototype-main {
   min-width: 0;
 }
+.prototype-responsive[data-view='aichat'] .prototype-shell {
+  height: var(--app-h, 100dvh);
+  min-height: 0 !important;
+  overflow: hidden;
+}
+.prototype-responsive[data-view='aichat'] .prototype-shell > header {
+  flex-shrink: 0;
+}
+.prototype-responsive[data-view='aichat'] .prototype-main {
+  overflow: hidden;
+}
+.prototype-responsive[data-view='aichat'] .prototype-shell > div:last-child {
+  height: max(16px, env(safe-area-inset-bottom)) !important;
+}
 .prototype-responsive[data-view='sim-empty'] .prototype-main > div > span {
   max-width: 100%;
 }

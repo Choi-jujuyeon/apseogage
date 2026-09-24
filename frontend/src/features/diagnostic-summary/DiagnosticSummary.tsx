@@ -77,7 +77,10 @@ export function DiagnosticSummary({
                 ? error
                 : data
                   ? verified
-                    ? (data.headline ?? '요약 문장이 제공되지 않았어요.')
+                    ? compact
+                      // 돈 흐름 탭은 선택한 달의 요약이라 "이번 달" 같은 상대 표현 대신 달을 적는다 (S15P21A308-492).
+                      ? `${Number(data.month.slice(5))}월 현금흐름 요약`
+                      : (data.headline ?? '요약 문장이 제공되지 않았어요.')
                     : (data.notice ?? '진단 설명이 아직 제공되지 않았어요.')
                   : '가게의 진단 요약을 불러오고 있어요.')}
           </div>
@@ -90,18 +93,20 @@ export function DiagnosticSummary({
               textWrap: 'pretty',
             }}
           >
+            {/* 돈 흐름 탭(compact)에서는 AI 본문을 내지 않는다. 첫 문장이 바로 아래 현금 행과 같은 숫자를
+                말해 중복이고, 어떤 문장이 올지 매번 달라 정보가 고르지 않다 (S15P21A308-492). 제한 안내만 남긴다. */}
             {verified &&
-              (compact ? data.body?.slice(0, 1) : data.body)?.map((line, index) => (
+              !compact &&
+              data.body?.map((line, index) => (
                 <p key={index} style={{ margin: 0 }}>
                   {line}
                 </p>
               ))}
             {verified && data.notice && <p style={{ margin: 0 }}>{data.notice}</p>}
+            {/* 돈 흐름 탭의 한 줄 요약(compact)에서는 근거 토글을 내지 않는다 (S15P21A308-491). */}
+            {!compact && (
             <details>
               <summary>진단에 사용한 자료와 기준</summary>
-              {compact &&
-                verified &&
-                data.body?.slice(1).map((line, index) => <p key={index}>{line}</p>)}
               <p>
                 자료 기준 {displayTime(data.basis.asOf)} · 마지막 수집{' '}
                 {displayTime(data.basis.sourceSyncedAt)}
@@ -128,6 +133,7 @@ export function DiagnosticSummary({
                 <p key={index}>{line}</p>
               ))}
             </details>
+            )}
           </div>
         )}
         {retry && (

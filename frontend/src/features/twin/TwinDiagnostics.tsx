@@ -10,8 +10,8 @@ import { MonthlyCashChart } from './MonthlyCashChart'
 import { averageDifference, loadMonthCashflow } from './cashflowData'
 import { ObservedCashChart } from './ObservedCashChart'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
+import { ScheduledCards } from './ScheduledCards'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
-import { categoryLabels, type TransactionCategory } from '@/features/transaction-review/model'
 
 function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
@@ -288,20 +288,30 @@ export function TwinDiagnosticFlow({
               : `${missing.join('·') || '현금 범위'} 확인 후 쓸 수 있는 돈을 계산해요. 위 금액은 지출 예정액을 빼기 전 잔액이에요.`
             : '선택한 달에 관측된 들어온 돈에서 나간 돈을 뺀 금액이에요.'}
         </p>
+        {/* 이번 달 큰 숫자(잔액)와 아래 "N월 남은 돈"(순현금흐름)은 다른 지표라 값이 다를 수 있다.
+            잔액 − 순현금흐름을 "시작 잔액" 으로 계산해 내보내지 않는다 — 잔액이 잡힌 계좌 범위와 거래가
+            관측된 범위가 다를 수 있어 그 차이는 시작 잔액이 아닐 수 있다. 서버가 월초 잔액을 내려 주면
+            그때 실제 값으로 안내를 붙인다 (S15P21A308-492 후속). */}
       </div>
       <CashRow
         rows={[
-          [`${month?.month ?? '선택 월'} 들어온 돈`, month?.cashIn, '계좌 관측'],
-          ['나간 돈', month?.cashOut, '계좌 관측'],
-          ['남은 돈', month?.netCashFlow, '계좌 관측 순현금흐름'],
+          [`${monthLabel(month.month)} 들어온 돈`, month?.cashIn, '계좌 관측'],
           [
-            '평균보다',
+            `${monthLabel(month.month)} 나간 돈`,
+            month?.cashOut == null ? null : `-${money(month.cashOut)}`,
+            '계좌 관측',
+          ],
+          [`${monthLabel(month.month)} 남은 돈`, month?.netCashFlow, '계좌 관측 순현금흐름'],
+          // 기준은 기준월 앞 12개월 중 자료가 온전한 달의 순현금흐름 평균(monthlyAverageNetCashFlow).
+          // "작년" 은 달력 연도로 읽혀 어긋나고 "보통 달" 은 기간이 없어 모호해 "최근 1년" 으로 적는다.
+          [
+            '최근 1년 평균보다',
             difference == null
               ? '비교 기준 확인 필요'
               : `${difference > 0 ? '+' : ''}${money(difference)}`,
             d?.monthlyAverageNetCashFlow != null
-              ? `완료된 달에는 평균 ${money(d.monthlyAverageNetCashFlow)}이 남았어요.`
-              : '선택한 달과 완료된 달의 현금흐름이 확인되면 비교할 수 있어요.',
+              ? `최근 1년은 한 달에 ${money(d.monthlyAverageNetCashFlow)}씩 남았어요.`
+              : '최근 1년 자료가 아직 없어 비교할 수 없어요.',
           ],
         ]}
       />
@@ -378,17 +388,13 @@ export function TwinDiagnosticFlow({
         </TwinSection>
       )}
       {isCurrent && (
-        <div className={styles.columns}>
-          <TwinSection
-            title="앞으로 나갈 돈"
-            right={<TwinMoreLink onClick={onPlanned}>＋ 예정 추가</TwinMoreLink>}
-          >
-            <ScheduledList direction="OUT" rows={scheduled} />
-          </TwinSection>
-          <TwinSection title="앞으로 들어올 돈">
-            <ScheduledList direction="IN" rows={scheduled} />
-          </TwinSection>
-        </div>
+        <ScheduledCards
+          rows={scheduled}
+          recurringOutflows={twin.recurringOutflows}
+          assumptions={twin.assumptions}
+          baseDate={twin.baseDate ?? ''}
+          onPlanned={onPlanned}
+        />
       )}
       <TwinSection
         title={isCurrent ? '무엇에 쓰나요' : `${monthLabel(month?.month ?? '')}에 무엇에 썼나요`}
@@ -446,43 +452,5 @@ export function TwinDiagnosticFlow({
         />
       )}
     </>
-  )
-}
-
-function ScheduledList({
-  direction,
-  rows,
-}: {
-  direction: string
-  rows: NonNullable<import('./model').Twin['scheduledCashflows']>
-}) {
-  const matches = rows.filter((row) => row.direction === direction)
-  if (!matches.length)
-    return (
-      <p className={styles.note}>
-        현재 등록된 {direction === 'OUT' ? '지급' : '입금'} 예정이 없어요.
-      </p>
-    )
-  return (
-    <ul className={styles.scheduleList}>
-      {matches.map((row, index) => (
-        <li key={row.scheduledCashflowId ?? index}>
-          <span>
-            {new Date(row.expectedAt!).toLocaleDateString('ko-KR', {
-              timeZone: 'Asia/Seoul',
-              month: 'numeric',
-              day: 'numeric',
-            })}{' '}
-            · {categoryLabels[row.category as TransactionCategory] ?? '기타'}
-            <small>
-              {row.reconciliationStatus === 'UNMATCHED'
-                ? '등록된 예정 금액'
-                : '등록된 예정 금액 · 정산 확인 필요'}
-            </small>
-          </span>
-          <strong>{money(row.amount)}</strong>
-        </li>
-      ))}
-    </ul>
   )
 }

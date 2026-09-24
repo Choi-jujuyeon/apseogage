@@ -43,11 +43,14 @@ public final class TwinResponses {
     @JsonIgnoreProperties(ignoreUnknown=true) public record Confidence(String level,String reason,List<String> insufficientAreas) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record Frequency(String type,Integer dayOfMonth,Integer intervalValue) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record Recurring(String patternId,String label,String category,@Schema(nullable=true,types={"integer","null"}) Long amount,
-        @Schema(nullable=true,types={"integer","null"}) Long averageAmount,Frequency frequency,LocalDate effectiveFrom,LocalDate effectiveTo,String source) {}
+    public record Recurring(String patternId,@Schema(nullable=true,types={"string","null"}) String label,String category,@Schema(nullable=true,types={"integer","null"}) Long amount,
+        @Schema(nullable=true,types={"integer","null"}) Long averageAmount,Frequency frequency,LocalDate effectiveFrom,LocalDate effectiveTo,String source,
+        @Schema(nullable=true,types={"string","null"},format="date",description="기준 시각 이후 첫 발생일(월 주기만). 조회 안내용") LocalDate nextExpectedAt) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Scheduled(String scheduledCashflowId,String direction,String category,
-        @Schema(nullable=true,types={"integer","null"}) Long amount,OffsetDateTime expectedAt,String source,String reconciliationStatus) {}
+        @Schema(nullable=true,types={"integer","null"}) Long amount,OffsetDateTime expectedAt,String source,String reconciliationStatus,
+        @Schema(nullable=true,types={"string","null"},description="동결된 거래처 표시명. 없으면 null") String displayName,
+        @Schema(nullable=true,types={"string","null"},description="동결된 원본 설명. V37 이전 버전은 null") String description) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Versions(String classificationVersion,String patternVersion,String forecastVersion,String schemaVersion) {}
     @JsonIgnoreProperties(ignoreUnknown=true) @JsonInclude(JsonInclude.Include.ALWAYS)

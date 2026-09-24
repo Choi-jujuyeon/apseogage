@@ -4,6 +4,7 @@ import com.ssafy.apseogage.financial.common.error.*;
 import com.ssafy.apseogage.financial.common.web.InternalContext;
 import com.ssafy.apseogage.financial.twin.domain.BaselineInput.Coverage;
 import com.ssafy.apseogage.financial.twin.domain.BaselineProjection;
+import com.ssafy.apseogage.financial.twin.domain.RecurringNextDate;
 import com.ssafy.apseogage.financial.twin.infrastructure.*;
 import java.time.*;
 import java.util.*;
@@ -49,14 +50,17 @@ public class TwinViewService {
         result.put("dataRange",map("from",date(f.from()),"to",date(f.to()),"months",months));
         result.put("confidence",map("level",h.confidenceLevel(),"reason","동결된 관측 기간에 따른 신뢰 수준이며 전체 비용·현금의 완전성을 뜻하지 않습니다.","insufficientAreas",limitations(p)));
         var recurring=snapshots.recurringFlows(h.twinVersionId());
-        result.put("recurringOutflows",recurring.stream().filter(r->r.direction().equals("OUT")).map(this::recurring).toList());
-        result.put("recurringInflows",recurring.stream().filter(r->r.direction().equals("IN")).map(this::recurring).toList());
+        result.put("recurringOutflows",recurring.stream().filter(r->r.direction().equals("OUT")).map(r->recurring(r,h.asOf())).toList());
+        result.put("recurringInflows",recurring.stream().filter(r->r.direction().equals("IN")).map(r->recurring(r,h.asOf())).toList());
+        // displayName·description 은 화면 표기용이다 (S15P21A308-492). 계산 입력(BaselineInput)은 읽지 않는다.
         var scheduled=new ArrayList<>(snapshots.expectedFlows(h.twinVersionId()).stream().map(r->map("scheduledCashflowId",r.publicId(),
                 "direction",r.direction(),"category",r.category(),"amount",r.amount(),"expectedAt",r.expectedAt(),
-                "source",r.sourceType(),"reconciliationStatus",r.reconciliationStatus())).toList());
+                "source",r.sourceType(),"reconciliationStatus",r.reconciliationStatus(),
+                "displayName",r.displayName(),"description",r.description())).toList());
         scheduled.addAll(planned.details(h.twinVersionId(),h.asOf()).stream().map(pf->{var r=pf.cash();return map(
                 "scheduledCashflowId",r.sourceKey(),"direction",r.direction(),"category",pf.category(),"amount",r.amount(),
-                "expectedAt",r.dueAt(),"source","USER","reconciliationStatus",r.reconciliation().name());}).toList());
+                "expectedAt",r.dueAt(),"source","USER","reconciliationStatus",r.reconciliation().name(),
+                "displayName",pf.displayName(),"description",pf.description());}).toList());
         result.put("scheduledCashflows",scheduled);
         result.put("settlementPattern",null);result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("versions",map("classificationVersion",null,"patternVersion",null,"forecastVersion",null,"schemaVersion",null));
@@ -107,10 +111,13 @@ public class TwinViewService {
                 "관측 자료와 가정에 따른 부분 예상입니다. 현금 흐름과 위험 계산은 준비되지 않았습니다.");
         return result;
     }
-    private Map<String,Object> recurring(TwinSnapshotReader.RecurringFlow r) {
-        return map("patternId",r.publicId(),"label",null,"category",r.category(),"amount",r.amount(),"averageAmount",r.amount(),
+    /* label 은 동결된 거래처 정규화명이고 nextExpectedAt 은 기준 시각 이후 첫 발생일이다 (S15P21A308-492).
+       둘 다 조회 안내용이며 scheduledCash 계산 입력에는 들어가지 않는다. */
+    private Map<String,Object> recurring(TwinSnapshotReader.RecurringFlow r,Instant asOf) {
+        return map("patternId",r.publicId(),"label",r.merchantName(),"category",r.category(),"amount",r.amount(),"averageAmount",r.amount(),
                 "frequency",map("type",r.frequency(),"dayOfMonth",r.dayOfMonth(),"intervalValue",r.intervalValue()),
-                "effectiveFrom",r.effectiveFrom(),"effectiveTo",r.effectiveTo(),"source","CONFIRMED_RECURRING");
+                "effectiveFrom",r.effectiveFrom(),"effectiveTo",r.effectiveTo(),"source","CONFIRMED_RECURRING",
+                "nextExpectedAt",RecurringNextDate.next(r.frequency(),r.intervalValue(),r.dayOfMonth(),r.effectiveFrom(),r.effectiveTo(),asOf));
     }
     private static Map<String,Object> common(Frozen f) {
         var result=map("twinVersion",f.header().versionNo(),"asOf",f.header().asOf(),"baseDate",date(f.header().asOf()),

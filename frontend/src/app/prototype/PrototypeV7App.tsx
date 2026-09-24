@@ -13,6 +13,7 @@ import { confirmProfile, reservePercent, selectProfile } from '@/features/scenar
 import { PreviewDraftDialog } from '@/features/scenario-draft/PreviewDraftDialog'
 import { useTwin } from '@/features/twin/useTwin'
 import { TwinPlanGate, TwinPlanGateWithState, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
+import { TwinNotice } from '@/features/twin/TwinReport'
 import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
 import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
@@ -213,7 +214,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         render: () => <prototypeWindow.FirstDashboard live={live} tab="평소와 다른 점" onDetail={openMonth} onPlanned={() => setView('planned?new')} />
       },
       'dash-plan': {
-        render: () => live ? <TwinPlanDashboard onCreate={requestNew} onHistory={() => setView('saved')} canCreate={true} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
+        render: () => live ? <TwinPlanDashboard onGuideStart={() => setView('sim-pick')} onCreate={requestNew} onHistory={() => setView('saved')} canCreate={true} /> : <prototypeWindow.Dashboard applied={prototypeWindow.ACTIVE_PLAN} onCreate={requestNew}
           onScenario={() => {
             // Actual ACTIVE editing requires SCN-06 copy and complete SCN-03 input.
             // This dashboard remains a preview; do not infer a server draft from its cards.
@@ -287,17 +288,25 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         )
       },
       saved: {
-        render: () => <><PrototypeHistory live={live} onNew={requestNew} />{live && readiness.data && !readiness.error && !readiness.loading && !canCreate && <p>새 시뮬레이션 만들기에서 필요한 가정을 확인할 수 있어요. 저장된 히스토리는 계속 확인할 수 있어요.</p>}</>
+        render: () => <PrototypeHistory live={live} onNew={requestNew} />
       },
       aichat: {
         render: () => <prototypeWindow.AiChat />
       }
     };
     const liveEditor = editorLive && newPlanViews.includes(view) && readiness.scope &&
-      <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} baseline={readiness.data?.baseline} />;
+      <>
+        {view === 'sim-intro' && !readiness.simulationReady && readiness.error && <TwinNotice state={readiness} />}
+        <LiveScenarioEditor view={view} onGo={setView} scope={readiness.scope} simulationReady={readiness.simulationReady} twinVersion={readiness.data?.twin.twinVersion} months={readiness.data?.baseline.monthly.map(row => row.month) ?? []} baseline={readiness.data?.baseline} />
+      </>;
     if (BARE[view]) {
       return (<>
-        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? (readiness.simulationReady ? <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 0%', minWidth: 0 }}><TwinPlanGateWithState state={readiness}>{liveEditor}</TwinPlanGateWithState></div> : liveEditor) : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
+        <prototypeWindow.Shell steps={false} kpis={BARE[view].kpis} account={BARE[view].account !== false} {...nav}>{editorLive && newPlanViews.includes(view) ? (readiness.scope ? (
+          <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 0%', minWidth: 0 }}>
+            {readiness.simulationReady && <TwinPlanGateWithState state={readiness}>{null}</TwinPlanGateWithState>}
+            {liveEditor}
+          </div>
+        ) : <TwinPlanGate>{null}</TwinPlanGate>) : BARE[view].render()}</prototypeWindow.Shell>
         {classify ? <prototypeWindow.ClassifyModal txn={classify} onClose={() => setClassify(false)} /> : null}
         <PreviewDraftDialog mode={draftDialog} name={draft.name} onClose={() => setDraftDialog(null)}
           onRename={rename} onNew={() => setDraftDialog('new')} onConfirmNew={startNew}
@@ -323,7 +332,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     };
     const [route, setView] = React.useState(fromHash);
     const view = route.split('?')[0];
-    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
+    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan', 'aichat'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {

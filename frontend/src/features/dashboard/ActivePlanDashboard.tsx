@@ -7,11 +7,21 @@ import { monthLabel, type CashFlowChartData } from './model'
 import { loadActivePlan, type ActivePlanData } from './active-plan-api'
 import styles from '@/features/twin/twin.module.css'
 import './dashboard.css'
-import { GuideArt } from '@/features/simulation-guide/SimulationGuide'
+import { SimulationGuide } from '@/features/simulation-guide/SimulationGuide'
 
-type Props = { onCreate?: () => void; onHistory?: () => void; canCreate?: boolean }
+type Props = {
+  onCreate?: () => void
+  onHistory?: () => void
+  canCreate?: boolean
+  onGuideStart?: () => void
+}
 
-export function ActivePlanDashboard({ onCreate, onHistory, canCreate = false }: Props) {
+export function ActivePlanDashboard({
+  onCreate,
+  onHistory,
+  onGuideStart,
+  canCreate = false,
+}: Props) {
   const context = useReadScope()
   const query = useQuery({
     queryKey: ['active-plan-dashboard', ...context.key],
@@ -40,56 +50,11 @@ export function ActivePlanDashboard({ onCreate, onHistory, canCreate = false }: 
   return (
     <div className={styles.report}>
       {data === null && !context.reason && !query.isError && !query.isPending ? (
-        <section className="sim-welcome" aria-label="시뮬레이션 시작 안내">
-          <div className="sim-welcome-hero">
-            <div className="sim-welcome-copy">
-              <span className="sim-guide-eyebrow">A PLAN FOR YOUR NEXT CHAPTER</span>
-              <h1>
-                우리 가게의 다음 선택,
-                <br />
-                <em>미리 그려보세요.</em>
-              </h1>
-              <p>
-                직원을 더 뽑을까요, 장비를 바꿀까요?
-                <br />
-                생각하던 계획을 카드로 담고 앞으로의 돈 흐름을 비교해 보세요.
-              </p>
-              <div className="sim-welcome-actions">
-                <SimulationButton
-                  ready={canCreate}
-                  onClick={onCreate}
-                  label="시뮬레이션 시작하기"
-                />
-                <button
-                  type="button"
-                  className="sim-welcome-history"
-                  disabled={!onHistory}
-                  onClick={onHistory}
-                >
-                  저장 계획 보기 <span>↗</span>
-                </button>
-              </div>
-              <span className="sim-welcome-caption">
-                현재 적용한 계획이 없어요. 첫 번째 계획을 만들어 보세요.
-              </span>
-            </div>
-            <GuideArt step={0} />
-          </div>
-          <div className="sim-welcome-features">
-            {[
-              ['선택을 카드로', '채용·장비·광고, 하고 싶은 일을 담아요.', '＋'],
-              ['일정을 한눈에', '달력 위에서 시작할 때를 바꿔봐요.', '▦'],
-              ['결과를 비교하며', '월별 예상 잔액을 보고 계획을 골라요.', '↗'],
-            ].map(([title, copy, icon]) => (
-              <div key={title}>
-                <span>{icon}</span>
-                <div>
-                  <h2>{title}</h2>
-                  <p>{copy}</p>
-                </div>
-              </div>
-            ))}
-          </div>
+        <section aria-label="시뮬레이션 시작 안내">
+          <SimulationGuide
+            onStart={canCreate ? (onGuideStart ?? onCreate) : undefined}
+            startLabel="시뮬레이션 시작하기"
+          />
         </section>
       ) : reason ? (
         <>

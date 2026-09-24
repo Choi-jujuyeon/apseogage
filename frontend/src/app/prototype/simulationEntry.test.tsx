@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PrototypeV7App } from './PrototypeV7App'
 import { LiveScenarioEditor } from '@/features/scenario-draft/LiveScenarioEditor'
 import { twinApi } from '@/features/twin/api'
+import { useSession } from '@/features/auth'
 
 const twinState = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
 
@@ -27,16 +28,19 @@ beforeEach(() => {
   window.scrollTo = vi.fn()
   twinState.current = { simulationReady: false, loading: true, scope: undefined }
 })
-afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
+afterEach(() => { cleanup(); useSession.getState().clear(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
-it('keeps restored drafts while exposing preparation from simulation intro', () => {
+it('keeps restored drafts while allowing the guide to open card selection before preparation', async () => {
+  const onGo = vi.fn()
   render(<QueryClientProvider client={new QueryClient()}>
-    <LiveScenarioEditor view="sim-intro" onGo={vi.fn()}
+    <LiveScenarioEditor view="sim-intro" onGo={onGo}
       scope={{ userId: 'u', businessId: 'b', storeId: 's' }}
       twinVersion={3} months={[]} simulationReady={false} />
   </QueryClientProvider>)
   expect(screen.getByText('이전 계획 · 저장된 초안')).toBeVisible()
-  expect(screen.getByText('분석 자료를 확인하고 있어요.')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
+  expect(onGo).toHaveBeenCalledWith('sim-pick')
+  expect(screen.queryByText('분석 자료를 확인하고 있어요.')).not.toBeInTheDocument()
 })
 
 it.each([
@@ -86,7 +90,7 @@ it('offers optional automatic evidence editing on the actual ready simulation ro
   </QueryClientProvider>
   const view = render(route())
 
-  expect(screen.getByRole('button', { name: /카드 고르러 가기/ })).toBeEnabled()
+  expect(screen.getByRole('button', { name: /시뮬레이션 시작하기/ })).toBeEnabled()
   expect(screen.getByText(/최근 자료를 바탕으로 기본 예상을 만들었어요/)).toBeVisible()
   expect(screen.getByText(/테스트 자료 기반/)).toBeVisible()
   await userEvent.setup().click(screen.getByRole('button', { name: '예상 근거·가정 수정' }))
@@ -105,7 +109,7 @@ it('offers optional automatic evidence editing on the actual ready simulation ro
   }
   view.rerender(route())
   expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
-  await userEvent.setup().click(screen.getByRole('button', { name: /카드 고르러 가기/ }))
+  await userEvent.setup().click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
   expect(window.location.hash).toBe('#sim-pick')
   expect(save).not.toHaveBeenCalled()
   save.mockRestore()
@@ -149,4 +153,42 @@ it('shows Twin load errors and retry on the actual simulation route', async () =
   await userEvent.setup().click(screen.getByRole('button', { name: '다시 불러오기' }))
   expect(refresh).toHaveBeenCalledOnce()
   expect(screen.queryByRole('button', { name: '예상 근거·가정 수정' })).not.toBeInTheDocument()
+  await userEvent.setup().click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
+  expect(window.location.hash).toBe('#sim-pick')
+})
+
+it('keeps selected cards and entered amounts when automatic preparation becomes ready', async () => {
+  useSession.getState().signIn({ accessToken: 'test', refreshToken: 'test', user: { userId: 'u', nickname: '사장', email: null } }, false)
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('/card-presets')) return Response.json({
+      content: [{
+        presetId: 'preset_hire', actionType: 'HIRE_EMPLOYEE', title: '서버 직원 채용', icon: 'users', category: 'STAFF', kind: 'DECISION',
+        directInputSchema: { effectType: 'RECURRING_EXPENSE', valueUnit: 'KRW', amountBasis: 'MONTHLY', direction: 'INCREASE', rateBasis: null, required: true, min: 0, max: 1000000000, defaultValue: null },
+        effectSchemas: [{ effectRole: 'DIRECT', effectType: 'RECURRING_EXPENSE', required: true, valueModes: ['DIRECT'], valueUnit: 'KRW', rateBasis: null }],
+        scheduleSchema: { modes: ['USER_SELECTED', 'AUTO_PLACED'], monthFormat: 'YYYY-MM', nonContiguousAllowed: true, runDurationMonths: { min: 1, max: 12 } },
+        relatedPresetIds: [], conflictPresetIds: [],
+      }], page: { number: 0, size: 100, totalElements: 1, totalPages: 1 },
+    })
+    return Response.json({})
+  }))
+  twinState.current = {
+    scope: { userId: 'u', businessId: 'b', storeId: 's' },
+    data: { twin: { twinVersion: 3 }, baseline: { twinVersion: 3, monthly: [] } },
+    simulationReady: false, loading: false,
+  }
+  window.history.replaceState(null, '', '/#sim-pick')
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const route = () => <QueryClientProvider client={client}><PrototypeV7App /></QueryClientProvider>
+  const view = render(route())
+  await screen.findByText('서버 직원 채용')
+  await userEvent.click(screen.getByTitle('금액 고치기'))
+  await userEvent.type(screen.getByRole('textbox', { name: '서버 직원 채용 금액 (만원)' }), '250{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: '담기' }))
+  expect(screen.getByRole('button', { name: /1장으로 시작/ })).toBeEnabled()
+
+  twinState.current = { ...twinState.current, simulationReady: true }
+  view.rerender(route())
+  await screen.findByRole('button', { name: '서버 직원 채용', expanded: false })
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('250')
+  expect(screen.getByRole('button', { name: /1장으로 시작/ })).toBeEnabled()
 })

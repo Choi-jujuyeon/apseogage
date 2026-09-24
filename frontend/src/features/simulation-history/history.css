@@ -542,6 +542,10 @@
   border-top: 1px solid var(--ink-900, #171514);
 }
 .sh-state {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 80px 24px;
   text-align: center;
   color: var(--ink-900, #1c1c1c);
