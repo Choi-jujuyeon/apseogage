@@ -161,4 +161,33 @@ class MonthlyGoalsTest {
 				List.of(Money.of(1_000_000L))))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
+
+	// ── V8 (2026-09-24, BR-046) — MAX_REVENUE 도 같은 비율로 목표를 만든다 ──
+
+	@Test
+	@DisplayName("V8 — MAX_REVENUE 의 목표는 같은 비율의 KEEP_RESERVE 목표와 칸마다 같다 (음수 달은 기준값)")
+	void v8MaxRevenueUsesSameGoalAsKeepReserve() {
+		List<Money> net = new ArrayList<>(Collections.nCopies(12, Money.of(5_000_000L)));
+		net.set(3, Money.of(-2_000_000L));
+		OperatingPolicy keepV8 = new OperatingPolicy(OperatingPolicy.ProfileType.KEEP_RESERVE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924");
+		OperatingPolicy revenueV8 = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924");
+
+		MonthlyGoals keep = MonthlyGoals.of(keepV8, null, net, Money.of(9_000_000L));
+		MonthlyGoals revenue = MonthlyGoals.of(revenueV8, null, net, Money.of(9_000_000L));
+
+		assertThat(revenue.targetBalance()).isEqualTo(keep.targetBalance());
+		assertThat(revenue.targetBalance().get(0)).isEqualTo(Money.of(1_500_000L));
+		assertThat(revenue.targetBalance().get(3)).isEqualTo(Money.of(-2_000_000L));
+	}
+
+	@Test
+	@DisplayName("V8 — MAX_REVENUE 도 분모(baselineNetCashflow)가 없으면 목표를 만들지 않는다 (0원 추정 금지)")
+	void v8MaxRevenueWithoutDenominatorReturnsNull() {
+		OperatingPolicy revenueV8 = new OperatingPolicy(OperatingPolicy.ProfileType.MAX_REVENUE,
+				new BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924");
+
+		assertThat(MonthlyGoals.of(revenueV8, null, null, Money.ZERO)).isNull();
+	}
 }

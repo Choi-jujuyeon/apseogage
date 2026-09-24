@@ -138,7 +138,7 @@ class OptimizationMaxLoadTest {
 	void maxLoadReachesTheTrimmer() {
 		var result = OptimizationJobExecutor.runWithReduction(
 				maxLoadCards(), baselineInput(), keepReserve(), flatRevenue(), operatingExpense(),
-				new BigDecimal("0.05"), FAR_DEADLINE, FIXED_CLOCK, SMALL_TARGET, N_FLOOR, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, SMALL_TARGET, N_FLOOR, null, null);
 
 		assertThat(result.reductionRounds())
 				.as("카드 20장이 12개월씩 들고 있었으니 슬롯을 많이 뺐어야 한다")
@@ -156,10 +156,10 @@ class OptimizationMaxLoadTest {
 	void maxLoadIsDeterministic() {
 		var first = OptimizationJobExecutor.runWithReduction(
 				maxLoadCards(), baselineInput(), keepReserve(), flatRevenue(), operatingExpense(),
-				new BigDecimal("0.05"), FAR_DEADLINE, FIXED_CLOCK, SMALL_TARGET, N_FLOOR, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, SMALL_TARGET, N_FLOOR, null, null);
 		var second = OptimizationJobExecutor.runWithReduction(
 				maxLoadCards(), baselineInput(), keepReserve(), flatRevenue(), operatingExpense(),
-				new BigDecimal("0.05"), FAR_DEADLINE, FIXED_CLOCK, SMALL_TARGET, N_FLOOR, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, SMALL_TARGET, N_FLOOR, null, null);
 
 		assertThat(second.reductionRounds()).isEqualTo(first.reductionRounds());
 		assertThat(second.result()).isEqualTo(first.result());
@@ -186,7 +186,7 @@ class OptimizationMaxLoadTest {
 		long startedAt = System.nanoTime();
 		var result = OptimizationJobExecutor.runWithReduction(
 				maxLoadCards(), baselineInput(), keepReserve(), flatRevenue(), operatingExpense(),
-				new BigDecimal("0.05"), FAR_DEADLINE, FIXED_CLOCK, N_MAX, N_FLOOR, null, null);
+				FAR_DEADLINE, FIXED_CLOCK, N_MAX, N_FLOOR, null, null);
 		long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000;
 
 		var search = result.result();

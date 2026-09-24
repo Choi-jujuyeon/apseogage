@@ -39,6 +39,10 @@ class SimulationStorageMigrationTest {
 			{"profileType":"KEEP_RESERVE","reserveRatio":0.30,"basis":"BASELINE_NET_CASHFLOW",
 			 "targetMetric":"MONTH_NET_CASHFLOW","policyVersion":"V7_20260921"}
 			""";
+	// Spec 2026-09-24-search-v2-reduction-and-top10-ranking — V30 은 V8(두 유형 모두 비율 필수)을 OR 로 추가했다.
+	private static final String KEEP_V8 = KEEP_V7.replace("V7_20260921", "V8_20260924");
+	private static final String MAX_V8 = KEEP_V8.replace("KEEP_RESERVE", "MAX_REVENUE");
+	private static final String MAX_V7 = KEEP_V7.replace("KEEP_RESERVE", "MAX_REVENUE").replace("0.30", "null");
 
 	@BeforeEach
 	void seedExistingV1() throws Exception {
@@ -76,7 +80,8 @@ class SimulationStorageMigrationTest {
 		// V28 keeps the reevaluation basis unique for original jobs while allowing retries.
 		// V29 widens operating_policy_ck to accept V7 (BASELINE_NET_CASHFLOW/MONTH_NET_CASHFLOW/
 		// V7_20260921) alongside V6 without rewriting existing V6 rows (BE-047).
-		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(28);
+		// V30 adds V8_20260924 (ratio required for both profiles) alongside V6·V7, same constraint only.
+		assertThat(flyway("latest").migrate().migrationsExecuted).isEqualTo(29);
 		assertThat(scalar("SELECT run_duration_months FROM simulation.scenario_card WHERE scenario_card_id=1")).isNull();
 		assertThat(scalar("SELECT period_anchor FROM simulation.scenario_card_effect WHERE card_effect_id=1")).isNull();
 		assertThat(scalar("SELECT operating_policy FROM simulation.scenario_version WHERE scenario_version_id=1")).isNull();
@@ -198,6 +203,33 @@ class SimulationStorageMigrationTest {
 		flyway("latest").migrate();
 		String mixed = KEEP.replace("V6_20260908", "V7_20260921"); // basis/targetMetric 는 V6 그대로
 		assertCheckViolation("UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1", mixed);
+	}
+
+	@Test
+	@DisplayName("V30 — V8 은 두 유형 모두 비율과 함께 저장되고 왕복된다")
+	void acceptsV8PolicyForBothProfiles() throws Exception {
+		flyway("latest").migrate();
+		for (String policy : new String[] {KEEP_V8, MAX_V8}) {
+			updatePolicy(policy);
+			assertThat(scalar("SELECT operating_policy->>'policyVersion' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+					.isEqualTo("V8_20260924");
+			assertThat(scalar("SELECT operating_policy->>'reserveRatio' FROM simulation.scenario_version WHERE scenario_version_id=1"))
+					.isEqualTo("0.30");
+		}
+	}
+
+	@Test
+	@DisplayName("V30 — V8 MAX_REVENUE 의 비율 null·범위 밖은 거부하고, V7 MAX_REVENUE 는 옛 규칙(null 만) 그대로다")
+	void v8RequiresRatioWhileV7KeepsOldRule() throws Exception {
+		flyway("latest").migrate();
+		String update = "UPDATE simulation.scenario_version SET operating_policy=?::jsonb WHERE scenario_version_id=1";
+		assertCheckViolation(update, MAX_V8.replace("0.30", "null"));
+		assertCheckViolation(update, MAX_V8.replace("0.30", "0.71"));
+		assertCheckViolation(update, MAX_V8.replace("MAX_REVENUE", "GROWTH"));
+		assertCheckViolation(update, MAX_V7.replace("null", "0.30"));
+		updatePolicy(MAX_V7);
+		assertThat(scalar("SELECT jsonb_typeof(operating_policy->'reserveRatio') FROM simulation.scenario_version WHERE scenario_version_id=1"))
+				.isEqualTo("null");
 	}
 
 	@Test

@@ -1,7 +1,6 @@
 package com.ssafy.apseogage.simulation.run.application;
 
 import com.ssafy.apseogage.simulation.engine.domain.Money;
-import java.math.BigDecimal;
 import java.util.Map;
 
 /**
@@ -12,13 +11,12 @@ import java.util.Map;
  * CARD-06의 미승인 운영 정책은 같은 Job input의 {@code operatingPolicy}에 고정되며 Worker가
  * 별도로 읽는다. 이 필드가 없는 과거 내부 Job만 고정 scenario_version의 정책을 사용한다.
  *
+ * <p>{@code tolerance} 키는 읽지 않는다 — 허용오차 밴딩을 폐기했다(2026-09-24, FR-OPT-007). 과거 Job
+ * 입력에 남아 있어도 무시한다.
+ *
  * @param minimumReserve 사업장 희망 잔액(BR-046). 없으면 0원
- * @param tolerance 사전식 순위 1단계의 허용오차. 기본값 {@code 0.05}(5%) — Spec
- *     2026-09-14-be033-auto-placement-candidate-search §5 (2026-09-14 확정, 사용자 결정)
  */
-public record OptimizationInput(Money minimumReserve, BigDecimal tolerance) {
-
-	private static final BigDecimal DEFAULT_TOLERANCE = new BigDecimal("0.05");
+public record OptimizationInput(Money minimumReserve) {
 
 	/**
 	 * @throws IllegalArgumentException 범위·형식 위반 — 호출자가 {@code INVALID_JOB_INPUT}으로 옮긴다
@@ -31,12 +29,7 @@ public record OptimizationInput(Money minimumReserve, BigDecimal tolerance) {
 			throw new IllegalArgumentException("minimumReserve 는 음수일 수 없다: " + reserve);
 		}
 
-		BigDecimal tolerance = decimalOf(in.get("tolerance"), DEFAULT_TOLERANCE);
-		if (tolerance.signum() < 0) {
-			throw new IllegalArgumentException("tolerance 는 음수일 수 없다: " + tolerance);
-		}
-
-		return new OptimizationInput(Money.of(reserve), tolerance);
+		return new OptimizationInput(Money.of(reserve));
 	}
 
 	private static long longOf(Object v, long fallback) {
@@ -50,15 +43,5 @@ public record OptimizationInput(Money minimumReserve, BigDecimal tolerance) {
 			return n.longValue();
 		}
 		throw new IllegalArgumentException("정수 금액이 아니다: " + v);
-	}
-
-	private static BigDecimal decimalOf(Object v, BigDecimal fallback) {
-		if (v == null) {
-			return fallback;
-		}
-		if (v instanceof Number n) {
-			return new BigDecimal(n.toString());
-		}
-		throw new IllegalArgumentException("숫자가 아니다: " + v);
 	}
 }

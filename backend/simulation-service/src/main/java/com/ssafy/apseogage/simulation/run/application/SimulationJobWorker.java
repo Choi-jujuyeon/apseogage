@@ -110,9 +110,9 @@ public class SimulationJobWorker {
 
 	private static final Logger log = LoggerFactory.getLogger(SimulationJobWorker.class);
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
-	// BE-033 Spec §메모리 — K=20 확정(2026-09-14, 사용자 결정). 추천안 2개(KEEP_RESERVE/MAX_REVENUE,
-	// OQ-043) + 개선안 10개를 뽑고도 유사 후보 제거(BE-035) 여유가 남는 값이다.
-	private static final int OPTIMIZATION_CANDIDATE_STORAGE_LIMIT = 20;
+	// 관점별 저장 상한 — OPT-02 plans[] 관점당 상위 10개(FR-OPT-008, 2026-09-24). 탐색이 이미 관점별
+	// 상위 10개만 들고 오므로 저장소의 자르기는 방어선이다. 예전 K=20 은 유사 후보 제거 여유분이었다.
+	private static final int OPTIMIZATION_CANDIDATE_STORAGE_LIMIT = 10;
 	/** 탐색 중 취소 확인 주기 — 후보마다 DB를 보지 않기 위한 상한이다 ({@link #cancelSignal}). */
 	private static final long CANCEL_POLL_INTERVAL_MILLIS = 1_000L;
 
@@ -718,7 +718,7 @@ public class SimulationJobWorker {
 			executed = OptimizationJobExecutor.runWithReduction(
 					storedCards, projections.monthly(), policy,
 					projections.baselineRevenue(), projections.baselineOperatingExpense(),
-					input.tolerance(), searchDeadline, clock,
+					searchDeadline, clock,
 					optimizationNMax, optimizationNFloor,
 					cancelSignal(ctx),
 					// 탐색이 시작될 때 PREPARING → CALCULATING 으로 넘긴다. 축소를 탔는지는
@@ -760,7 +760,7 @@ public class SimulationJobWorker {
 		GoalEvaluation topCandidateGoal = OptimizationJobExecutor.evaluateWinner(
 				storedCards, topAssignments(result, policy), projections.monthly(), policy,
 				projections.baselineRevenue(), projections.baselineOperatingExpense());
-		// BE-035 §구현범위 2·3·4 — 추천안 선정·유사 후보 표시·선정 근거.
+		// BE-035 §구현범위 2·4 — 관점별 상위 10개·추천안 선정·선정 근거(Spec 2026-09-24 §7).
 		List<AutoPlacementSearch.PersistableCandidate> persistable = OptimizationJobExecutor
 				.selectForPersistence(storedCards, result, projections.monthly(), policy,
 						projections.baselineRevenue(), projections.baselineOperatingExpense());
@@ -1466,15 +1466,18 @@ public class SimulationJobWorker {
 	 * 저장 직전 {@link #checkpoint}에서 취소를 다시 확인해 결과를 공개하지 않고 끝낸다
 	 * (FR-JOB-008 "취소된 Job의 부분 결과를 공개하지 않는다").
 	 */
-	/** 1등 후보의 배정. 운영 유형에 따라 담기는 목록이 다르다. 유효 후보가 없으면 {@code null}. */
+	/** 1등 후보의 배정 — 실행 정책 관점 1등, 그 관점이 비었으면 다른 관점 1등. 두 관점 모두 비면 {@code null}. */
 	private static List<PlacementAssignment> topAssignments(
 			AutoPlacementSearch.Result result, OperatingPolicy policy) {
-		if (policy.profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE) {
-			return result.rankedCandidates().isEmpty()
-					? null : result.rankedCandidates().get(0).assignments();
-		}
-		return result.rankedMaxRevenueCandidates().isEmpty()
+		List<PlacementAssignment> keepTop = result.rankedCandidates().isEmpty()
+				? null : result.rankedCandidates().get(0).assignments();
+		List<PlacementAssignment> revenueTop = result.rankedMaxRevenueCandidates().isEmpty()
 				? null : result.rankedMaxRevenueCandidates().get(0).assignments();
+		// 실행 정책 관점이 비었으면(V8 MAX_REVENUE 에 매출 없음, OQ-036) 다른 관점 1등으로 표를 만든다 —
+		// 유효 후보가 있는데 goalEvaluation 이 null 이면 "후보 없음"으로 읽힌다(opt.md OPT-02).
+		return policy.profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE
+				? (keepTop != null ? keepTop : revenueTop)
+				: (revenueTop != null ? revenueTop : keepTop);
 	}
 
 	private BooleanSupplier cancelSignal(Execution ctx) {

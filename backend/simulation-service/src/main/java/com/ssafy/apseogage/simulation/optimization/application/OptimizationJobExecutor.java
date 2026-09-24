@@ -22,7 +22,6 @@ import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.K
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.MaxRevenueCandidate;
 import com.ssafy.apseogage.simulation.optimization.domain.LexicographicRanking.PlacementAssignment;
 import com.ssafy.apseogage.simulation.optimization.domain.SearchSpaceTrimmer;
-import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.YearMonth;
@@ -70,7 +69,6 @@ public final class OptimizationJobExecutor {
 	 * @param policy 운영 유형 정책
 	 * @param baselineRevenue 목표선·매출 나비효과의 분모. 없으면 {@code null}
 	 * @param baselineOperatingExpense 지출 나비효과의 분모. 없으면 {@code null}
-	 * @param tolerance 1단계 순위 기준의 허용오차
 	 * @param deadline 이 시각을 넘기면 탐색을 멈추고 {@code BEST_SO_FAR}로 끝낸다
 	 * @param clock 예산 확인에 쓰는 시계. 테스트에서는 고정 시계를 주입한다
 	 * @throws NoSearchableVariableException 자동 배치 대상 카드가 하나도 없을 때
@@ -81,11 +79,10 @@ public final class OptimizationJobExecutor {
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
 			Map<YearMonth, Money> baselineOperatingExpense,
-			BigDecimal tolerance,
 			Instant deadline,
 			Clock clock) {
 		// 축소기 없는 경로 — 상한 판정 대상이 아니다(호출자가 크기를 이미 안다).
-		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense, tolerance,
+		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense,
 				deadline, clock, Long.MAX_VALUE, 0, null, null).result();
 	}
 
@@ -127,14 +124,13 @@ public final class OptimizationJobExecutor {
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
 			Map<YearMonth, Money> baselineOperatingExpense,
-			BigDecimal tolerance,
 			Instant deadline,
 			Clock clock,
 			long nMax,
 			long nFloor,
 			BooleanSupplier cancelled,
 			Runnable onSearchStarted) {
-		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense, tolerance,
+		return runInternal(cards, baselineInput, policy, baselineRevenue, baselineOperatingExpense,
 				deadline, clock, nMax, nFloor, cancelled, onSearchStarted);
 	}
 
@@ -405,21 +401,26 @@ public final class OptimizationJobExecutor {
 	// JdbcOptimizationRunRepository 는 순수 영속화만 하고 Engine 호출을 모른다(그 클래스
 	// Javadoc대로) — 그래서 이 조립은 여기, application 계층에 둔다.
 
-	/** SIM-02 상위 10개가 담을 개선안 수(FR-SIM-023, 2026-09-14 사용자 결정). */
-	private static final int IMPROVEMENT_SUGGESTION_LIMIT = 10;
-
 	/**
-	 * 두 관점 순위에서 추천안·유사 후보·선정 근거를 조립한다(§구현범위 2·3·4). 반환 순서는
-	 * KEEP_RESERVE 전체 → MAX_REVENUE 전체이며, 호출자(저장소)가 각 관점 안에서의 순서를
-	 * {@code rankNo}로 다시 보장할 필요는 없다 — 이미 순위 오름차순이다.
+	 * 두 관점 순위에서 추천안·선정 근거를 조립한다(§구현범위 2·4, Spec 2026-09-24 §7). 반환 순서는
+	 * KEEP_RESERVE 전체 → MAX_REVENUE 전체이며 각 관점 안에서 순위 오름차순이다.
+	 *
+	 * <p>관점별 목록({@link AutoPlacementSearch}가 이미 상위 {@code TOP_K}개로 자른 것)을 그대로 행으로
+	 * 만든다 — {@code rankNo} 1부터, {@code rankNo == 1}이 그 관점의 추천안이다(FR-OPT-008).
+	 * <b>유형 안에서 지표가 같은 후보를 중복으로 묶지 않는다</b>(2026-09-24) — 배치가 다르면 다른 안이라
+	 * {@code isDuplicate}는 항상 {@code false}다.
+	 *
+	 * <p><b>저장 대상 전부에 {@link GoalEvaluation}을 만든다</b> — OPT-02 {@code plans[]}가 관점별 상위
+	 * 10개를 모두 내리고 각 항목의 {@code simulationResultId}가 필수라서다. 두 관점에 같은 배치가 나오면
+	 * 한 번만 계산한다.
 	 *
 	 * <p>결과는 {@link AutoPlacementSearch.PersistableCandidate}(domain)로 돌려준다 — 저장소
 	 * ({@code JdbcOptimizationRunRepository}, infrastructure)가 이 application 클래스가 아니라
 	 * domain 레코드에만 의존하게 하기 위해서다(기존 계층 방향 유지).
 	 *
 	 * @param cards 이 ScenarioVersion 의 카드 전체 — {@link #evaluateWinner} 재계산에 필요하다
-	 * @param result {@link AutoPlacementSearch}의 두 관점 순위(저장 상한 K 로 아직 자르지 않은 전체)
-	 * @param policy 이 Job 이 실행된 운영 유형 — "Job 소유 관점"(개선안 10개의 출처)을 정한다
+	 * @param result {@link AutoPlacementSearch}의 두 관점 순위
+	 * @param policy 이 Job 이 실행된 운영 유형
 	 */
 	public static List<AutoPlacementSearch.PersistableCandidate> selectForPersistence(
 			List<CardSnapshot> cards,
@@ -431,26 +432,11 @@ public final class OptimizationJobExecutor {
 		List<AutoPlacementSearch.PersistableCandidate> keepReserveRows =
 				buildKeepReserveRows(result.rankedCandidates(), policy);
 		List<AutoPlacementSearch.PersistableCandidate> maxRevenueRows = buildMaxRevenueRows(result.rankedMaxRevenueCandidates());
-		mergeDuplicateAcrossProfiles(keepReserveRows, maxRevenueRows);
-
-		boolean ownIsKeepReserve = policy.profileType() == OperatingPolicy.ProfileType.KEEP_RESERVE;
-		List<AutoPlacementSearch.PersistableCandidate> ownRows = ownIsKeepReserve ? keepReserveRows : maxRevenueRows;
-
-		Set<String> needsEvaluation = new LinkedHashSet<>();
-		if (!keepReserveRows.isEmpty()) {
-			needsEvaluation.add(keepReserveRows.get(0).candidateId());
-		}
-		if (!maxRevenueRows.isEmpty()) {
-			needsEvaluation.add(maxRevenueRows.get(0).candidateId());
-		}
-		ownRows.stream()
-				.filter(row -> !row.isDuplicate())
-				.limit(IMPROVEMENT_SUGGESTION_LIMIT)
-				.forEach(row -> needsEvaluation.add(row.candidateId()));
+		markDuplicateAcrossProfiles(keepReserveRows, maxRevenueRows);
 
 		Map<String, GoalEvaluation> evaluated = new HashMap<>();
 		for (AutoPlacementSearch.PersistableCandidate row : concat(keepReserveRows, maxRevenueRows)) {
-			if (!needsEvaluation.contains(row.candidateId()) || evaluated.containsKey(row.candidateId())) {
+			if (evaluated.containsKey(row.candidateId())) {
 				continue;
 			}
 			evaluated.put(row.candidateId(), evaluateWinner(
@@ -464,7 +450,7 @@ public final class OptimizationJobExecutor {
 
 	/**
 	 * @param policy 같은 숫자라도 <b>무엇에 미달했는지</b>가 정책마다 다르다 — 문구를 거기에 맞춘다.
-	 *     V6 는 월말 누적 잔액이 목표선에 못 미친 것이고, V7 은 그 달 순현금이 못 미친 것이다.
+	 *     V6 는 월말 누적 잔액이 목표선에 못 미친 것이고, V7·V8 은 그 달 순현금이 못 미친 것이다.
 	 *     V7 인데 "월말 목표"라고 쓰면 통장에 2억이 있는 사장님이 "뭐가 부족하다는 거냐"고 읽는다
 	 *     (2026-09-21 E2E 배치2 에서 실제로 그 문장이 나왔다).
 	 */
@@ -473,21 +459,13 @@ public final class OptimizationJobExecutor {
 		boolean netCashflowGoal = policy != null && policy.isNetCashflowGoal();
 		String goalPhrase = netCashflowGoal ? "월 순현금 유보 목표" : "월말 목표";
 		List<AutoPlacementSearch.PersistableCandidate> rows = new ArrayList<>();
-		Object lastTuple = null;
 		for (int i = 0; i < ranked.size(); i++) {
 			KeepReserveCandidate c = ranked.get(i);
 			int rankNo = i + 1;
-			List<Object> tuple = List.of(c.shortfallTotal(), c.shortfallMonthCount(), c.minimumCashBuffer());
-			boolean isDuplicate = i > 0 && tuple.equals(lastTuple);
-			lastTuple = tuple;
-			boolean selected = rankNo == 1;
-			String reason = isDuplicate
-					? "상위 후보와 지표가 같아 중복"
-					: String.format("%s현금 부족 없이 %s 미달이 가장 작음 (미달 %d개월, 합계 %d원)",
-							selected ? "" : rankNo + "순위 대안 — ", goalPhrase,
-							c.shortfallMonthCount(), c.shortfallTotal().won());
+			String reason = String.format("%s현금 부족 없이 %s 미달 합계 %d원, 최저 잔액 %d원",
+					rankPrefix(rankNo), goalPhrase, c.shortfallTotal().won(), c.minimumCashBuffer().won());
 			rows.add(new AutoPlacementSearch.PersistableCandidate(
-					c.candidateId(), "KEEP_RESERVE", rankNo, isDuplicate, selected, false, reason,
+					c.candidateId(), "KEEP_RESERVE", rankNo, false, rankNo == 1, false, reason,
 					c.assignments(), null));
 		}
 		return rows;
@@ -495,32 +473,30 @@ public final class OptimizationJobExecutor {
 
 	private static List<AutoPlacementSearch.PersistableCandidate> buildMaxRevenueRows(List<MaxRevenueCandidate> ranked) {
 		List<AutoPlacementSearch.PersistableCandidate> rows = new ArrayList<>();
-		Object lastTuple = null;
 		for (int i = 0; i < ranked.size(); i++) {
 			MaxRevenueCandidate c = ranked.get(i);
 			int rankNo = i + 1;
-			List<Object> tuple = List.of(c.plannedRevenueTotal(), c.operatingResult(), c.minimumCashBuffer());
-			boolean isDuplicate = i > 0 && tuple.equals(lastTuple);
-			lastTuple = tuple;
-			boolean selected = rankNo == 1;
-			String reason = isDuplicate
-					? "상위 후보와 지표가 같아 중복"
-					: String.format("%s현금 부족 없이 12개월 계획 매출이 가장 큼 (%d원)",
-							selected ? "" : rankNo + "순위 대안 — ", c.plannedRevenueTotal().won());
+			String reason = String.format("%s현금 부족 없이 12개월 계획 매출 %d원, 최저 잔액 %d원",
+					rankPrefix(rankNo), c.plannedRevenueTotal().won(), c.minimumCashBuffer().won());
 			rows.add(new AutoPlacementSearch.PersistableCandidate(
-					c.candidateId(), "MAX_REVENUE", rankNo, isDuplicate, selected, false, reason,
+					c.candidateId(), "MAX_REVENUE", rankNo, false, rankNo == 1, false, reason,
 					c.assignments(), null));
 		}
 		return rows;
 	}
 
+	/** 1순위는 접두 없이, 나머지는 {@code "{n}순위 — "}. */
+	private static String rankPrefix(int rankNo) {
+		return rankNo == 1 ? "" : rankNo + "순위 — ";
+	}
+
 	/**
-	 * 두 관점의 1등이 같은 배치({@code candidateId} 동일)면 KEEP_RESERVE 만 추천안으로 남기고
-	 * MAX_REVENUE 쪽은 제외한다(§구현범위 2, FR-OPT-008). {@code candidateId}는 (카드→월) 배정을
-	 * 오름차순 정렬해 만든 문자열이라(AutoPlacementSearch#assignmentKey) 두 리스트가 같은 값을
-	 * 가지면 실제로 같은 배치다.
+	 * 두 관점의 1등이 같은 배치({@code candidateId} 동일)면 <b>두 행을 모두 남기고</b> 둘 다
+	 * {@code duplicateAcrossProfiles=true}로 표시한다(FR-OPT-008, 2026-09-24). 예전처럼 한쪽을 추천에서
+	 * 내리면 그 관점 목록이 9개가 된다. {@code candidateId}는 (카드→월) 배정을 오름차순 정렬해 만든
+	 * 문자열이라(AutoPlacementSearch#assignmentKey) 같은 값이면 실제로 같은 배치다.
 	 */
-	private static void mergeDuplicateAcrossProfiles(
+	private static void markDuplicateAcrossProfiles(
 			List<AutoPlacementSearch.PersistableCandidate> keepReserveRows, List<AutoPlacementSearch.PersistableCandidate> maxRevenueRows) {
 		if (keepReserveRows.isEmpty() || maxRevenueRows.isEmpty()) {
 			return;
@@ -530,10 +506,8 @@ public final class OptimizationJobExecutor {
 		if (!keepTop.candidateId().equals(revenueTop.candidateId())) {
 			return;
 		}
-		keepReserveRows.set(0, new AutoPlacementSearch.PersistableCandidate(keepTop.candidateId(), keepTop.perspective(),
-				keepTop.rankNo(), false, true, true, keepTop.selectionReason(), keepTop.assignments(), null));
-		maxRevenueRows.set(0, new AutoPlacementSearch.PersistableCandidate(revenueTop.candidateId(), revenueTop.perspective(),
-				revenueTop.rankNo(), true, false, true, "두 운영 유형의 1등이 같은 배치", revenueTop.assignments(), null));
+		keepReserveRows.set(0, keepTop.withDuplicateAcrossProfiles());
+		maxRevenueRows.set(0, revenueTop.withDuplicateAcrossProfiles());
 	}
 
 	private static List<AutoPlacementSearch.PersistableCandidate> concat(List<AutoPlacementSearch.PersistableCandidate> a, List<AutoPlacementSearch.PersistableCandidate> b) {
@@ -546,7 +520,6 @@ public final class OptimizationJobExecutor {
 			OperatingPolicy policy,
 			List<Money> baselineRevenue,
 			Map<YearMonth, Money> baselineOperatingExpense,
-			BigDecimal tolerance,
 			Instant deadline,
 			Clock clock,
 			long nMax,
@@ -662,7 +635,7 @@ public final class OptimizationJobExecutor {
 
 		AutoPlacementSearch.Input input = new AutoPlacementSearch.Input(
 				fixedCards, effectiveMonthsByCard, effectsByCard, baselineInput, latestCoveredMonth, policy,
-				baselineRevenue, baselineNetCashflow, baselineOperatingExpense, storeReserveWish, tolerance, reduced,
+				baselineRevenue, baselineNetCashflow, baselineOperatingExpense, storeReserveWish, reduced,
 				// 예산 소진과 취소를 같은 신호로 합친다 — 탐색은 "더 볼지 말지"만 알면 되고,
 				// 왜 멈췄는지는 호출자가 searchComplete=false 와 Job 상태로 구분한다(FR-JOB-008).
 				() -> !clock.instant().isBefore(deadline)
@@ -720,7 +693,7 @@ public final class OptimizationJobExecutor {
 			}
 			CardMonthScore score = CardMonthScorer.score(
 					baselineInput, expansion.entries(), policy, baselineRevenueList, baselineNetCashflow,
-					storeReserveWish);
+					storeReserveWish, month);
 			scored.add(new Scored(month, true, !score.hasCashGap(), score, expansion.entries()));
 		}
 

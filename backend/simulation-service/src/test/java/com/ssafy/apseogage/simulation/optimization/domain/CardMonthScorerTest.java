@@ -127,4 +127,45 @@ class CardMonthScorerTest {
 
 		assertThat(first).isEqualTo(second);
 	}
+
+	// ── placementMonthMargin (Spec 2026-09-24 §3, FR-OPT-003 ①) ──
+
+	@Test
+	@DisplayName("V6 배치 월 여유액 = 그 달 월말 잔액 − 목표 (목표 = max(희망 잔액, 매출×비율))")
+	void placementMonthMarginV6IsEndingBalanceMinusTarget() {
+		MonthlyProjectionInput baseline = baselineInput(Money.of(10_000_000L), List.of());
+		YearMonth oct = YearMonth.of(2026, 10);
+
+		CardMonthScore score = CardMonthScorer.score(baseline, List.of(entry(oct.atDay(1), -2_000_000L)),
+				keepReserve(), flatRevenue(10_000_000L), null, Money.of(1_000_000L), oct);
+
+		// 10월 말 잔액 800만 − 목표 max(100만, 1,000만×0.3=300만) = 500만
+		assertThat(score.placementMonthMargin()).isEqualTo(Money.of(5_000_000L));
+	}
+
+	@Test
+	@DisplayName("V7 배치 월 여유액 = 그 달 계획 순현금 − 목표 (기준 순현금 0 이면 목표 0)")
+	void placementMonthMarginV7IsNetCashflowMinusTarget() {
+		MonthlyProjectionInput baseline = baselineInput(Money.of(10_000_000L), List.of());
+		YearMonth oct = YearMonth.of(2026, 10);
+
+		CardMonthScore score = CardMonthScorer.score(baseline, List.of(entry(oct.atDay(1), -2_000_000L)),
+				keepReserveV7(), null, Collections.nCopies(12, Money.ZERO), Money.ZERO, oct);
+
+		assertThat(score.placementMonthMargin()).isEqualTo(Money.of(-2_000_000L));
+	}
+
+	@Test
+	@DisplayName("배치 월을 주지 않으면(후보 전체 평가) 배치 월 여유액은 null 이다")
+	void placementMonthMarginIsNullWithoutMonth() {
+		MonthlyProjectionInput baseline = baselineInput(Money.of(10_000_000L), List.of());
+		List<CashflowEntry> candidate = List.of(entry(YearMonth.of(2026, 10).atDay(1), -2_000_000L));
+
+		assertThat(CardMonthScorer.score(baseline, candidate, keepReserve(), flatRevenue(10_000_000L), null,
+				Money.ZERO).placementMonthMargin()).isNull();
+		assertThat(CardMonthScorer.score(baseline, candidate, keepReserve(), null, null, Money.ZERO,
+				YearMonth.of(2026, 10)).placementMonthMargin())
+				.as("목표를 못 그으면(V6 분모 없음) 여유액을 지어내지 않는다")
+				.isNull();
+	}
 }
