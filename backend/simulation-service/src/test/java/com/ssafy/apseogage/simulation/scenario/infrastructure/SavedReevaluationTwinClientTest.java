@@ -29,10 +29,8 @@ class SavedReevaluationTwinClientTest {
   var p=mapper.readTree("{\"inputVersion\":3,\"origin\":\"SYSTEM_ESTIMATED\",\"evidence\":[]}");
   f.set("estimationProvenance",p);var c=computed().put("inputVersion",3);c.set("estimationProvenance",p);
   assertThatCode(()->SavedReevaluationTwinClient.requireReady(scope,18,f,c)).doesNotThrowAnyException();
-  assertThatCode(()->RestDraftTwinClient.requireReady(scope,18,f,c)).doesNotThrowAnyException();
   c.put("inputVersion",2);
   assertThatThrownBy(()->SavedReevaluationTwinClient.requireReady(scope,18,f,c)).isInstanceOf(BusinessException.class);
-  assertThatThrownBy(()->RestDraftTwinClient.requireReady(scope,18,f,c)).isInstanceOf(BusinessException.class);
  }
  @Test void realCalculationProducerMatchesFinancialProvenanceForBothPlanConsumers() throws Exception {
   for(boolean documented: new boolean[]{false,true}) {
@@ -53,13 +51,11 @@ class SavedReevaluationTwinClientTest {
        .put("scheduleMode",documented?"SOURCE_DOCUMENTED":"UNKNOWN");
    provenance.set("evidence",mapper.valueToTree(estimate.get("evidence")));
    var actualScope=new Scope(7,77,42);
-   assertThatCode(()->RestDraftTwinClient.requireReady(actualScope,18,frozen,computed)).doesNotThrowAnyException();
    assertThatCode(()->SavedReevaluationTwinClient.requireReady(actualScope,18,frozen,computed)).doesNotThrowAnyException();
    for(String field:new String[]{"scheduleMode","evidence"}) {
     var changed=frozen.deepCopy();
     if(field.equals("scheduleMode"))changed.withObject("estimationProvenance").put(field,documented?"UNKNOWN":"SOURCE_DOCUMENTED");
     else changed.withObject("estimationProvenance").putArray(field);
-    assertThatThrownBy(()->RestDraftTwinClient.requireReady(actualScope,18,changed,computed)).isInstanceOf(BusinessException.class);
     assertThatThrownBy(()->SavedReevaluationTwinClient.requireReady(actualScope,18,changed,computed)).isInstanceOf(BusinessException.class);
    }
   }

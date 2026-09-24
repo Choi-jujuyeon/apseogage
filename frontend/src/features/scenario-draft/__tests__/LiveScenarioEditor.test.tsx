@@ -71,10 +71,9 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   )
   function Harness() {
     const [view, setView] = useState(initialView)
-    const [ready, setReady] = useState(simulationReady)
+    const ready = simulationReady
     return (
       <>
-      {!ready && <button onClick={() => setReady(true)}>테스트 자동 계산 완료</button>}
       <LiveScenarioEditor
         scope={scope}
         simulationReady={ready}
@@ -164,14 +163,28 @@ it('creates, restores and continues with a custom card through the public API', 
   await screen.findByRole('button', { name: '2026-10 시작' })
   expect(requests).toHaveLength(1)
 })
-it.each([[true, true], [false, true], [false, false]])('saves confirmed cards before showing dated schedule (existing draft=%s, ready=%s)', async (hasDraft, ready) => {
-  let document: unknown = empty
+it.each([[true, true], [false, true], [false, false], [true, false]])('saves confirmed cards before showing dated schedule (existing draft=%s, ready=%s)', async (hasDraft, ready) => {
+  let document: any = structuredClone(empty)
+  const allUrls: string[] = []
   const requests: RequestInit[] = []
   const creates: RequestInit[] = []
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      allUrls.push(url)
+      if (url.endsWith('/timeline') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body))
+        document = {...document, scenarioVersion:document.scenarioVersion+1, operatingPolicy:body.operatingPolicy,
+          cards:document.cards.map((card:any) => ({...card,...body.moves.find((move:any)=>move.cardId===card.cardId)}))}
+        return Response.json({scenarioVersion:document.scenarioVersion})
+      }
+      if (url.endsWith('/cards/card_1') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body))
+        document = {...document, scenarioVersion:document.scenarioVersion+1,
+          cards:document.cards.map((card:any)=>({...card,...body}))}
+        return Response.json({scenarioVersion:document.scenarioVersion})
+      }
       if (url.endsWith('/scenarios') && init?.method === 'POST') {
         creates.push(init)
         return Response.json({ scenarioId: 'scn_1' })
@@ -222,8 +235,7 @@ it.each([[true, true], [false, true], [false, false]])('saves confirmed cards be
   await userEvent.click(screen.getByRole('button', { name: /1장으로 시작/ }))
   if (!ready) {
     expect(screen.queryByRole('button', { name: '가정 확인하고 준비하기' })).not.toBeInTheDocument()
-    expect(creates).toHaveLength(0)
-    await userEvent.click(screen.getByRole('button', { name: '테스트 자동 계산 완료' }))
+    expect(screen.queryByText(/시뮬레이션 조건을 준비/)).not.toBeInTheDocument()
   }
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '2026-10 시작' })).toBeInTheDocument(),
@@ -232,6 +244,15 @@ it.each([[true, true], [false, true], [false, false]])('saves confirmed cards be
   expect(creates).toHaveLength(hasDraft ? 0 : 1)
   expect(JSON.parse(String(requests[0]?.body)).effects[0].value).toBe(15000)
   expect(screen.getByRole('button', { name: /카드 배치하러 가기/ })).toBeDisabled()
+  if (!ready) {
+    await userEvent.click(screen.getByRole('button',{name:'2026-10 시작'}))
+    await userEvent.click(screen.getByRole('button',{name:/카드 배치하러 가기/}))
+    await screen.findByText('무엇을 먼저 챙길까요?')
+    await userEvent.click(screen.getByRole('button',{name:/카드 배치하러 가기/}))
+    expect(await screen.findByText('1년 배치')).toBeVisible()
+    expect(screen.getByRole('button',{name:/서버 직원 채용 배치 1회차/})).toBeEnabled()
+    expect(allUrls.some(url=>/analys|baseline-calculation|preview|simulations/.test(url))).toBe(false)
+  }
 })
 it('omits the new-plan action without discarding the saved draft', async () => {
   const deleted = vi.fn()
