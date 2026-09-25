@@ -9,7 +9,7 @@
  *
  * <h2>왜 화면을 띄우는가</h2>
  * `layoutHistory` 가 순수 함수라는 사실만으로는 "서버를 부르지 않는다" 를 증명하지 못한다 —
- * 화면이 그 옆에서 `RES-01/02/03` 을 부를 수 있다. 그래서 실제 배치 화면에서 되돌리기·메모를
+ * 화면이 그 옆에서 `RES-01/02/03` 을 부를 수 있다. 그래서 실제 배치 화면에서 고정·메모를
  * 조작하고 **나간 요청 전부**를 본다 (`PROTOTYPE_FINAL_ALIGNMENT.md` §3).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -69,14 +69,15 @@ const persistCalls = () =>
 const writeCalls = () => calls.filter((c) => c.method !== 'GET')
 
 describe('인수 ⑥ 편집 세션의 조작은 서버 최종 결과·ACTIVE 를 건드리지 않는다', () => {
-  it('되돌리기·다시 실행이 RES-01/02/03 을 부르지 않는다', async () => {
+  it('카드 고정·해제가 RES-01/02/03 을 부르지 않는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
     renderApp()
 
+    // 되돌리기·다시 실행은 배치 화면에서 뺐다 — 남은 편집 조작인 고정으로 본다.
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
-    await user.click(screen.getByRole('button', { name: '되돌리기' }))
-    await user.click(screen.getByRole('button', { name: '다시 실행' }))
+    await user.click(screen.getByTitle('고정 해제'))
+    await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
 
     // 화면 상태는 바뀌었다 — 아무 일도 안 일어난 것이 아니다.
     expect(screen.getByTitle('고정 해제')).toBeInTheDocument()
@@ -110,33 +111,14 @@ describe('인수 ⑥ 편집 세션의 조작은 서버 최종 결과·ACTIVE 를
 })
 
 describe('인수 ⑦ 배치 그래프는 월말 잔액을 표시한다', () => {
-  it('배치 화면의 표 제목과 열이 월말 잔액이다 — 순현금흐름이 아니다', async () => {
+  it('배치 그래프 제목이 월말 잔액과 단위를 밝힌다 — 순현금흐름이 아니다', () => {
     window.location.hash = 'sim-place'
-    const user = userEvent.setup()
     renderApp()
 
-    await user.click(screen.getByText('월별 금액 표 보기'))
-    const table = screen.getByRole('table', { name: /예상 월말 잔액/ })
-
-    expect(
-      within(table).getByRole('columnheader', { name: '예상 월말 잔액' }),
-    ).toBeInTheDocument()
-    expect(
-      within(table).queryByRole('columnheader', { name: /순현금흐름/ }),
-    ).not.toBeInTheDocument()
-    // 12개월 + 머리글.
-    expect(within(table).getAllByRole('row')).toHaveLength(13)
-  })
-
-  it('표 제목이 단위와 예시 여부를 함께 밝힌다 — 숫자만 두지 않는다', async () => {
-    window.location.hash = 'sim-place'
-    const user = userEvent.setup()
-    renderApp()
-
-    await user.click(screen.getByText('월별 금액 표 보기'))
-    expect(
-      screen.getByRole('table', { name: '예시 월별 예상 월말 잔액 · 단위 만원' }),
-    ).toBeInTheDocument()
+    // 월별 금액 표는 배치 화면에서 뺐다 — 그래프 머리가 지표와 단위를 말한다.
+    expect(screen.getByText('달마다 통장에 남는 돈')).toBeInTheDocument()
+    expect(screen.getByText('단위: 만원')).toBeInTheDocument()
+    expect(screen.queryByText('월별 금액 표 보기')).not.toBeInTheDocument()
   })
 })
 
@@ -255,30 +237,15 @@ describe('인수 ⑦ 타임라인 가로 스크롤에서도 버튼·금액·카�
     }
   })
 
-  it('타임라인을 읽지 못해도 같은 12개월 금액을 표로 얻을 수 있다', async () => {
+  it('타임라인을 읽지 못해도 같은 12개월 금액을 그래프 스크롤 영역에서 얻을 수 있다', () => {
     window.location.hash = 'sim-place'
-    const user = userEvent.setup()
     renderApp()
 
-    await user.click(screen.getByText('월별 금액 표 보기'))
-    const rows = within(screen.getByRole('table', { name: /예상 월말 잔액/ }))
-      .getAllByRole('row')
-      .slice(1)
-
-    expect(rows).toHaveLength(12)
-    for (const row of rows) {
-      // 달은 행 머리글이라 보조기기가 금액 칸마다 함께 읽는다.
-      expect(within(row).getByRole('rowheader').textContent).toMatch(/\d+월/)
-      const cells = within(row).getAllByRole('cell').map((c) => c.textContent ?? '')
-      expect(cells.some((c) => /[\d,]+/.test(c))).toBe(true)
-      // 상태 칸이 잔액 부호와 목표를 문구로 구분한다.
-      expect(cells.at(-1)).toMatch(/0원 미만|목표 미달|목표 이상|0원 이상/)
-    }
-
-    // 표 자체도 이름 붙은 스크롤 영역이다 — 좁은 화면에서 잘리지 않는다.
-    expect(screen.getByRole('region', { name: '월별 금액 표 스크롤' })).toHaveAttribute(
-      'tabindex',
-      '0',
-    )
+    // 그래프는 이름 붙은 스크롤 영역이다 — 좁은 화면에서 잘리지 않는다.
+    const graph = screen.getByRole('region', { name: '월별 예상 잔액 그래프 스크롤' })
+    expect(graph).toHaveAttribute('tabindex', '0')
+    // 달마다 금액이 글자로 있다.
+    expect(within(graph).getAllByText(/^-?[\d,]+$/).length).toBeGreaterThanOrEqual(12)
+    expect(within(graph).getAllByText(/\d+월$/).length).toBeGreaterThanOrEqual(12)
   })
 })

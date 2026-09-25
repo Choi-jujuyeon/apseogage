@@ -814,7 +814,7 @@ function LivePlacement({
                   ? previewMessage
                   : !scheduleReady
                     ? '카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.'
-                    : '저장된 계획의 미리보기예요.'}
+                    : null}
               {query.isError && (
                 <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
                   다시 시도

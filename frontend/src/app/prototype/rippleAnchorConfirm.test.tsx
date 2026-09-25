@@ -222,8 +222,9 @@ describe('카드를 옮기면 직접 지정한 나비효과 확정이 풀린다 
     expect(screen.queryByRole('button', { name: '요약 보기' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '닫기' }))
 
-    // 되돌리기로 11월 시작에 되돌아온다.
-    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    // 왼쪽으로 다시 옮겨 11월 시작에 되돌아온다.
+    screen.getAllByRole('button', { name: /배치 1회차/ })[0]!.focus()
+    await user.keyboard('{ArrowLeft}')
     expect(firstCardLabel()).toBe('직원 채용 배치 1회차 · 11월–12월')
 
     await openRippleModal(user)

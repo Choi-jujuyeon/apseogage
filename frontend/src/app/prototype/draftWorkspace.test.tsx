@@ -50,15 +50,13 @@ describe('S15P21A308-305 / FE-021 편집 세션', () => {
     expect(window.location.hash).toBe('#dash-plan')
   })
 
-  it('잠금은 undo/redo에 포함되고 이전 단계 왕복 후에도 유지된다', async () => {
+  it('잠금은 이전 단계 왕복 후에도 유지된다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
     renderPrototype()
+    // 되돌리기·다시 실행은 배치 화면에서 뺐다
+    expect(screen.queryByRole('button', { name: '되돌리기' })).not.toBeInTheDocument()
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
-    expect(screen.getByRole('button', { name: '되돌리기' })).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: '되돌리기' }))
-    expect(screen.queryByTitle('고정 해제')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '다시 실행' }))
     expect(screen.getByTitle('고정 해제')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /이전/ }))
     await user.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))

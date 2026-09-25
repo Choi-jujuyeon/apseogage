@@ -83,7 +83,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveDisplayValue('14')
   })
 
-  it('배치를 방향키로 옮기고 되돌리며 잠긴 카드는 이동하지 않는다', async () => {
+  it('배치를 방향키로 옮기고 되돌아오며 잠긴 카드는 이동하지 않는다', async () => {
     window.location.hash = 'sim-place'
     const user = userEvent.setup()
     renderPrototype()
@@ -91,7 +91,7 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     card.focus()
     await user.keyboard('{ArrowRight}')
     expect(card).toHaveAccessibleName(/12월/)
-    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    await user.keyboard('{ArrowLeft}')
     expect(card).toHaveAccessibleName(/11월/)
     await user.click(screen.getAllByTitle('이 카드 고정')[0]!)
     card.focus()
@@ -108,15 +108,13 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     expect(screen.getByRole('button', { name: /직원 채용.*배치.*2월/ })).toHaveFocus()
   })
 
-  it('배치 차트의 모든 월 금액과 목표 미달 여부를 표로 읽는다', async () => {
+  it('배치 차트의 12개월 금액을 이름 붙은 스크롤 영역에서 읽는다 — 월별 금액 표는 화면에서 뺐다', () => {
     window.location.hash = 'sim-place'
-    const user = userEvent.setup()
     renderPrototype()
-    await user.click(screen.getByText('월별 금액 표 보기'))
-    const table = screen.getByRole('table', { name: '예시 월별 예상 월말 잔액 · 단위 만원' })
-    expect(within(table).getAllByRole('row')).toHaveLength(13)
-    expect(within(table).getAllByText('목표 이상')).toHaveLength(12)
-    expect(within(table).getByRole('columnheader', { name: '예상 월말 잔액' })).toBeInTheDocument()
+    const graph = screen.getByRole('region', { name: '월별 예상 잔액 그래프 스크롤' })
+    expect(graph).toHaveAttribute('tabindex', '0')
+    expect(within(graph).getAllByText(/^-?[\d,]+$/).length).toBeGreaterThanOrEqual(12)
+    expect(screen.queryByText('월별 금액 표 보기')).not.toBeInTheDocument()
   })
 
   it('이동 한계에 도달한 뒤 다른 조작을 해도 포커스를 빼앗지 않는다', async () => {
