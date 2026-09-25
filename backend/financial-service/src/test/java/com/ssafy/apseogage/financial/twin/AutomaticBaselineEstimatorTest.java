@@ -97,6 +97,28 @@ class AutomaticBaselineEstimatorTest {
         if(duplicate)rows.add(row.deepCopy());
         return mapper.treeToValue(tree,BaselineEvidence.class);
     }
+    // 완결 월이 생기면 분류별 집계가 채워진다. 추정기 어휘(RENT·CARD_PAYMENT…)가 새면 화면이 Twin 전체를 거부한다.
+    @Test void diagnosticCategoriesArePublicTransactionCategories() throws Exception {
+        var i=input();var june=LocalDate.of(2026,6,5);
+        var ledger=List.of(new ActualCash("tx-rent",june.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant(),"OUT",200000,"FIXED_OPEX","BANK_TRANSACTION"));
+        var withLedger=new BaselineInput(i.asOf(),i.businessId(),i.storeId(),i.currentCashBalance(),i.cashBalanceCoverage(),i.posObservations(),
+                i.salesDays(),i.costComponents(),i.assumptions(),i.settlementTerms(),ledger,i.scheduledCash(),i.revenueCoverage(),i.costCoverage(),
+                i.cashCoverage(),List.of(YearMonth.of(2026,6)),0,List.of());
+        var e=evidence(true,false);
+        var postings=List.of(posting("tx-rent",june,200000,"RENT"),posting("tx-card",june,300000,"CARD_PAYMENT"),posting("tx-interest",june,10000,"LOAN_INTEREST"));
+        var withPostings=new BaselineEvidence(e.asOf(),e.origins(),e.posCompleteDays(),e.observationFrom(),e.observationThrough(),e.bankComplete(),e.cardComplete(),e.settlementComplete(),
+                e.purchases(),postings,e.cardBills(),e.cardTerms(),e.settlements(),e.settlementTerms(),e.taxNotices(),e.loanInstallments(),e.includedAccounts(),e.includedCards(),e.blockers(),
+                e.cashSalesDepositRule(),e.cashCalendarPolicy(),e.futureScheduleCoveredThrough(),e.internalTransfers(),e.otherPayments());
+        var d=((BaselineProjection)field(estimate(withLedger,withPostings),"projection")).diagnostic();
+        var published=Arrays.stream(com.ssafy.apseogage.financial.transaction.domain.TransactionCategory.values()).map(Enum::name).toList();
+        assertThat(d.monthlyAverageCashOutByCategory()).extracting(BaselineProjection.CategoryAmount::category).allMatch(published::contains);
+        // 원장 분류 우선, 없으면 공개 분류로 옮기고, 카드대금은 미분류로 남긴다.
+        assertThat(d.monthlyAverageCashOutByCategory()).extracting(BaselineProjection.CategoryAmount::category,BaselineProjection.CategoryAmount::monthlyAverage)
+                .containsExactlyInAnyOrder(tuple("FIXED_OPEX",200000L),tuple("UNKNOWN",300000L),tuple("FINANCE_COST",10000L));
+    }
+    static BankPosting posting(String key,LocalDate date,long amount,String category) {
+        return new BankPosting(key,key,"bank","004","KRW",date,"OUT",amount,category,"SOURCE_DOCUMENTED",false,AS_OF);
+    }
     static BaselineInput withCosts(BaselineInput i,List<CostComponent> c) {
         return new BaselineInput(i.asOf(),i.businessId(),i.storeId(),i.currentCashBalance(),i.cashBalanceCoverage(),i.posObservations(),
                 i.salesDays(),c,i.assumptions(),i.settlementTerms(),i.actualCash(),i.scheduledCash(),i.revenueCoverage(),i.costCoverage(),
