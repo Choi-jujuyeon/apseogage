@@ -163,8 +163,12 @@ it('renders DS-01 data, honest modes and collection evidence; DS-03 only on expa
   const fetchMock = start()
   expect(await screen.findByText('사업용 계좌')).toBeInTheDocument()
   const accounts = within(screen.getByRole('group', { name: '계좌' }))
-  expect(accounts.getByText(/110-\*\*\*-89/)).toBeInTheDocument()
-  expect(accounts.getByText(/연결 자료/)).toBeInTheDocument()
+  // OQ-060: 시드 꼬리표 없이 계좌번호만, 시각은 읽는 형식으로, 수집한 시드는 연결됨으로 보인다.
+  expect(accounts.getByText(/^110-\*\*\*-89마지막 성공 9월 1일 오전 9:00$/)).toBeInTheDocument()
+  expect(accounts.queryByText(/연결 자료/)).not.toBeInTheDocument()
+  expect(accounts.queryByText(/2026-09-01T09:00/)).not.toBeInTheDocument()
+  expect(accounts.getByText('연결됨')).toBeInTheDocument()
+  expect(accounts.queryByText('일부 수집')).not.toBeInTheDocument()
   expect(accounts.queryByText(/시연용 자료/)).not.toBeInTheDocument()
   expect(accounts.queryByText(/27건/)).not.toBeInTheDocument()
   expect(accounts.queryByText(/일부 자료 누락/)).not.toBeInTheDocument()
@@ -230,12 +234,16 @@ it('keeps FILE/POS and REAL accounts distinct and never sends mutation requests'
     },
   ])
   await waitFor(() => expect(screen.getByText('업로드 매출')).toBeInTheDocument())
-  expect(
-    within(screen.getByRole('group', { name: '카드 단말기' })).getByText(/^파일 자료마지막/),
-  ).toBeInTheDocument()
-  expect(
-    within(screen.getByRole('group', { name: '계좌' })).getByText(/실제 연결/),
-  ).toBeInTheDocument()
+  // OQ-060: 파일 꼬리표 없이, 가져오기에 성공한 POS 파일은 연결됨으로 보인다.
+  const sales = within(screen.getByRole('group', { name: '카드 단말기' }))
+  expect(sales.getByText(/^마지막 성공 9월 1일 오전 9:00$/)).toBeInTheDocument()
+  // 안내문 "파일 자료는 …" 은 꼬리표가 아니다.
+  expect(sales.queryByText(/파일 자료(?!는)/)).toBeNull()
+  expect(sales.getByText('연결됨')).toBeInTheDocument()
+  const accounts = within(screen.getByRole('group', { name: '계좌' }))
+  expect(accounts.getByText(/실제 연결/)).toBeInTheDocument()
+  // 실제 연결의 일부 수집은 그대로 일부 수집이다.
+  expect(accounts.getByText('일부 수집')).toBeInTheDocument()
   expect(screen.queryByText(/시연용 자료/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '계좌 추가' })).toBeEnabled()
   expect(screen.getAllByRole('button', { name: '지금 받기' }).every(button => button.hasAttribute('disabled'))).toBe(true)

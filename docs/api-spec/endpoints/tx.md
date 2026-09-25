@@ -276,6 +276,7 @@ occurredAt 또는 expectedAt 내림차순이다. 두 날짜가 모두 없는 행
 summary는 페이지 전 전체 필터 결과다. POS 매출·계좌 입출금 등 서로 다른 사건의 합이므로
 현금 잔액 또는 중복 제거 매출로 표시하지 않는다. category=null인 구형 거래는 UNKNOWN으로 반환한다.
 UNCLASSIFIED 필터/건수는 UNKNOWN/null category 또는 UNCLASSIFIED 출처를 포함한다.
+단 정산 파일의 입금 예정 행(`SETTLEMENT_FILE`·`SETTLEMENT`·`EXPECTED`)은 미분류 필터·건수와 `category=UNKNOWN` 에서 뺀다 — 분류 대상이 아니라 입금 예정이다. 계좌 정산 입금은 그대로 포함한다 (2026-09-26 demo-realism-polish).
 nullable 응답 필드는 키를 유지한다. page에는 hasNext도 포함한다.
 
 | 항목 | 내용 |

@@ -688,7 +688,7 @@
       "occurredDate": "2024-10-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 12233887
@@ -1205,7 +1205,7 @@
       "occurredDate": "2024-11-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 14185324
@@ -1700,7 +1700,7 @@
       "occurredDate": "2024-12-16",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 15386370
@@ -2184,7 +2184,7 @@
       "occurredDate": "2025-01-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 15037928
@@ -2701,7 +2701,7 @@
       "occurredDate": "2025-02-17",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 13833075
@@ -3163,7 +3163,7 @@
       "occurredDate": "2025-03-17",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 12608366
@@ -3625,7 +3625,7 @@
       "occurredDate": "2025-04-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 12288185
@@ -4131,7 +4131,7 @@
       "occurredDate": "2025-05-15",
       "direction": "OUT",
       "amount": 305000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 13911295
@@ -4637,7 +4637,7 @@
       "occurredDate": "2025-06-16",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 14555704
@@ -5132,7 +5132,7 @@
       "occurredDate": "2025-07-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 12555894
@@ -5661,7 +5661,7 @@
       "occurredDate": "2025-08-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 11909492
@@ -6156,7 +6156,7 @@
       "occurredDate": "2025-09-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 12083556
@@ -6618,7 +6618,7 @@
       "occurredDate": "2025-10-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 11695365
@@ -7168,7 +7168,7 @@
       "occurredDate": "2025-11-17",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 15590386
@@ -7619,7 +7619,7 @@
       "occurredDate": "2025-12-15",
       "direction": "OUT",
       "amount": 693000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 16689142
@@ -8125,7 +8125,7 @@
       "occurredDate": "2026-01-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 19981940
@@ -8642,7 +8642,7 @@
       "occurredDate": "2026-02-16",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 19497600
@@ -9082,7 +9082,7 @@
       "occurredDate": "2026-03-16",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 17552613
@@ -9566,7 +9566,7 @@
       "occurredDate": "2026-04-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 17210205
@@ -10072,7 +10072,7 @@
       "occurredDate": "2026-05-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 19304474
@@ -10567,7 +10567,7 @@
       "occurredDate": "2026-06-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 20148689
@@ -11051,7 +11051,7 @@
       "occurredDate": "2026-07-15",
       "direction": "OUT",
       "amount": 2093000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 18026418
@@ -11721,7 +11721,7 @@
       "occurredDate": "2026-08-17",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 18783784
@@ -12363,7 +12363,7 @@
       "occurredDate": "2026-09-15",
       "direction": "OUT",
       "amount": 293000,
-      "description": "KB국민카드 대금",
+      "description": "KB국민카드 대금(소모품)",
       "category": "카드대금",
       "counterpartyName": "KB국민카드",
       "balanceAfter": 17771116

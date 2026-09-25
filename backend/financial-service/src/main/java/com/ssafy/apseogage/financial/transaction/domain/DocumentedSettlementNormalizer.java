@@ -20,9 +20,16 @@ public final class DocumentedSettlementNormalizer implements CashFlowNormalizer<
             || s.from().isAfter(s.to()))throw new IllegalArgumentException("Invalid statement");
         return new NormalizedCashFlow(ref.businessId(),ref.storeId(),ref.sourceRecordId(),CashFlowEventType.SETTLEMENT,
             Direction.IN,s.net(),FlowStatus.EXPECTED,null,s.dueDate().atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant(),
-            TransactionCategory.UNKNOWN,"정산 "+s.sourceRef(),CashFlowSourceType.SETTLEMENT_FILE,
+            TransactionCategory.UNKNOWN,description(s),CashFlowSourceType.SETTLEMENT_FILE,
             true,false,false,null,null,ClassificationSource.UNCLASSIFIED,null,
             Map.of("basis","SOURCE_DOCUMENTED","provenance","TEST_FIXTURE","seedVersion",s.version(),"manifestHash",s.hash(),
                 "sourceRef",s.sourceRef(),"paymentChannel",s.channel(),"currency","KRW"),false,ReviewStatus.NEEDS_REVIEW);
     }
+    /** 화면 문구일 뿐 멱등 키가 아니다 (키는 source_record + event_type). 원본 ID 는 metadata.sourceRef 에 남는다. */
+    static String description(Statement s) {
+        String label=switch(s.channel()){case "CARD"->"카드매출 정산";case "DELIVERY"->"배달앱 정산";default->"정산";};
+        String period=day(s.from())+(s.from().equals(s.to())?"":"~"+day(s.to()));
+        return label+" ("+period+" 판매분)";
+    }
+    private static String day(LocalDate d){return d.getMonthValue()+"/"+d.getDayOfMonth();}
 }

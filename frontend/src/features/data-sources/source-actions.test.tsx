@@ -27,6 +27,7 @@ const renderLine = (p: any) => (
   <div>
     {p.label}
     {p.note}
+    {p.value && <span data-tone={p.tone}>{p.value}</span>}
     {p.reason}
     {p.action && (
       <button disabled={p.disabled} onClick={p.onAction}>
@@ -288,4 +289,60 @@ it('drops a delayed status response after a batched business switch', async () =
   await act(async () => resolve(await original('/sync-jobs/job_one', {})))
   expect(screen.queryByText(/3건 수집 완료/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '자세히 보기' })).toBeInTheDocument()
+})
+
+// OQ-060 · Spec 2026-09-26 §3~5 — 서버 상태·출처는 그대로, 화면 표시만 바뀐다.
+const seeded = {
+  adapterMode: 'MOCK',
+  seedVersion: '2.2.20260926',
+  status: 'PARTIAL',
+  accountNumberMasked: '4689******2401',
+  lastSucceededAt: '2026-09-25T20:37:12.587489+09:00',
+}
+it('shows a collected seed source as connected, with only the masked number and a readable time', async () => {
+  start(seeded)
+  expect(
+    await screen.findByText(/^사업용 계좌4689\*{6}2401마지막 성공 9월 25일 오후 8:37$/),
+  ).toBeInTheDocument()
+  expect(screen.getByText('연결됨')).toHaveAttribute('data-tone', 'ok')
+  expect(screen.queryByText('일부 수집')).not.toBeInTheDocument()
+  expect(screen.queryByText(/연결 자료|파일 자료|2026-09-25T/)).not.toBeInTheDocument()
+  await expand()
+  expect(
+    await screen.findByText(/^수집 상세4689\*{6}2401수집 기간 .*마지막 성공 9월 25일 오후 8:37/),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/연결 자료|2026-09-25T/)).not.toBeInTheDocument()
+  // 연결된 소스와 같이 연결 해제를 할 수 있다.
+  expect(screen.getByRole('button', { name: '연결 해제' })).toBeEnabled()
+})
+it.each([
+  ['REAL partial', { ...seeded, adapterMode: 'REAL', seedVersion: null }],
+  ['MOCK without seed version', { ...seeded, seedVersion: null }],
+  ['seed never collected', { ...seeded, lastSucceededAt: null }],
+])('keeps %s as partial collection', async (_, overrides) => {
+  start(overrides)
+  expect(await screen.findByText('일부 수집')).toHaveAttribute('data-tone', 'warn')
+  expect(screen.queryByText('연결됨')).not.toBeInTheDocument()
+})
+it('formats sync-job finish times in the detail', async () => {
+  const { request } = start()
+  const original = request.getMockImplementation()!
+  request.mockImplementation(async (url, init) =>
+    String(url).endsWith('/data-sources/ds_one')
+      ? Response.json({
+          ...source,
+          recentSyncJobs: [
+            {
+              jobId: 'job_1',
+              type: 'INITIAL',
+              status: 'SUCCEEDED',
+              processedCount: 12,
+              finishedAt: '2026-09-25T20:37:12.587489+09:00',
+            },
+          ],
+        })
+      : original(url, init),
+  )
+  await expand()
+  expect(await screen.findByText(/SUCCEEDED · 12건 · 9월 25일 오후 8:37/)).toBeInTheDocument()
 })

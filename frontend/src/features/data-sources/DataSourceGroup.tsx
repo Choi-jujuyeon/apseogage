@@ -7,7 +7,7 @@ import { HeldCardHistory } from '@/features/held-cards/HeldCardHistory'
 import { SourceSync } from './SourceSync'
 
 export const DATA_SOURCE_MUTATION_REASON =
-  '파일 자료는 연결 화면에서 새 파일을 올려 주세요. 이 화면의 직접 수집은 실제 계좌·보유 카드만 지원해요.'
+  '파일 자료는 연결 화면에서 새 파일을 올려 주세요. 이 화면의 직접 수집은 계좌·보유 카드만 지원해요.'
 type Manage = (stage: 'bank' | 'card', sourceId?: string) => void
 type LineProps = {
   icon?: string
@@ -33,9 +33,28 @@ const GAPS: Record<string, string> = {
   CONNECTION_FAILED: '연결 실패',
   NO_SOURCE_DATA: '원본 자료 없음',
 }
-const MODE = { REAL: '실제 연결', MOCK: '연결 자료', FILE: '파일 자료' }
+/* OQ-060 — 시드(MOCK)·파일(FILE) 꼬리표는 화면에 내지 않는다. 서버 값은 그대로다. */
+const MODE: Partial<Record<DataSource['adapterMode'], string>> = { REAL: '실제 연결' }
 /** 파일 소스는 수집 대상이 아니라 DISCONNECTED 로 남는다. 가져오기에 성공했으면 연결된 것으로 보인다. */
 const fileImported = (source: DataSource) => source.adapterMode === 'FILE' && !!source.lastSucceededAt
+/** 시드 소스는 제공 기간이 정해져 PARTIAL 로 남는다. 수집에 성공했으면 연결된 것으로 보인다 (OQ-060). */
+const seedCollected = (source: DataSource) =>
+  source.adapterMode === 'MOCK' &&
+  !!source.seedVersion &&
+  source.status === 'PARTIAL' &&
+  !!source.lastSucceededAt
+const shownConnected = (source: DataSource) => fileImported(source) || seedCollected(source)
+/** `9월 25일 오후 8:37`. 읽지 못하는 값은 원문 그대로 둔다. */
+const when = (value: string) =>
+  Number.isFinite(Date.parse(value))
+    ? new Intl.DateTimeFormat('ko-KR', {
+        timeZone: 'Asia/Seoul',
+        month: 'long',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      }).format(new Date(value))
+    : value
 function evidence(source: DataSource) {
   return (
     <>
@@ -45,11 +64,15 @@ function evidence(source: DataSource) {
           <br />
         </>
       )}
-      {MODE[source.adapterMode]}
-      <br />
+      {MODE[source.adapterMode] && (
+        <>
+          {MODE[source.adapterMode]}
+          <br />
+        </>
+      )}
       수집 기간 {source.collectedFrom ?? '미제공'} ~ {source.collectedTo ?? '미제공'} ·{' '}
       {source.transactionCount.toLocaleString('ko-KR')}건<br />
-      마지막 성공 {source.lastSucceededAt ?? '아직 성공한 기록이 없어요'}
+      마지막 성공 {source.lastSucceededAt ? when(source.lastSucceededAt) : '아직 성공한 기록이 없어요'}
       {source.type === 'BANK_ACCOUNT' && source.currentBalance != null && (
         <>
           <br />
@@ -124,7 +147,7 @@ function SourceDetail({
         !['BANK_ACCOUNT', 'HELD_CARD'].includes(query.data.type)) &&
         renderLine({
           label: '직접 수집 안내',
-          note: '이 화면의 직접 수집은 실제 계좌·보유 카드만 지원해요. 파일은 연결 화면에서 다시 올려 주세요.',
+          note: '이 화면의 직접 수집은 계좌·보유 카드만 지원해요. 파일은 연결 화면에서 다시 올려 주세요.',
         })}
       {(query.data.adapterMode === 'REAL' || (query.data.adapterMode === 'MOCK' && query.data.type === 'HELD_CARD')) &&
         ['BANK_ACCOUNT', 'HELD_CARD'].includes(query.data.type) && (
@@ -159,7 +182,7 @@ function SourceDetail({
           ? query.data.recentSyncJobs.map((job) => (
               <Fragment key={job.jobId}>
                 {job.type} · {job.status} · {job.processedCount.toLocaleString('ko-KR')}건 ·{' '}
-                {job.finishedAt ?? '완료 시각 없음'}
+                {job.finishedAt ? when(job.finishedAt) : '완료 시각 없음'}
                 <br />
               </Fragment>
             ))
@@ -268,6 +291,7 @@ export function DataSourceGroup({
       {sources.length
         ? sources.map((source) => {
             const open = expanded?.scope === scope && expanded.sourceId === source.dataSourceId
+            const tag = [source.accountNumberMasked, MODE[source.adapterMode]].filter(Boolean).join(' · ')
             return (
               <Fragment key={source.dataSourceId}>
                 {renderLine({
@@ -281,14 +305,17 @@ export function DataSourceGroup({
                           <br />
                         </>
                       )}
-                      {source.accountNumberMasked ? `${source.accountNumberMasked} · ` : ''}
-                      {MODE[source.adapterMode]}
-                      <br />
-                      마지막 성공 {source.lastSucceededAt ?? '아직 성공한 기록이 없어요'}
+                      {tag && (
+                        <>
+                          {tag}
+                          <br />
+                        </>
+                      )}
+                      마지막 성공 {source.lastSucceededAt ? when(source.lastSucceededAt) : '아직 성공한 기록이 없어요'}
                     </>
                   ),
-                  value: fileImported(source) ? STATUS.CONNECTED : STATUS[source.status] ?? source.status,
-                  tone: source.status === 'CONNECTED' || fileImported(source) ? 'ok' : 'warn',
+                  value: shownConnected(source) ? STATUS.CONNECTED : STATUS[source.status] ?? source.status,
+                  tone: source.status === 'CONNECTED' || shownConnected(source) ? 'ok' : 'warn',
                   action: open ? '접기' : '자세히 보기',
                   onAction: () =>
                     setExpanded(open ? null : { scope, sourceId: source.dataSourceId }),

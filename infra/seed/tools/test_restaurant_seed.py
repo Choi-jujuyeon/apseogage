@@ -110,11 +110,12 @@ class RestaurantSeedTest(unittest.TestCase):
             with self.subTest(month=month):
                 self.assertTrue(0.25 <= food[month] / sales[month] <= 0.40)
 
-    def test_bank_rows_classify_by_keyword_except_debt_and_the_operations_card_bill(self):
+    def test_bank_rows_classify_by_keyword_except_debt_and_owner_review(self):
         rule = keyword_rule()
         left = sorted({row['description'] for row in self.data['raw/bank-transactions.json']['transactions']
                        if rule(row['description'], row['direction']) is None})
-        self.assertEqual(['ATM 현금출금', 'KB국민카드 대금', '네이버페이 결제', '대출 원금 상환', '대출 이자 납부',
+        # 운영 카드대금은 (소모품) 적요로 변동비 규칙에 걸린다. AI 가 금융비용으로 잘못 고르던 행이다 (2026-09-26 리허설).
+        self.assertEqual(['ATM 현금출금', '네이버페이 결제', '대출 원금 상환', '대출 이자 납부',
                           '송금 이지은', '이체 한빛상사', '쿠팡 결제', '타행이체 김민수', '한우리마트'], left)
 
     def test_owner_review_debits_are_one_time_and_outside_recurring_costs(self):

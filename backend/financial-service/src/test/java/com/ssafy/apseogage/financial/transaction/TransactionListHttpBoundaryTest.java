@@ -141,6 +141,38 @@ class TransactionListHttpBoundaryTest {
 	}
 
 	@Test
+	@DisplayName("TX-01 미분류 목록·건수에서 정산 파일의 입금 예정 행을 뺀다 — 계좌의 정산 입금은 남긴다")
+	void settlementFileExpectationIsNotUnclassified() throws Exception {
+		insertEvent("cfe_stl_expected", STORE_ID, "SETTLEMENT", "SETTLEMENT_FILE", "IN", 97_500L,
+				"UNKNOWN", "NEEDS_REVIEW", false, null, null, OffsetDateTime.parse("2026-06-10T09:00:00+09:00"));
+		jdbc.sql("UPDATE financial.cash_flow_event SET flow_status='EXPECTED', occurred_at=NULL,"
+				+ " expected_at='2026-06-12T00:00:00+09:00', classification_source='UNCLASSIFIED'"
+				+ " WHERE public_id='cfe_stl_expected'").update();
+		insertEvent("cfe_bank_deposit", STORE_ID, "BANK_TRANSACTION", "BANK", "IN", 97_500L,
+				"UNKNOWN", "NEEDS_REVIEW", false, null, null, OffsetDateTime.parse("2026-06-12T10:00:00+09:00"));
+		jdbc.sql("UPDATE financial.cash_flow_event SET classification_source='UNCLASSIFIED'"
+				+ " WHERE public_id='cfe_bank_deposit'").update();
+
+		JsonNode unclassified = body(mvc.perform(request().param("classification", "UNCLASSIFIED")
+				.param("from", "2026-06-01").param("to", "2026-06-30")).andExpect(status().isOk()).andReturn());
+		assertThat(unclassified.at("/page/totalElements").asLong()).isEqualTo(1L);
+		assertThat(unclassified.at("/content/0/eventId").asText()).isEqualTo("cfe_bank_deposit");
+		assertThat(unclassified.at("/summary/unclassifiedCount").asLong()).isEqualTo(1L);
+
+		JsonNode unknown = body(mvc.perform(request().param("category", "UNKNOWN")
+				.param("from", "2026-06-01").param("to", "2026-06-30")).andExpect(status().isOk()).andReturn());
+		assertThat(unknown.at("/page/totalElements").asLong()).as("화면의 '먼저 확인해주세요' 구역").isEqualTo(1L);
+		assertThat(unknown.at("/content/0/eventId").asText()).isEqualTo("cfe_bank_deposit");
+
+		JsonNode all = body(mvc.perform(request().param("from", "2026-06-01").param("to", "2026-06-30"))
+				.andExpect(status().isOk()).andReturn());
+		assertThat(all.at("/page/totalElements").asLong()).as("목록에서 숨기지 않는다").isEqualTo(2L);
+		assertThat(all.at("/summary/unclassifiedCount").asLong()).isEqualTo(1L);
+		assertThat(jdbc.sql("SELECT category FROM financial.cash_flow_event WHERE public_id='cfe_stl_expected'")
+				.query(String.class).single()).as("분류값은 바꾸지 않는다").isEqualTo("UNKNOWN");
+	}
+
+	@Test
 	@DisplayName("TX-01 rejects an inclusive KST interval wider than 24 months")
 	void rejectsDateRangeOverTwentyFourMonths() throws Exception {
 		mvc.perform(request().param("from", "2024-01-01").param("to", "2026-01-02"))

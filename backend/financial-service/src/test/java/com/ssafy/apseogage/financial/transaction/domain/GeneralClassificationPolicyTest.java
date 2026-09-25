@@ -15,6 +15,12 @@ class GeneralClassificationPolicyTest {
         assertThat(GeneralClassificationPolicy.rule("BANK_TRANSACTION", "BANK", "OUT", List.of("대출", "상환"))).isNull();
         assertThat(GeneralClassificationPolicy.rule("BANK_TRANSACTION", "BANK", "OUT", List.of("월세", "식자재"))).isNull();
     }
+    // 운영 카드대금 적요 "KB국민카드 대금(소모품)". AI 가 금융비용으로 고르던 행이다 (2026-09-26 리허설).
+    @Test void suppliesAreVariableOperatingCost() {
+        var words = GeneralClassificationPolicy.keywords("KB국민카드 대금(소모품)", null);
+        assertThat(words).containsExactly("소모품");
+        assertThat(GeneralClassificationPolicy.rule("BANK_TRANSACTION", "BANK", "OUT", words)).isEqualTo("VARIABLE_OPEX");
+    }
     @Test void neverSendsRawDescriptionOrIdentity() {
         assertThat(GeneralClassificationPolicy.keywords("홍길동 123-456 월세", "010-9999-9999")).containsExactly("월세");
         assertThat(GeneralClassificationPolicy.keywords("홍길동1234", null)).isEmpty();

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ApiError } from '@/shared/api/client'
 import { transactionReviewApi } from './api'
-import { categoryLabels, transactionCategories } from './model'
+import { categoryLabels, readablePosSale, transactionCategories } from './model'
 import type {
   ClassificationScope,
   Scope,
@@ -193,7 +193,7 @@ export function ClassifyDialog({
             <div className="tr-merchant">
               <PxIcon name={isOut ? 'loan' : 'settlement'} size={22} />
               <div>
-                <strong>{row.counterparty ?? row.description ?? '거래처 정보 없음'}</strong>
+                <strong>{readablePosSale(row.counterparty ?? row.description ?? '거래처 정보 없음')}</strong>
                 <small>
                   {transactionTime(row.occurredAt ?? row.expectedAt)} ·{' '}
                   {categoryLabels[row.category]}

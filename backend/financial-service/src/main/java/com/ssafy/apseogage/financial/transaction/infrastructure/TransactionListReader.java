@@ -27,6 +27,17 @@ public class TransactionListReader {
 			Long twinVersion, boolean oneTime) { }
 	public record Summary(long totalIn, long totalOut, long unclassifiedCount, long totalCount) { }
 
+	/**
+	 * 정산 파일의 입금 예정 행. 분류할 거래가 아니라 입금 예정이라 미분류 목록·건수에서 뺀다
+	 * (2026-09-26 demo-realism-polish §1). 세 조건을 모두 본다 — 계좌(BANK)의 정산 입금은 그대로
+	 * 미분류 후보다. 분류값은 바꾸지 않는다. {@code TwinCoverageReader} 와 같은 조건이다.
+	 */
+	private static final String SETTLEMENT_EXPECTED =
+			"(e.source_type = 'SETTLEMENT_FILE' AND e.event_type = 'SETTLEMENT' AND e.flow_status = 'EXPECTED')";
+	private static final String UNCLASSIFIED =
+			"((e.category = 'UNKNOWN' OR e.category IS NULL OR e.classification_source = 'UNCLASSIFIED') AND NOT "
+					+ SETTLEMENT_EXPECTED + ")";
+
 	private final JdbcClient jdbc;
 
 	public TransactionListReader(JdbcClient jdbc) {
@@ -73,11 +84,10 @@ public class TransactionListReader {
 		Bound query = bind("""
 				 SELECT coalesce(sum(CASE WHEN e.direction = 'IN' THEN e.amount ELSE 0 END), 0) total_in,
 				        coalesce(sum(CASE WHEN e.direction = 'OUT' THEN e.amount ELSE 0 END), 0) total_out,
-				        count(*) FILTER (WHERE e.category = 'UNKNOWN' OR e.category IS NULL
-				                              OR e.classification_source = 'UNCLASSIFIED') unclassified_count,
+				        count(*) FILTER (WHERE %s) unclassified_count,
 				        count(*) total_count
 				   FROM financial.cash_flow_event e
-				""" + where(filter), filter);
+				""".formatted(UNCLASSIFIED) + where(filter), filter);
 		return query.spec.query((rs, row) -> new Summary(rs.getLong("total_in"), rs.getLong("total_out"),
 				rs.getLong("unclassified_count"), rs.getLong("total_count"))).single();
 	}
@@ -91,8 +101,10 @@ public class TransactionListReader {
 		if (!f.includeExcluded()) clauses.add("e.is_excluded = false");
 		if (f.direction() != null) clauses.add("e.direction = :direction");
 		if (!f.categories().isEmpty()) clauses.add("(e.category IN (:categories) OR ('UNKNOWN' IN (:categories) AND e.category IS NULL))");
+		// 화면의 "먼저 확인해주세요" 는 category=UNKNOWN 으로 읽는다. 정산 예정 행은 UNKNOWN 칸에 두지 않는다.
+		if (f.categories().contains("UNKNOWN")) clauses.add("NOT (coalesce(e.category, 'UNKNOWN') = 'UNKNOWN' AND " + SETTLEMENT_EXPECTED + ")");
 		if (f.status() != null) clauses.add("e.flow_status = :status");
-		if ("UNCLASSIFIED".equals(f.classification())) clauses.add("(e.category = 'UNKNOWN' OR e.category IS NULL OR e.classification_source = 'UNCLASSIFIED')");
+		if ("UNCLASSIFIED".equals(f.classification())) clauses.add(UNCLASSIFIED);
 		if ("NEEDS_REVIEW".equals(f.classification())) clauses.add("e.review_status = 'NEEDS_REVIEW'");
 		if ("CONFIRMED".equals(f.classification())) clauses.add("e.user_confirmed = true");
 		if (f.keyword() != null) clauses.add("(e.description ILIKE :keyword OR e.counterparty_name ILIKE :keyword OR e.memo ILIKE :keyword)");

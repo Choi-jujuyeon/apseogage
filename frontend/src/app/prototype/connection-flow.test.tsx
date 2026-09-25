@@ -633,7 +633,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     await user.click(screen.getByRole('button', { name: '연결 화면으로 가기' }))
     expect(screen.getByText('카드 연결 안 함')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '연결 대상 수정' }))
-    expect(screen.getByText('토스 POS 연결 방법을 확인해 보세요')).toBeInTheDocument()
+    expect(screen.getByText('토스 POS를 연결해 주세요')).toBeInTheDocument()
   })
 
   it('실제 파일에서 읽지 않은 건수·기간·금액을 만들어 표시하지 않는다', async () => {
@@ -776,7 +776,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(
       await screen.findByText(
         success
-          ? '예시 코드를 복사했어요.'
+          ? '서비스 코드를 복사했어요.'
           : '복사하지 못했어요. 코드를 직접 선택해 복사해 주세요.',
       ),
     ).toBeInTheDocument()
