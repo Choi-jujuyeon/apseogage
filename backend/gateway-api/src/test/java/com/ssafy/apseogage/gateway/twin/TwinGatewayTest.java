@@ -356,6 +356,38 @@ class TwinGatewayTest {
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
         }
     }
+    /** 엔진 예정 항목은 표시 전용이다. 검증 후 그대로, 없으면 빈 목록 (S15P21A308-493). */
+    @Test void upcomingEstimatedCashflowsPassThroughValidatedAndDefaultToEmpty() throws Exception {
+        statusCode=200;
+        String item="{\"date\":\"2026-10-20\",\"direction\":\"OUT\",\"amount\":1125000,\"kind\":\"LOAN_REPAYMENT\",\"label\":\"대출 상환\",\"sourceKey\":\"loan-principal:private\"}";
+        String valid=twinFixture().replace("\"settlementPattern\":null","\"upcomingEstimatedCashflows\":["+item
+            +",{\"date\":\"2026-09-29\",\"direction\":\"IN\",\"amount\":1170000,\"kind\":\"SETTLEMENT\",\"label\":\"카드·배달 정산 입금\"}],\"settlementPattern\":null");
+        response=valid;
+        String publicJson=mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.upcomingEstimatedCashflows[0].date").value("2026-10-20"))
+            .andExpect(jsonPath("$.upcomingEstimatedCashflows[0].amount").value(1125000))
+            .andExpect(jsonPath("$.upcomingEstimatedCashflows[0].kind").value("LOAN_REPAYMENT"))
+            .andExpect(jsonPath("$.upcomingEstimatedCashflows[0].label").value("대출 상환"))
+            .andExpect(jsonPath("$.upcomingEstimatedCashflows[1].direction").value("IN"))
+            .andReturn().getResponse().getContentAsString();
+        assertThat(publicJson).doesNotContain("sourceKey","loan-principal");
+        // 이전 Financial 응답에는 필드가 없다.
+        response=twinFixture();
+        mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.upcomingEstimatedCashflows").isEmpty());
+        for(String bad:new String[]{valid.replace("\"kind\":\"LOAN_REPAYMENT\"","\"kind\":\"PURCHASE\""),
+            valid.replace("\"amount\":1125000","\"amount\":1125000.5"),valid.replace("\"amount\":1125000","\"amount\":0"),
+            valid.replace("\"amount\":1125000","\"amount\":-1"),valid.replace("\"amount\":1125000","\"amount\":9007199254740992"),
+            valid.replace("\"amount\":1125000,",""),valid.replace("\"direction\":\"OUT\"","\"direction\":\"IN\""),
+            valid.replace("\"date\":\"2026-10-20\"","\"date\":\"2026-02-30\""),valid.replace("\"date\":\"2026-10-20\"","\"date\":\"2026-10-20T00:00:00Z\""),
+            valid.replace("\"label\":\"대출 상환\"","\"label\":\" \""),
+            twinFixture().replace("\"settlementPattern\":null","\"upcomingEstimatedCashflows\":null,\"settlementPattern\":null")}) {
+            response=bad;
+            mvc.perform(get(base+"/twins/current").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isServiceUnavailable());
+        }
+    }
     @Test void olderFinancialResponseWithoutNewAggregatesRemainsReadableDuringRollout() throws Exception {
         statusCode=200;
         response=twinFixture().replace("\"monthlyAverageNetCashFlow\":null,","")

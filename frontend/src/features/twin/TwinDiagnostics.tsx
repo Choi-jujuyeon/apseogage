@@ -181,17 +181,16 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
         </p>
         <h2>최근 1년 현금흐름 요약</h2>
         <p className={styles.note}>
-          관측된 계좌 자료가 전체 가게 거래를 뜻하지는 않아요. 계산 가능 여부와 관측 품질을 함께
-          확인해 주세요.
+          연결한 계좌 거래를 기준으로 계산했어요.
         </p>
       </div>
       <TwinSection right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}>
         <CashRow
           rows={[
-            ['들어온 돈', total('cashIn'), '분석 기간 관측 합계'],
-            ['나간 돈', total('cashOut'), '분석 기간 관측 합계'],
-            ['남은 돈', total('netCashFlow'), '분석 기간 관측 순현금흐름'],
-            ['확인된 잔액', d?.currentCashBalance, '분석 시점 계좌 관측 · 가용 현금과 달라요'],
+            ['들어온 돈', total('cashIn'), '최근 1년 합계'],
+            ['나간 돈', total('cashOut'), '최근 1년 합계'],
+            ['남은 돈', total('netCashFlow'), '최근 1년 들어온 돈 − 나간 돈'],
+            ['확인된 잔액', d?.currentCashBalance, '분석 시점 통장 잔액'],
           ]}
         />
       </TwinSection>
@@ -326,7 +325,7 @@ export function TwinDiagnosticFlow({
                     ? `${missing.join('·')}을 아직 확인하지 않아 "지금 쓸 수 있는 돈" 은 계산하지 못했어요.`
                     : '쓸 수 있는 돈을 계산할 자료가 아직 부족해요.'
                 } 위 금액은 남은 고정비와 세금을 빼기 전 통장 잔액이에요.`
-            : '선택한 달에 관측된 들어온 돈에서 나간 돈을 뺀 금액이에요.'}
+            : '선택한 달에 들어온 돈에서 나간 돈을 뺀 금액이에요.'}
         </p>
         {/* 이번 달 큰 숫자(잔액)와 아래 "N월 남은 돈"(순현금흐름)은 다른 지표라 값이 다를 수 있다.
             잔액 − 순현금흐름을 "시작 잔액" 으로 계산해 내보내지 않는다 — 잔액이 잡힌 계좌 범위와 거래가
@@ -381,7 +380,7 @@ export function TwinDiagnosticFlow({
             costs.data.transactionCount > 0 ? (
               <ObservedCashChart key={month.month} month={month.month} rows={costs.data.daily} />
             ) : (
-              <p className={styles.note}>선택한 달에 관측된 거래가 없어요.</p>
+              <p className={styles.note}>선택한 달에 거래가 없어요.</p>
             )
           ) : (
             <p role="status" className={styles.note}>
@@ -447,6 +446,7 @@ export function TwinDiagnosticFlow({
         <ScheduledCards
           rows={scheduled}
           recurringOutflows={twin.recurringOutflows}
+          upcomingEstimated={twin.upcomingEstimatedCashflows}
           assumptions={twin.assumptions}
           baseDate={twin.baseDate ?? ''}
           onPlanned={onPlanned}
@@ -454,7 +454,7 @@ export function TwinDiagnosticFlow({
       )}
       <TwinSection
         title={isCurrent ? '무엇에 쓰나요' : `${monthLabel(month?.month ?? '')}에 무엇에 썼나요`}
-        note="선택한 달에 관측된 지출을 분류별로 모았어요."
+        note="선택한 달의 지출을 분류별로 모았어요."
         right={
           <TwinMoreLink
             onClick={
@@ -481,8 +481,8 @@ export function TwinDiagnosticFlow({
           </p>
         ) : costs.data ? (
           <DiagnosticCostChart
-            label={`${month?.month} 관측 지출 구성`}
-            emptyLabel="선택한 달에 관측된 지출이 없어요."
+            label={`${month?.month} 지출 구성`}
+            emptyLabel="선택한 달에 지출이 없어요."
             diagnostic={{
               monthlyAverageCashOut: costs.data.total,
               monthlyAverageCashOutByCategory: costs.data.rows,

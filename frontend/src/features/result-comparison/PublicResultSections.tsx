@@ -2,11 +2,22 @@ import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { formatWon } from '@/shared/lib/money'
 import { monthAt, monthLabel } from '@/features/dashboard/model'
-import { formatManWon } from '@/features/dashboard/format'
+import { manwon } from '@/features/twin/model'
 import type { ReadScope } from '@/features/diagnostic-summary/api'
 import { Chapter, EditButton } from './ReportSections'
 import { ComparisonChart } from './ComparisonChart'
 import { loadSimulationDaily, type SimulationReport } from './result-api'
+import { readableLimitations } from './limitations'
+
+/** 결과 화면 금액은 만원 단위로 반올림해 적고, 정확한 원 단위는 title 로 남긴다 (사용자 승인). */
+function ManWon({ amount, signed = false }: { amount: number; signed?: boolean }) {
+  return <span title={formatWon(amount)}>{(signed && amount > 0 ? '+' : '') + manwon(amount)}</span>
+}
+/** "2026-10-12" 를 "10월 12일" 로 적는다. 날짜 형식이 아니면 그대로 둔다. */
+const dayLabel = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}/.test(value)
+    ? `${Number(value.slice(5, 7))}월 ${Number(value.slice(8, 10))}일`
+    : value
 
 function frozenObservedCash(report?: SimulationReport) {
   if (!report) return null
@@ -58,7 +69,10 @@ export function ResultFinancialSections({
   )?.netCashFlow
   const goalLabels = {
     MET: '목표를 충족했어요.',
-    TARGET_SHORTFALL: '월말 보유 목표에 미달하는 달이 있어요.',
+    TARGET_SHORTFALL:
+      report?.operatingPolicy?.targetMetric === 'MONTH_NET_CASHFLOW'
+        ? '그 달 순현금흐름이 남길 목표에 못 미친 달이 있어요.'
+        : '월말 보유 목표에 미달하는 달이 있어요.',
     INFEASIBLE: '현금 부족 또는 실행 제약을 확인해 주세요.',
     NOT_EVALUABLE: '평가에 필요한 자료가 부족해요.',
   }
@@ -67,12 +81,12 @@ export function ResultFinancialSections({
   const notes = [
     observedCash == null
       ? '마지막 확인 잔액은 제공되지 않았어요.'
-      : `${report!.currentMonthBasis.actualThrough!.slice(0, 10)}까지 확인된 현금 잔액 · 이 결과의 기준 자료`,
+      : `${dayLabel(report!.currentMonthBasis.actualThrough!.slice(0, 10))}까지 확인된 현금 잔액 · 이 결과의 기준 자료`,
     report
-      ? `${report.dailyRisk.minimumBalanceAt} · 30일 일별 최저 잔액`
+      ? `${dayLabel(report.dailyRisk.minimumBalanceAt)} · 30일 일별 최저 잔액`
       : '일별 잔액 자료를 확인할 수 없어요.',
     report
-      ? `${report.scenarioMonthly.at(-1)!.month} · 월말 잔액`
+      ? `${monthLabel(report.scenarioMonthly.at(-1)!.month)} · 월말 잔액`
       : '월별 잔액 자료를 확인할 수 없어요.',
   ]
   return (
@@ -92,7 +106,7 @@ export function ResultFinancialSections({
         <h1>{report?.verdict.reason ?? '계산 결과를 확인해요'}</h1>
         <p>
           {report
-            ? `기준월 ${report.basis.baseMonth} · ${report.resultKind === 'REEVALUATED' ? '재평가 결과' : '최종 결과'}`
+            ? `${monthLabel(report.basis.baseMonth)} 기준 · ${report.resultKind === 'REEVALUATED' ? '재평가 결과' : '최종 결과'}`
             : '저장된 계산 결과를 확인하고 있어요.'}
         </p>
         {reason && (
@@ -128,7 +142,7 @@ export function ResultFinancialSections({
                   >
                     <span>{label}</span>
                     <strong title={values[i] == null ? undefined : formatWon(values[i]!)}>
-                      {values[i] == null ? '자료 없음' : formatManWon(values[i]!)}
+                      {values[i] == null ? '자료 없음' : manwon(values[i]!)}
                     </strong>
                     <p>{notes[i]}</p>
                   </div>
@@ -160,20 +174,23 @@ export function ResultFinancialSections({
             <summary>월말 위험과 계산 기준 확인</summary>
             <p>
               최저 월말 잔액 {formatWon(report.monthlyRisk.minimumMonthEndBalance)} ·{' '}
-              {report.monthlyRisk.minimumMonthEndBalanceMonth}
+              {monthLabel(report.monthlyRisk.minimumMonthEndBalanceMonth)}
             </p>
             <p>
-              월말 현금 부족 {report.monthlyRisk.firstCashGapMonth ?? '없음'} · 최소 유지 잔액 미달{' '}
-              {report.monthlyRisk.reserveBreachMonthCount}개월
+              월말 현금 부족{' '}
+              {report.monthlyRisk.firstCashGapMonth
+                ? monthLabel(report.monthlyRisk.firstCashGapMonth)
+                : '없음'}{' '}
+              · 최소 유지 잔액 미달 {report.monthlyRisk.reserveBreachMonthCount}개월
             </p>
             <p>
-              일별 평가 {report.dailyRisk.riskBasis.from} ~ {report.dailyRisk.riskBasis.to} · 월별
-              평가는 월중 위험을 판정하지 않아요.
+              일별 평가 {dayLabel(report.dailyRisk.riskBasis.from)} ~{' '}
+              {dayLabel(report.dailyRisk.riskBasis.to)} · 월별 평가는 월중 위험을 판정하지 않아요.
             </p>
-            {[
+            {readableLimitations([
               ...report.dailyRisk.riskBasis.limitations,
               ...report.monthlyRisk.riskBasis.limitations,
-            ].map((v, i) => (
+            ]).map((v, i) => (
               <p key={i}>{v}</p>
             ))}
           </details>
@@ -281,17 +298,19 @@ export function ResultFinancialSections({
                   <div>
                     <dt>작년 같은 달 · 실제</dt>
                     <dd className="rc-context-money">
-                      {actual == null ? '자료 없음' : formatManWon(actual)}
+                      {actual == null ? '자료 없음' : <ManWon amount={actual} />}
                     </dd>
                   </div>
                   <div>
                     <dt>이 계획대로 할 때 · 예측</dt>
-                    <dd className="rc-plan-money">{formatManWon(chosen!.netCashFlow)}</dd>
+                    <dd className="rc-plan-money">
+                      <ManWon amount={chosen!.netCashFlow} />
+                    </dd>
                   </div>
                   <div>
                     <dt>계획을 안 할 때 · 예측</dt>
                     <dd className="rc-context-money">
-                      {baseline ? formatManWon(baseline.netCashFlow) : '자료 없음'}
+                      {baseline ? <ManWon amount={baseline.netCashFlow} /> : '자료 없음'}
                     </dd>
                   </div>
                   <div>
@@ -304,7 +323,7 @@ export function ResultFinancialSections({
                       }
                     >
                       {baseline
-                        ? formatManWon(chosen!.netCashFlow - baseline.netCashFlow, true)
+                        ? <ManWon amount={chosen!.netCashFlow - baseline.netCashFlow} signed />
                         : '자료 없음'}
                     </dd>
                   </div>
@@ -371,12 +390,14 @@ export function ResultFinancialSections({
                               {Number(month.month.slice(5))}월
                             </button>
                           </th>
-                          <td>{past == null ? '자료 없음' : formatManWon(past)}</td>
-                          <td>{formatManWon(month.netCashFlow)}</td>
-                          <td>{base ? formatManWon(base.netCashFlow) : '자료 없음'}</td>
+                          <td>{past == null ? '자료 없음' : <ManWon amount={past} />}</td>
+                          <td>
+                            <ManWon amount={month.netCashFlow} />
+                          </td>
+                          <td>{base ? <ManWon amount={base.netCashFlow} /> : '자료 없음'}</td>
                           <td>
                             {base
-                              ? formatManWon(month.netCashFlow - base.netCashFlow, true)
+                              ? <ManWon amount={month.netCashFlow - base.netCashFlow} signed />
                               : '자료 없음'}
                           </td>
                         </tr>
@@ -498,7 +519,11 @@ export function ResultSuggestions({ report }: { report?: SimulationReport }) {
             후보 최저 잔액 {formatWon(suggestion.minimumBalance)} · 변화{' '}
             {formatWon(suggestion.minimumBalanceDelta)}
           </p>
-          {[...(suggestion.tradeoffs ?? []), ...suggestion.evidence, ...suggestion.limitations].map(
+          {[
+            ...(suggestion.tradeoffs ?? []),
+            ...suggestion.evidence,
+            ...readableLimitations(suggestion.limitations),
+          ].map(
             (v, i) => (
               <p key={i}>{v}</p>
             ),

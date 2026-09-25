@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { monthLabel } from '../dashboard/model'
-import { formatManWon } from '../dashboard/format'
+import { formatWon } from '@/shared/lib/money'
+import { manwon } from '@/features/twin/model'
 import type { ComparisonMonth } from './model'
 
 /** SVG geometry only. All financial values have already been calculated by the engine. */
@@ -142,10 +143,13 @@ export function ComparisonChart({
                     ? '선택하기'
                     : ''}
               </span>
-              <span className="rc-month-value">{formatManWon(m.plan.netCashFlow)}</span>
+              {/* 만원 단위로 반올림해 적고, 정확한 원 단위는 title 로 남긴다 (사용자 승인). */}
+              <span className="rc-month-value" title={formatWon(m.plan.netCashFlow)}>
+                {manwon(m.plan.netCashFlow)}
+              </span>
               {i === lowIndex && (
                 <span className="rc-chart-low" style={{ top: y(lowest) - 38 }}>
-                  순현금흐름 최저 {formatManWon(lowest)}
+                  순현금흐름 최저 {manwon(lowest)}
                 </span>
               )}
               <span className="rc-month-label">{Number(m.month.slice(5))}월</span>

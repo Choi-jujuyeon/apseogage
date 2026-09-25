@@ -96,6 +96,13 @@ export const manwon = (value: number | null | undefined) => {
   return `${Math.round(value / 10000).toLocaleString('ko-KR')}만원`
 }
 export const monthLabel = (month: string) => `${Number(month.slice(5))}월`
+/** 분석 기준 시각을 "9월 26일" 로 적는다 (KST). 읽을 수 없으면 null. */
+export function analysisDateLabel(asOf: string | null | undefined) {
+  const at = asOf ? new Date(asOf) : undefined
+  return at && Number.isFinite(at.getTime())
+    ? at.toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' })
+    : null
+}
 export function validVersion(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
@@ -155,6 +162,21 @@ export function checkedTwin(value: Twin, scope: TwinScope, version?: number): Tw
         throw new Error('비용 집계를 확인할 수 없어요.')
       seen.add(row.category)
     }
+  }
+  // 엔진 예정 항목은 표시 전용이다. 없는(이전) 응답은 그대로 통과한다 (S15P21A308-493).
+  if (value.upcomingEstimatedCashflows !== undefined) {
+    if (!Array.isArray(value.upcomingEstimatedCashflows))
+      throw new Error('예정 항목을 확인할 수 없어요.')
+    for (const row of value.upcomingEstimatedCashflows)
+      if (
+        !row ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
+        !['IN', 'OUT'].includes(row.direction) ||
+        !Number.isSafeInteger(row.amount) ||
+        row.amount <= 0 ||
+        typeof row.label !== 'string'
+      )
+        throw new Error('예정 항목을 확인할 수 없어요.')
   }
   return value
 }

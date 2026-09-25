@@ -22,12 +22,12 @@ const channel = (v: string | null) =>
   ({ CARD: '카드', DELIVERY: '배달', EASY_PAY: '간편결제' })[v ?? ''] ?? '출처 미제공'
 const statusName = (v: Settlement['reconciliationStatus']) =>
   ({
-    MATCHED: '대사 완료',
+    MATCHED: '입금 확인됨',
     PENDING: '정산 대기',
-    UNMATCHED: '미대사',
-    AMOUNT_MISMATCH: '금액 차이 · 미확정',
-    DELAYED: '입금 지연 · 미확정',
-    PARTIAL: '부분 대사',
+    UNMATCHED: '입금 확인 전',
+    AMOUNT_MISMATCH: '금액 차이 확인 필요',
+    DELAYED: '입금 지연',
+    PARTIAL: '일부 입금',
   })[v]
 const time = (v: string) =>
   new Intl.DateTimeFormat('ko-KR', {
@@ -119,7 +119,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
     setInvalid(false)
   }
   return (
-    <section className={styles.monthDetail} aria-label="정산·입금 대사">
+    <section className={styles.monthDetail} aria-label="정산·입금 확인">
       <div className={styles.detailTabs}>
         {['요약 리포트', '돈 흐름', '평소와 다른 점'].map((t) => (
           <button
@@ -137,10 +137,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
           <span aria-hidden="true">‹</span>돌아가기
         </button>
         <h1 className={styles.heading}>매출·정산·입금 확인</h1>
-        <p className={styles.note}>
-          현재 원장 기준이에요. 동결된 Twin 거래와는 다르며, 매출·정산 예정·실제 입금을 합산하지
-          않아요.
-        </p>
+        <p className={styles.note}>카드·배달 매출이 언제 통장에 들어오는지 확인해요.</p>
       </div>
       {!scope && (
         <p role="status" className={styles.note}>
@@ -163,7 +160,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
           aria-pressed={tab === 'reconciliations'}
           onClick={() => switchTab('reconciliations')}
         >
-          대사 보정
+          입금 연결 수정
         </button>
       </div>
       {tab === 'settlements' ? (
@@ -233,8 +230,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
           </form>
           {invalid && <p role="alert">매출 시작일이 종료일보다 늦을 수 없어요.</p>}
           <p className={styles.note}>
-            합계는 조회 기간 전체 기준이며 미확정 연결 입금도 포함해요. 입금 합계를 가용 현금으로
-            보지 않아요. 시차는 실제 입금일 − 매출일이에요.
+            합계는 조회 기간 전체 기준이에요. 정산 시차는 매출일부터 입금일까지 걸린 날이에요.
           </p>
         </>
       ) : (
@@ -244,7 +240,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
             주세요. 후보 점수는 확정 판정이 아니에요.
           </p>
           <label className={local.statusFilter}>
-            대사 상태{' '}
+            입금 확인 상태{' '}
             <select
               value={status}
               onChange={(e) => {
@@ -252,8 +248,8 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
                 setPage(1)
               }}
             >
-              <option value="UNMATCHED">미대사·미확정</option>
-              <option value="MATCHED">대사 완료</option>
+              <option value="UNMATCHED">입금 확인 전</option>
+              <option value="MATCHED">입금 확인됨</option>
               <option value="">전체</option>
             </select>
           </label>
@@ -262,7 +258,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
       <div className={styles.scroll}>
         <table className={local.table}>
           <caption className={local.srOnly}>
-            {tab === 'settlements' ? '정산 현황' : '대사 보정 목록'}
+            {tab === 'settlements' ? '정산 현황' : '입금 연결 수정 목록'}
           </caption>
           <thead>
             <tr>
@@ -280,7 +276,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
                   <td>{row.salesDate}</td>
                   <td>
                     <strong>{channel(row.platform)} 매출 정산</strong>
-                    <small>POS 매출 → 정산 예정 · {row.settlementId}</small>
+                    <small>POS 매출 → 정산 예정</small>
                   </td>
                   <td>{statusName(row.reconciliationStatus)}</td>
                   <td>{won(row.expectedSettlementAmount)}</td>
@@ -299,14 +295,13 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
                   <td>{row.expectedAt ?? '예정일 미제공'}</td>
                   <td>
                     <strong>{channel(row.platform)} 정산 예정</strong>
-                    <small>{row.eventId}</small>
                   </td>
                   <td>
                     {row.status === 'MATCHED'
-                      ? '대사 완료'
+                      ? '입금 확인됨'
                       : row.reconciliationId
-                        ? '미확정 연결'
-                        : '미대사'}
+                        ? '연결 확인 필요'
+                        : '입금 확인 전'}
                   </td>
                   <td>{won(row.amount)}</td>
                   <td>
@@ -372,10 +367,6 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
           </button>
         </div>
       </div>
-      <p className={styles.note}>
-        현재 제공 범위는 카드 정산 예정 기준이에요. 카드사별·배달 정산, 분할 입금, 예정에 붙지 않은
-        입금 전체는 아직 확인할 수 없어요.
-      </p>
       {detail && (
         <Modal
           title="정산 상세"
@@ -393,7 +384,7 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
               ['매출일', detail.salesDate],
               ['정산 예정일', detail.expectedSettlementDate],
               ['실제 입금일', detail.actualDepositDate ?? '확인 전'],
-              ['대사 상태', statusName(detail.reconciliationStatus)],
+              ['입금 확인 상태', statusName(detail.reconciliationStatus)],
             ].map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
@@ -404,8 +395,8 @@ function ScopedReview({ scope, onBack, onRebuild, onGoTab }: Props) {
           <p className={styles.note}>
             수수료와 기타 공제를 나눌 자료가 없어 공제액에 함께 표시해요.{' '}
             {detail.cashFlowStatus === 'OBSERVED'
-              ? '확정 대사는 실제 계좌 입금을 현금 기준으로 사용해요.'
-              : '아직 확정 대사가 아니에요. 연결된 입금이 있어도 완료로 보지 않아요.'}
+              ? '입금이 확인된 정산은 실제 통장 입금을 현금 기준으로 사용해요.'
+              : '아직 입금이 확인되지 않았어요. 연결된 입금이 있어도 완료로 보지 않아요.'}
           </p>
         </Modal>
       )}
@@ -514,7 +505,7 @@ function Correction({
     try {
       if (unlink) {
         await settlementApi.unlink(scope, row.reconciliationId!, abort.signal)
-        if (!abort.signal.aborted) onChanged('연결을 해제했어요. 새 Twin 분석이 필요해요.')
+        if (!abort.signal.aborted) onChanged('연결을 해제했어요. 새 분석이 필요해요.')
       } else {
         if (!uncertain || !frozen.current) {
           const input = {
@@ -532,9 +523,9 @@ function Correction({
         if (abort.signal.aborted) return
         onChanged(
           result.status === 'UNMATCHED'
-            ? '이 요청의 연결은 이미 해제됐어요. 다시 조회했으며 새 연결은 별도로 확인해 주세요. 새 Twin 분석이 필요해요.'
+            ? '이 요청의 연결은 이미 해제됐어요. 다시 조회했으며 새 연결은 별도로 확인해 주세요. 새 분석이 필요해요.'
             : result.twinRebuildRequired
-              ? '입금을 연결했어요. 새 Twin 분석이 필요해요.'
+              ? '입금을 연결했어요. 새 분석이 필요해요.'
               : '입금 연결 결과를 확인했어요.',
         )
       }
@@ -548,7 +539,7 @@ function Correction({
         e.body.code === 'RECONCILIATION_NOT_FOUND'
       ) {
         onChanged(
-          '연결이 이미 없거나 변경됐어요. 최신 내역을 확인하고 필요하면 새 Twin 분석을 시작해 주세요.',
+          '연결이 이미 없거나 변경됐어요. 최신 내역을 확인하고 필요하면 새 분석을 시작해 주세요.',
         )
         return
       }
@@ -574,7 +565,7 @@ function Correction({
       description={
         unlink
           ? row.status === 'MATCHED'
-            ? '확정된 연결을 해제하면 다시 대사가 필요해요.'
+            ? '확정된 연결을 해제하면 입금을 다시 확인해야 해요.'
             : '미확정 자동 연결을 해제한 뒤 입금 후보를 다시 확인할 수 있어요.'
           : '후보는 확정 입금이 아니에요. 원본 날짜와 금액을 확인한 뒤 직접 선택해 주세요.'
       }
@@ -598,7 +589,7 @@ function Correction({
                 <span>
                   <strong>{won(c.amount)}</strong> · {time(c.occurredAt)}
                   <small>
-                    후보 점수 {c.score.toFixed(2)} · 매출일부터 {days(c.lagDays)} · {c.eventId}
+                    후보 점수 {c.score.toFixed(2)} · 매출일부터 {days(c.lagDays)}
                   </small>
                 </span>
               </label>

@@ -78,6 +78,32 @@ it('moves and locks a live card without a server save, then hands the board to �
   expect(screen.getByRole('button', {name:/광고 배치 1회차/})).toHaveAccessibleName(/2026-11–2026-12$/)
   expect(screen.getByRole('button', {name:'광고 고정'})).toHaveAttribute('aria-pressed','false')
 })
+it('counts goal months from the engine shortfall, not month-end balance vs target (BR-046)', async () => {
+  // 월말 잔액(123만원대)은 목표(1만원)보다 늘 크다 — 잔액과 비교하면 "12개월 모두 지킴"이 된다.
+  // 엔진은 그 달 순현금흐름으로 판정해 5개월을 미달로 냈다. 결과 화면의 shortfallMonthCount 와 같은 값이어야 한다.
+  const goals = monthly.map((m, i) => ({ month: m.month, targetBalance: 10000, shortfall: i < 5 ? 7000 : 0 }))
+  renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[1,2]}} plans={{card_live:{starts:[1],len:2}}}
+    pct={30} live={{monthly,goals,labels:{card_live:'광고'},locks:{},onConfirm:vi.fn()}} onNext={vi.fn()} />)
+  expect(screen.getByRole('button',{name:/순현금흐름의 30%를 최대한 남기게/})).toBeInTheDocument()
+  expect(screen.queryByText(/매출의 30%/)).not.toBeInTheDocument()
+  expect(screen.getByText('빨간 막대는 그 달 순현금흐름이 기준 순현금흐름의 30% 목표에 못 미친 달이에요.')).toBeVisible()
+  await userEvent.click(screen.getByRole('button',{name:/결과 보기/}))
+  const dialog = screen.getByRole('dialog',{name:'이 배치로 결과를 볼까요?'})
+  expect(within(dialog).getByText('기준 순현금흐름의 30% 남기기')).toBeVisible()
+  expect(within(dialog).getByText('목표 미달 5개월')).toBeVisible()
+  expect(within(dialog).queryByText('12개월 모두 지킴')).not.toBeInTheDocument()
+  // 가장 적은 잔액의 달도 YYYY-MM 이 아니라 화면 표기로 보인다
+  expect(within(dialog).getByText('+123만원 · 2026년 9월')).toBeVisible()
+  expect(within(dialog).queryByText(/2026-09/)).not.toBeInTheDocument()
+})
+it('reports all months kept when the engine finds no shortfall, even if the target exceeds the month-end balance', async () => {
+  const goals = monthly.map((m) => ({ month: m.month, targetBalance: 99_000_000, shortfall: 0 }))
+  renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[1,2]}} plans={{card_live:{starts:[1],len:2}}}
+    pct={30} live={{monthly,goals,labels:{card_live:'광고'},locks:{},onConfirm:vi.fn()}} onNext={vi.fn()} />)
+  await userEvent.click(screen.getByRole('button',{name:/결과 보기/}))
+  const dialog = screen.getByRole('dialog',{name:'이 배치로 결과를 볼까요?'})
+  expect(within(dialog).getByText('12개월 모두 지킴')).toBeVisible()
+})
 it('retains original placement controls with actual money/months and disables edits while calculating', () => {
   renderPrototype(
     <prototypeWindow.SimPlace

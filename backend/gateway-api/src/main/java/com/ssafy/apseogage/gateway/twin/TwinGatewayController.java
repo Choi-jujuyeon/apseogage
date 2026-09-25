@@ -141,7 +141,9 @@ public class TwinGatewayController {
             b==null?t.limitations():b.limitations(),t.createdAt(),t.currentCash(),t.dataRange(),t.confidence(),t.recurringOutflows(),t.recurringInflows(),
             t.scheduledCashflows(),t.settlementPattern(),t.assumptions(),t.versions(),t.sourceWatermark(),t.diagnostic(),
             BaselineComposition.readiness(t.readiness(),t.limitations()),b==null?new Calculation("NOT_REQUESTED",false):b.calculation(),
-            t.estimatedAssumptions(),t.estimationProvenance());
+            t.estimatedAssumptions(),t.estimationProvenance(),
+            // 이 필드가 없는 이전 Financial 응답은 빈 목록이다.
+            t.upcomingEstimatedCashflows()==null?java.util.List.of():t.upcomingEstimatedCashflows());
         dynamicHeaders(response,t.twinVersion());return publicBody;
     }
     /** Version ETag is an edit token; asynchronous calculation state is never a conditional GET validator. */

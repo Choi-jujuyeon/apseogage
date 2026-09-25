@@ -3,7 +3,10 @@ import { useAlerts } from './useAlerts'
 import type { Alert, AlertDetail } from './api'
 import {
   alertDate,
+  amountLabel,
+  baselineSentence,
   metricLabel,
+  ratioRuleSentence,
   ruleValue,
   percent,
   severityLabel,
@@ -53,6 +56,15 @@ export function AlertStatus({
 }
 
 function SourceDetail({ data }: { data: AlertDetail }) {
+  // 변화 줄에 이미 보인 전후 금액은 근거 목록에서 다시 적지 않는다.
+  const shown = new Set(
+    data.changes.filter((c) => c.unit === 'KRW').flatMap((c) => [c.before, c.after]),
+  )
+  const evidence = data.evidence.filter((item) => !shown.has(item.amount))
+  const baseline = data.detector
+    ? baselineSentence(data.detector.baselineWindow, data.detector.sampleCount)
+    : '평소 값과 비교한 추가 정보는 없어요.'
+  const target = targetMessage(data.relatedRef)
   return (
     <div
       style={{
@@ -72,45 +84,42 @@ function SourceDetail({ data }: { data: AlertDetail }) {
           </strong>
         </span>
       ))}
-      {data.evidence.length ? (
-        data.evidence.map((item, index) => (
-          <span key={index} style={muted}>
-            {item.label}: {won(item.amount)}
-          </span>
-        ))
-      ) : (
-        <span style={muted}>추가 근거 자료는 제공되지 않았어요.</span>
-      )}
-      <span style={muted}>데이터 버전: {data.twinVersion ?? '미제공'}</span>
-      <span style={muted}>적용 기준</span>
-      {data.appliedRule.conditions.map((condition, index) => (
+      {evidence.map((item, index) => (
         <span key={index} style={muted}>
-          {metricLabel(condition.metric)} ·{' '}
-          {condition.operator === 'NOT_EQUAL' && condition.metric === 'SETTLEMENT_AMOUNT'
-            ? '예정액과 입금액이 다름'
-            : condition.operator === 'RELATIVE_DROP_AT_LEAST'
-            ? `${Math.round(Number(condition.value) * 1000) / 10}% 이상 감소`
-            : `${{ CHANGED_TO: '판정 변경', APPEARED: '새로 발생', MOVED_EARLIER: '더 이른 달로 변경', GREATER_THAN_OR_EQUAL: '이상', LESS_THAN_OR_EQUAL: '이하', NOT_EQUAL: '일치하지 않음' }[condition.operator]} ${ruleValue(condition.metric, condition.value, condition.unit)}`}
+          {item.label}: {won(item.amount)}
         </span>
       ))}
-      {data.detector ? (
-        <span style={muted}>
-          {data.detector.name} · {data.detector.version}
-          {data.detector.baselineWindow ? ` · ${data.detector.baselineWindow}` : ''}
-          {data.detector.sampleCount != null ? ` · 표본 ${data.detector.sampleCount}` : ''}
-          {data.detector.minimumSamples != null
-            ? ` · 최소 표본 ${data.detector.minimumSamples}`
-            : ''}
-        </span>
-      ) : (
-        <span style={muted}>평소 값과 비교한 추가 정보는 없어요.</span>
+      {!data.changes.length && !evidence.length && (
+        <span style={muted}>추가 근거 자료는 제공되지 않았어요.</span>
       )}
-      {data.causeEventIds.length ? (
-        <span style={muted}>원인 이벤트: {data.causeEventIds.join(', ')}</span>
-      ) : null}
-      <span role="status" style={muted}>
-        {targetMessage(data.relatedRef)}
-      </span>
+      <span style={muted}>알림 기준</span>
+      {data.appliedRule.conditions.map((condition, index) => {
+        const ratio =
+          condition.unit === 'RATIO' &&
+          !['MATERIAL_COST_RATIO', 'EXPENSE_AMOUNT'].includes(condition.metric)
+            ? ratioRuleSentence(condition.operator, condition.value)
+            : null
+        return (
+          <span key={index} style={muted}>
+            {ratio ?? (
+              <>
+                {metricLabel(condition.metric)} ·{' '}
+                {condition.operator === 'NOT_EQUAL' && condition.metric === 'SETTLEMENT_AMOUNT'
+                  ? '예정액과 입금액이 다름'
+                  : condition.operator === 'RELATIVE_DROP_AT_LEAST'
+                  ? `${Math.round(Number(condition.value) * 1000) / 10}% 이상 감소`
+                  : `${{ CHANGED_TO: '판정 변경', APPEARED: '새로 발생', MOVED_EARLIER: '더 이른 달로 변경', GREATER_THAN_OR_EQUAL: '이상', LESS_THAN_OR_EQUAL: '이하', NOT_EQUAL: '일치하지 않음' }[condition.operator]} ${ruleValue(condition.metric, condition.value, condition.unit)}`}
+              </>
+            )}
+          </span>
+        )
+      })}
+      {baseline && <span style={muted}>{baseline}</span>}
+      {target && (
+        <span role="status" style={muted}>
+          {target}
+        </span>
+      )}
     </div>
   )
 }
@@ -197,51 +206,56 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
           </span>
         </span>
       </span>
-      <span style={{ display: 'flex', alignItems: 'flex-end', gap: 14 }}>
-        <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span style={muted}>이전과 차이</span>
+      {(diff !== null || alert.changeRate != null) && (
+        <span style={{ display: 'flex', alignItems: 'flex-end', gap: 14 }}>
+          {diff !== null && (
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <span style={muted}>이전과 차이</span>
+              <span
+                style={{
+                  font: '700 30px/1.1 var(--font-num)',
+                  fontVariantNumeric: 'tabular-nums',
+                  letterSpacing: '-.02em',
+                  color,
+                }}
+              >
+                {`${diff > 0 ? '+' : ''}${won(diff)}`}
+              </span>
+            </span>
+          )}
+          {alert.changeRate != null && (
+            <span style={{ paddingBottom: 5, font: 'var(--fw-bold) 14px/1 var(--font-num)', color }}>
+              {percent(alert.changeRate)}
+            </span>
+          )}
+        </span>
+      )}
+      {(alert.previousValue || alert.currentValue) && (
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <span style={{ ...muted, fontWeight: 700 }}>이전 결과와 비교</span>
           <span
             style={{
-              font: '700 30px/1.1 var(--font-num)',
-              fontVariantNumeric: 'tabular-nums',
-              letterSpacing: '-.02em',
-              color,
+              minHeight: 130,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: 10,
+              borderBottom: '1px solid var(--line-soft)',
             }}
           >
-            {diff === null ? '미제공' : `${diff > 0 ? '+' : ''}${won(diff)}`}
+            {alert.previousValue && (
+              <span style={muted}>
+                {`${amountLabel(alert.previousValue.label, '이전')}: ${won(alert.previousValue.amount)}`}
+              </span>
+            )}
+            {alert.currentValue && (
+              <span style={muted}>
+                {`${amountLabel(alert.currentValue.label, '현재')}: ${won(alert.currentValue.amount)}`}
+              </span>
+            )}
           </span>
         </span>
-        {alert.changeRate != null && (
-          <span style={{ paddingBottom: 5, font: 'var(--fw-bold) 14px/1 var(--font-num)', color }}>
-            {percent(alert.changeRate)}
-          </span>
-        )}
-      </span>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <span style={{ ...muted, fontWeight: 700 }}>이전 결과와 비교</span>
-        <span
-          style={{
-            minHeight: 130,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            gap: 10,
-            borderBottom: '1px solid var(--line-soft)',
-          }}
-        >
-          <span style={muted}>
-            {alert.previousValue
-              ? `이전 · ${alert.previousValue.label}: ${won(alert.previousValue.amount)}`
-              : '이전 값 미제공'}
-          </span>
-          <span style={muted}>
-            {alert.currentValue
-              ? `현재 · ${alert.currentValue.label}: ${won(alert.currentValue.amount)}`
-              : '현재 값 미제공'}
-          </span>
-          <span style={muted}>날짜별 변화와 평소 범위 자료는 없어요.</span>
-        </span>
-      </span>
+      )}
       <span
         style={{
           display: 'flex',
@@ -259,20 +273,6 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
           }}
         >
           {alert.body}
-        </span>
-        <span style={{ display: 'flex', gap: 9 }}>
-          <span style={{ width: 3, flex: '0 0 auto', background: color }} />
-          <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <span style={{ ...muted, fontWeight: 700 }}>현금에 미치는 영향</span>
-            <span
-              style={{
-                font: 'var(--fw-bold) var(--fs-sm)/1.7 var(--font-ui)',
-                color: 'var(--text-title)',
-              }}
-            >
-              이번 달 현금 영향과 변화 지속 기간은 미제공이에요.
-            </span>
-          </span>
         </span>
       </span>
       {selected && (
@@ -433,14 +433,16 @@ export function AlertPreview({ onOpen }: { onOpen: (id: string) => void }) {
               >
                 {a.title}
               </span>
-              <span
-                style={{
-                  font: 'var(--fw-bold) 20px/1.2 var(--font-num)',
-                  color: a.severity === 'INFO' ? '#1B62D4' : '#D92D20',
-                }}
-              >
-                {a.changeRate != null ? percent(a.changeRate) : '변화율 미제공'}
-              </span>
+              {a.changeRate != null && (
+                <span
+                  style={{
+                    font: 'var(--fw-bold) 20px/1.2 var(--font-num)',
+                    color: a.severity === 'INFO' ? '#1B62D4' : '#D92D20',
+                  }}
+                >
+                  {percent(a.changeRate)}
+                </span>
+              )}
             </button>
           ))}
       </div>

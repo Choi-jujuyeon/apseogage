@@ -3,7 +3,7 @@ import { categoryLabels } from '@/features/transaction-review/model'
 import { useQuery } from '@tanstack/react-query'
 import { twinApi } from './api'
 import { useTwinScope } from './useTwin'
-import { money, twinScopeKey } from './model'
+import { analysisDateLabel, money, twinScopeKey } from './model'
 import type { MonthCursor } from './monthSelection'
 import styles from './twin.module.css'
 
@@ -89,7 +89,9 @@ function MonthContent({
         </h1>
         {cursor && (
           <p className={styles.note}>
-            분석 당시 자료 · {data?.asOf?.slice(0, 10) ?? '분석 날짜 확인 중'}
+            {data?.asOf
+              ? `${analysisDateLabel(data.asOf) ?? data.asOf.slice(0, 10)} 분석 기준`
+              : '분석 날짜 확인 중'}
           </p>
         )}
         <button
@@ -97,7 +99,7 @@ function MonthContent({
           disabled={!allowed || !onSettlement}
           onClick={onSettlement}
         >
-          현재 정산·입금 대사 확인
+          정산·입금 확인
         </button>
       </div>
       <div className={styles.detailSummary}>
@@ -155,7 +157,6 @@ function MonthContent({
                 </span>
                 <span role="cell">
                   <strong>{row.displayName ?? '표시명 미제공'}</strong>
-                  <small className={styles.note}>분석 당시 거래</small>
                 </span>
                 <span role="cell">
                   {row.category == null
@@ -195,7 +196,7 @@ function MonthContent({
           </p>
         )}
         {data?.items.length === 0 && (
-          <p className={styles.detailMessage}>분석 당시 자료에 선택 조건의 거래가 없어요.</p>
+          <p className={styles.detailMessage}>이 달에는 선택한 조건의 거래가 없어요.</p>
         )}
         <div className={styles.detailPaging}>
           <span className={styles.note}>

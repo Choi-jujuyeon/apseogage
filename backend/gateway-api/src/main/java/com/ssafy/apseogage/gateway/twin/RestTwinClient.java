@@ -184,6 +184,20 @@ public class RestTwinClient {
                 || validScheduledReference(scheduled.path("scheduledCashflowId").asText(""))))throw unavailable();
         }
         object(node,"dataRange");object(node,"confidence");object(node,"versions");
+        if(node.has("upcomingEstimatedCashflows"))
+            for(JsonNode upcoming:array(node,"upcomingEstimatedCashflows"))validateUpcoming(upcoming);
+    }
+    private static final java.util.Map<String,String> UPCOMING_DIRECTIONS=java.util.Map.of("LOAN_REPAYMENT","OUT","CARD_BILL","OUT",
+        "TAX","OUT","SCHEDULED_EXPENSE","OUT","SETTLEMENT","IN");
+    /** 표시 전용 엔진 예정 항목: 실제 날짜, 허용 kind 와 방향 일치, 양의 안전 정수 금액, 짧은 이름 (S15P21A308-493). */
+    private static void validateUpcoming(JsonNode upcoming) {
+        requiredWholeWon(upcoming,"amount");text(upcoming,"label");
+        String date=upcoming.path("date").asText("");
+        if(upcoming.path("amount").longValue()<=0 || upcoming.path("label").asText().length()>100
+            || !UPCOMING_DIRECTIONS.getOrDefault(upcoming.path("kind").asText(""),"").equals(upcoming.path("direction").asText(""))
+            || !upcoming.path("date").isTextual() || !date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))throw unavailable();
+        try {java.time.LocalDate.parse(date);}
+        catch(java.time.DateTimeException invalid){throw unavailable();}
     }
     private static boolean validScheduledReference(String reference) {
         if(reference.matches("cfe_[0-9A-HJKMNP-TV-Z]{26}"))return true;

@@ -79,6 +79,44 @@ class ApprovedBaselineStorageTest {
         assertThat(json.writeValueAsString(view)).doesNotContain("approvedByUserId","confirmedAt","confirmations");
         assertThatThrownBy(()->baselines.insertEstimated(id,input,estimatedProjection,estimate)).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
     }
+    /** 돈 흐름 "나갈 돈·들어올 돈" 은 동결된 futureCash 의 주요 예정만 받는다 (S15P21A308-493). */
+    @Test void twinViewListsFrozenMajorEstimatedCashOnlyWhenDailyReady() {
+        for(boolean daily:new boolean[]{true,false}) {
+            var s=scope();var created=writer.create(s,"INITIAL_SYNC");long id=created.twinVersionId();
+            var input=json.readValue(jdbc.queryForObject("SELECT input_snapshot::text FROM financial.financial_twin_baseline WHERE twin_version_id=?",String.class,id),BaselineInput.class);
+            var projection=baselines.find(id).orElseThrow();var base=YearMonth.from(input.asOf().atZone(ZoneId.of("Asia/Seoul")));
+            var today=input.asOf().atZone(ZoneId.of("Asia/Seoul")).toLocalDate();
+            var calculation=new CalculationBaselineAssumptions(1,base.atDay(1),base.plusMonths(11).atEndOfMonth(),
+                    new CalculationBaselineAssumptions.Revenue(SourceScope.POS_ONLY,null,Map.of(),List.of(),null),List.of(),List.of(),List.of(),null);
+            var future=List.of(
+                    new ApprovedBaselineProjection.FutureCash("cash-sales:"+today.plusDays(1),today.plusDays(1),"IN",300,"SALES"),
+                    new ApprovedBaselineProjection.FutureCash("loan-principal:loan-1",today.plusDays(10),"OUT",1000,"LOAN_PRINCIPAL"),
+                    new ApprovedBaselineProjection.FutureCash("loan-interest:loan-1",today.plusDays(10),"OUT",25,"LOAN_INTEREST"),
+                    new ApprovedBaselineProjection.FutureCash("settlement:stl-1",today.plusDays(3),"IN",700,"SALES"),
+                    new ApprovedBaselineProjection.FutureCash("tax:tax-1",today.plusDays(31),"OUT",500,"TAX"));
+            var basis=projection.forecastBasis();var hash="b".repeat(64);
+            var estimatedProjection=new BaselineProjection(new BaselineProjection.ForecastBasis(basis.asOf(),basis.baseMonth(),basis.modelVersion(),hash,
+                    basis.trainingPeriod(),basis.model(),basis.validation(),basis.selectionReason(),basis.sourceScope(),basis.dataQuality(),basis.limitations(),
+                    basis.dataProvenance(),basis.heldCardEvidence()),projection.monthlyBaseline(),projection.costComponents(),
+                    projection.baselineOperatingExpenseMonthly(),projection.profitabilityMonthly(),projection.diagnostic());
+            var estimate=new FrozenEstimatedBaseline(3,calculation,hash,basis.modelVersion(),input.asOf(),
+                    FrozenEstimatedBaseline.Origin.SYSTEM_ESTIMATED,7,"estimated-upcoming",999,
+                    new ApprovedBaselineProjection.Readiness(daily,daily,List.of()),future,
+                    List.of(new FrozenEstimatedBaseline.ItemEvidence("revenue",FrozenEstimatedBaseline.Origin.SYSTEM_ESTIMATED,"OBSERVATIONS",
+                            List.of(new FrozenEstimatedBaseline.SourceReference("public_source",input.asOf())),List.of("ESTIMATE"))));
+            jdbc.update("DELETE FROM financial.financial_twin_baseline WHERE twin_version_id=?",id);
+            baselines.insertEstimated(id,input,estimatedProjection,estimate);
+            var view=json.valueToTree(views.twin(new com.ssafy.apseogage.financial.common.web.InternalContext(7,s.businessId(),s.storeId(),"gateway-api"),created.versionNo()));
+            var upcoming=view.path("upcomingEstimatedCashflows");
+            assertThat(upcoming.isArray()).isTrue();
+            if(!daily){assertThat(upcoming).isEmpty();continue;}
+            assertThat(upcoming.toString()).isEqualTo("[{\"date\":\""+today.plusDays(3)+"\",\"direction\":\"IN\",\"amount\":700,\"kind\":\"SETTLEMENT\",\"label\":\"카드·배달 정산 입금\"},"
+                    +"{\"date\":\""+today.plusDays(10)+"\",\"direction\":\"OUT\",\"amount\":1025,\"kind\":\"LOAN_REPAYMENT\",\"label\":\"대출 상환\"}]");
+            // 같은 버전은 같은 목록이다 — 조회 시점에 다시 계산하지 않는다.
+            assertThat(json.valueToTree(views.twin(new com.ssafy.apseogage.financial.common.web.InternalContext(7,s.businessId(),s.storeId(),"gateway-api"),created.versionNo()))
+                    .path("upcomingEstimatedCashflows")).isEqualTo(upcoming);
+        }
+    }
     @Test void saveAndExactReplayFreezeFirstReserveAndActorAndReturnBeforeVersionCheck() {
         var s=scope();writer.create(s,"INITIAL_SYNC");var key=UUID.randomUUID();
         var first=service.save(s,7,1,key,100,assumptions(),"first");

@@ -22,10 +22,11 @@ it('removes the assumptions toolbar from the store analysis result too', () => {
   expect(screen.queryByText(/가정 확인·수정|계산 상태·자료 범위|확인된 자료 출처/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '거래 확인하러 가기' })).toBeEnabled()
 })
-function state() {
+function state(twin: object = {}) {
   vi.mocked(useTwin).mockReturnValue({
     data: {
       twin: {
+        ...twin,
         baseDate: '2026-09-22',
         diagnostic: {
           analysisStart: '2025-10-01',
@@ -64,6 +65,21 @@ it('titles the selected month detail without an AI or static summary heading and
   expect(
     screen.queryByText(/12개월 예상 매출과 자료 범위|가정 확인·수정|계산 상태·자료 범위/),
   ).not.toBeInTheDocument()
+})
+it('passes the engine-known upcoming items of the frozen twin into the 30-day cards', () => {
+  state({
+    upcomingEstimatedCashflows: [
+      { date: '2026-10-20', direction: 'OUT', amount: 1125000, kind: 'LOAN_REPAYMENT', label: '대출 상환' },
+    ],
+  })
+  render(<QueryClientProvider client={new QueryClient()}><TwinDiagnosticFlow /></QueryClientProvider>)
+  const out = screen.getByRole('region', { name: '앞으로 30일 나갈 돈' })
+  expect(out).toHaveTextContent('대출 상환예상')
+  expect(out).toHaveTextContent('-1,125,000원')
+  expect(out).not.toHaveTextContent('현재 등록된 지급 예정이 없어요.')
+  expect(screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })).toHaveTextContent(
+    '현재 등록된 입금 예정이 없어요.',
+  )
 })
 it('offers a retry without the removed error paragraph or fabricated totals', () => {
   const refresh = vi.fn()

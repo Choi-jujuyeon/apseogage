@@ -88,11 +88,10 @@ it('enters planned management, shows honest calculation warning and empty/list/r
   mount(onBack)
   const user = userEvent.setup()
   expect(
-    screen.getByText(/단건·매월 예정은 새 분석을 만들고 가정을 확인한 뒤 12개월 예상 계산에 반영/),
+    screen.getByText(
+      '저장한 예정은 다음 분석부터 12개월 예상에 반영돼요. 이미 잡힌 비용과 겹치지 않는지 확인해 주세요.',
+    ),
   ).toBeInTheDocument()
-  expect(screen.getByText(/저장은 분석 완료를 뜻하지 않습니다/)).toBeInTheDocument()
-  expect(screen.getByText(/과거 분석 결과는 유지/)).toBeInTheDocument()
-  expect(screen.getByText(/기존 비용과 중복되는 예정 지출은 확인이 필요/)).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: '다시 시도' }))
   expect(await screen.findByText(/등록된 예정 수입·지출이 없습니다/)).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: /돌아가기/ }))

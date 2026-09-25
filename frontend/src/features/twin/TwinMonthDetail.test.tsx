@@ -141,8 +141,17 @@ it('renders retrieval error without old rows or sample values', async () => {
 it('offers current settlement review separately from frozen transactions', async () => {
   mount()
   expect(
-    await screen.findByRole('button', { name: '현재 정산·입금 대사 확인' }),
+    await screen.findByRole('button', { name: '정산·입금 확인' }),
   ).toBeInTheDocument()
+})
+
+it('states the analysis date in words and drops the per-row analysis tag', async () => {
+  mount()
+  // asOf 2026-09-16T03:00Z 는 KST 9월 16일이다.
+  expect(await screen.findByText('9월 16일 분석 기준')).toBeInTheDocument()
+  expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
+  expect(screen.queryByText(/분석 당시/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/대사/)).not.toBeInTheDocument()
 })
 
 it.each([

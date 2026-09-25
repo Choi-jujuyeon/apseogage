@@ -416,7 +416,13 @@ export function PrototypeAiChat() {
       setCategoryNotice(null)
     }
   }
-  const suggestions = chat.context?.suggestedQuestions ?? []
+  // 서버 추천 질문은 달을 "2026-08" 로 적는다. 사장님 말로 "8월"(다른 해면 "2025년 8월")로 바꿔 보여주고 보낸다.
+  const thisYear = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 4)
+  const suggestions = (chat.context?.suggestedQuestions ?? []).map((q) =>
+    q.replace(/^(\d{4})-(\d{2}) /, (_, year: string, month: string) =>
+      `${year === thisYear ? '' : `${year}년 `}${Number(month)}월 `,
+    ),
+  )
   const categories =
     page === 0
       ? [

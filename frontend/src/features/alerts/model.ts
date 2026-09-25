@@ -38,12 +38,43 @@ export function sourceValue(value: string | number | null, unit: string) {
       : String(value)
 }
 export function targetMessage(ref: AlertDetail['relatedRef']) {
-  if (!ref) return '연결된 대상이 없어요.'
+  if (!ref) return null
   if (ref.available === false) return '관련 대상을 더 이상 확인할 수 없어요.'
   return ref.type === 'SIMULATION_RESULT'
     ? '관련 결과 상세 연결을 준비하고 있어요.'
     : '관련 대상 상세 연결을 준비하고 있어요.'
 }
+
+/** 탐지기가 비교한 기준을 문장으로 적는다. 탐지기 이름·버전 코드는 화면에 내지 않는다 (OQ-060). */
+export function baselineSentence(window: string | undefined, samples: number | undefined) {
+  const counted: Record<string, (n: string) => string> = {
+    RECENT_4W_SAME_WEEKDAY: (n) => `최근 4주 같은 요일${n}과 비교했어요.`,
+    PREVIOUS_28D_CATEGORY: (n) => `직전 28일 같은 분류 지출${n}과 비교했어요.`,
+  }
+  const fixed: Record<string, string> = {
+    PREVIOUS_CONFIRMED_VERSION: '이전에 확인한 금액과 비교했어요.',
+    SETTLEMENT_DUE_DATE: '정산 예정일과 비교했어요.',
+    SETTLEMENT_RECONCILIATION: '정산 예정액과 비교했어요.',
+    PREMONTH_FROZEN_BASELINE: '달이 시작되기 전 예상과 비교했어요.',
+    PREVIOUS_COMPLETE_MONTH: '지난달과 비교했어요.',
+  }
+  const count = samples != null ? ` ${samples}번` : ''
+  if (window && counted[window]) return counted[window](count)
+  if (window && fixed[window]) return fixed[window]
+  return samples != null ? `평소 값 ${samples}번과 비교했어요.` : null
+}
+/** 비율 조건을 사장님 말로 적는다. 방향을 알 수 없으면 null 이고, 호출자가 기존 표기를 쓴다. */
+export function ratioRuleSentence(operator: string, value: string | number) {
+  const ratio = Number(value)
+  const size = `${Math.round(Math.abs(ratio) * 1000) / 10}%`
+  if (operator === 'LESS_THAN_OR_EQUAL' && ratio < 0) return `평소보다 ${size} 이상 줄면 알려드려요`
+  if (operator === 'GREATER_THAN_OR_EQUAL' && ratio > 0)
+    return `평소보다 ${size} 이상 늘면 알려드려요`
+  return null
+}
+/** 이상 탐지 알림의 기본 라벨만 바꾼다. 다른 알림의 라벨(예: 최저 월말 잔액)은 그대로 둔다. */
+export const amountLabel = (label: string, fallback: string) =>
+  label === '비교 기준' ? '평소' : label === '현재 값' ? '이번' : `${fallback} · ${label}`
 
 export function ruleValue(metric: string, value: string | number, unit: string) {
   if (unit === 'RATIO' && metric === 'MATERIAL_COST_RATIO') return `${percent(Number(value))}p`

@@ -271,6 +271,16 @@ class OpenApiSpecTest {
         assertThat(schemas.path("TwinCostComponent").path("properties").path("amount").path("type").toString())
             .contains("integer","null");
         assertThat(schemas.path("TwinViewResponse").path("properties").path("diagnostic").toString()).contains("TwinDiagnostic");
+        // 표시 전용 엔진 예정 항목 (S15P21A308-493): cfe_ 예정과 다른 스키마, 필드 전부 필수, kind 허용 목록.
+        assertThat(schemas.path("TwinViewResponse").path("properties").path("upcomingEstimatedCashflows").path("items").path("$ref").asText())
+            .endsWith("TwinUpcomingEstimatedCashflow");
+        var upcoming=schemas.path("TwinUpcomingEstimatedCashflow");
+        assertThat(upcoming.path("required").toString()).contains("date","direction","amount","kind","label");
+        assertThat(upcoming.path("properties").path("amount").path("type").asText()).isEqualTo("integer");
+        assertThat(upcoming.path("properties").path("date").path("format").asText()).isEqualTo("date");
+        assertThat(upcoming.path("properties").path("kind").path("enum").toString())
+            .contains("LOAN_REPAYMENT","CARD_BILL","TAX","SCHEDULED_EXPENSE","SETTLEMENT").doesNotContain("SALES","PURCHASE");
+        assertThat(upcoming.path("properties").has("sourceKey")).isFalse();
         for(String field:new String[]{"actualCashIn","actualCashOut","actualNetCashFlow","currentCashBalance",
                 "remainingFixedCost","taxReserve","availableCash"})
             assertThat(schemas.path("TwinDiagnostic").path("properties").path(field).path("type").toString())

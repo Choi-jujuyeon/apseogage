@@ -111,7 +111,7 @@ export function ObservedCashChart({ rows, month }: { rows: ObservedCashDay[]; mo
           누적 <b>{money(active.cumulative)}</b>
         </span>
       </div>
-      <p className={styles.note}>관측된 거래만 합산한 흐름으로, 통장 잔액과는 달라요.</p>
+      <p className={styles.note}>연결한 계좌 거래만 합산한 흐름으로, 통장 잔액과는 달라요.</p>
     </div>
   )
 }

@@ -320,7 +320,7 @@ describe('public partial Twin', () => {
             })
           : previous(url, init)
     mount(<TwinDiagnosticFlow />)
-    expect(await screen.findByRole('list', { name: '2026-09 관측 지출 구성' })).toHaveTextContent(
+    expect(await screen.findByRole('list', { name: '2026-09 지출 구성' })).toHaveTextContent(
       '인건비',
     )
     // 현금 행은 프로토타입처럼 만원 단위, 평균 비교는 많아요/적어요 와 색으로 (S15P21A308-492).
@@ -353,14 +353,14 @@ describe('public partial Twin', () => {
     // 내보내지도, 별도 안내 줄을 붙이지도 않는다 — 잔액·거래의 계좌 범위가 다를 수 있다.
     expect(screen.queryByText(/시작 잔액|이전부터 있던 잔액/)).not.toBeInTheDocument()
     // 카드 합계와 행 금액 둘 다 부호를 붙여 표시된다. 기준일(9.16) 이전 미정산 행은 목록에 없다.
-    const incoming = screen.getByRole('region', { name: '들어올 돈' })
+    const incoming = screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })
     expect(within(incoming).getAllByText('+54,321원')).toHaveLength(2)
     expect(screen.queryByText(/98,765원/)).not.toBeInTheDocument()
     expect(within(incoming).getByText('9.16')).toBeInTheDocument()
     expect(within(incoming).getByText('오늘')).toBeInTheDocument()
     expect(within(incoming).getByText('매출')).toBeInTheDocument()
     expect(within(incoming).queryByText(/예정 금액|정산 확인/)).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '이번 달 나갈 돈' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: '앞으로 30일 나갈 돈' })).toHaveTextContent(
       '현재 등록된 지급 예정이 없어요.',
     )
     expect(screen.queryByText('지금 마음 편히 쓸 수 있는 돈')).not.toBeInTheDocument()
@@ -952,8 +952,31 @@ describe('public partial Twin', () => {
     expect(await screen.findByText('199원')).toBeInTheDocument()
     expect(screen.getByText('미분류 601원')).toBeInTheDocument()
     expect(screen.getByText('75%')).toBeInTheDocument()
-    expect(screen.getByText('관측 유입의 60.0%')).toBeInTheDocument()
+    expect(screen.getByText('들어온 돈의 60.0%')).toBeInTheDocument()
     expect(screen.queryByText('분류별 집계 미제공')).not.toBeInTheDocument()
+  })
+  it.each([
+    [2, true],
+    [0, false],
+  ])('shows the recurring item row only when there are recurring items: %s', async (count, shown) => {
+    const previous = route
+    route = (url, init) =>
+      url.endsWith('/twins/current')
+        ? json({
+            ...twinFixture,
+            diagnostic: { ...twinFixture.diagnostic, recurringPatternCount: count },
+          })
+        : previous(url, init)
+    mount(<TwinReport />)
+    await screen.findByText('월평균 들어오는 돈')
+    if (shown) {
+      expect(screen.getByText('반복으로 잡힌 항목')).toBeInTheDocument()
+      expect(screen.getByText(`${count}개`)).toBeInTheDocument()
+    } else {
+      expect(screen.queryByText('반복으로 잡힌 항목')).not.toBeInTheDocument()
+      expect(screen.queryByText('저장된 반복 흐름 기준')).not.toBeInTheDocument()
+      expect(screen.queryByText('0개')).not.toBeInTheDocument()
+    }
   })
   it.each([{ categories: null }, { categories: [] }])(
     'distinguishes missing categories from confirmed zero outflows: $categories',
@@ -996,6 +1019,29 @@ describe('public partial Twin', () => {
           },
         })
       await expect(twinApi.current(scope)).rejects.toThrow()
+    },
+  )
+  // 엔진 예정 항목(S15P21A308-493): 필드가 없는 이전 응답은 그대로 읽고, 금액은 양의 안전 정수만 받는다.
+  it('reads an older twin without upcoming estimated cashflows and a valid list as is', async () => {
+    route = () => json(twinFixture)
+    expect((await twinApi.current(scope)).upcomingEstimatedCashflows).toBeUndefined()
+    const upcoming = [
+      { date: '2026-10-20', direction: 'OUT', amount: 1125000, kind: 'LOAN_REPAYMENT', label: '대출 상환' },
+    ]
+    route = () => json({ ...twinFixture, upcomingEstimatedCashflows: upcoming })
+    expect((await twinApi.current(scope)).upcomingEstimatedCashflows).toEqual(upcoming)
+  })
+  it.each([0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1, '1000'])(
+    'rejects upcoming estimated amount %s',
+    async (amount) => {
+      route = () =>
+        json({
+          ...twinFixture,
+          upcomingEstimatedCashflows: [
+            { date: '2026-10-20', direction: 'OUT', amount, kind: 'LOAN_REPAYMENT', label: '대출 상환' },
+          ],
+        })
+      await expect(twinApi.current(scope)).rejects.toThrow('예정 항목')
     },
   )
   it.each([0.5, Infinity, Number.MAX_SAFE_INTEGER + 1, '1000', undefined])(
@@ -1332,7 +1378,7 @@ describe('public partial Twin', () => {
     mount(<PrototypeV7App />)
     expect(await screen.findByRole('button', { name: '분석 다시 확인' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: '평소와 다른 점' }))
-    expect(await screen.findByText('새로 확인할 변화 알림이 0건 있어요.')).toBeInTheDocument()
+    expect(await screen.findByText('새로 확인할 알림이 없어요.')).toBeInTheDocument()
     expect(screen.queryByText('시뮬레이션을 준비하고 있어요')).not.toBeInTheDocument()
   })
   it('keeps a failed-job retry UUID through a transient failure and reload', async () => {
@@ -1565,7 +1611,9 @@ describe('낡은 Twin 버전 복구', () => {
     pinTo(18)
     mount(<TwinReport />)
 
-    expect(await screen.findByText(/분석 결과\(Twin 18\) 기준으로 보고 있어요/)).toBeInTheDocument()
+    // 버전 번호 대신 그 분석의 기준 날짜로 말한다 (asOf 2026-09-16T03:00Z = KST 9월 16일).
+    expect(await screen.findByText(/9월 16일 분석 기준이에요\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Twin/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '최신 기준으로 보기' })).toBeInTheDocument()
   })
 
@@ -1574,7 +1622,7 @@ describe('낡은 Twin 버전 복구', () => {
     mount(<TwinReport />)
 
     await screen.findByText('월평균 들어오는 돈')
-    expect(screen.queryByText(/기준으로 보고 있어요/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/분석 기준이에요/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '최신 기준으로 보기' })).not.toBeInTheDocument()
   })
 

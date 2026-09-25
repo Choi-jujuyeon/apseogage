@@ -749,6 +749,13 @@
   font: var(--fw-regular) 11px/1.3 var(--font-ui);
   color: var(--text-muted);
 }
+.estimatedTag {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  font: var(--fw-regular) 10px/1 var(--font-ui);
+  font-style: normal;
+  color: var(--text-muted);
+}
 @media (max-width: 600px) {
   .scheduleCards {
     grid-template-columns: 1fr;

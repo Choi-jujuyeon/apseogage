@@ -7,6 +7,7 @@ import { isPublicResultId, loadResultExplanation } from './explanation-api'
 import { Chapter } from './ReportSections'
 import { loadSimulationReport } from './result-api'
 import { ResultFinancialSections, ResultSuggestions } from './PublicResultSections'
+import { readableLimitations } from './limitations'
 import styles from './ResultReport.module.css'
 import { ResultSaveAction } from './ResultSaveAction'
 import '../dashboard/dashboard.css'
@@ -221,7 +222,7 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
                 <p>
                   기준일 {report.basis.baseDate}
                 </p>
-                {report.dataBasis.limitations.map((line, index) => (
+                {readableLimitations(report.dataBasis.limitations).map((line, index) => (
                   <p key={index}>{line}</p>
                 ))}
               </details>
@@ -229,13 +230,13 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
             {data && (
               <details className="rc-evidence">
                 <summary>계산에 사용한 자료와 조건 보기</summary>
-                <p>자료 기준 {displayTime(data.basis.dataSyncedAt)}</p>
+                {data.basis.dataSyncedAt ? <p>자료 기준 {displayTime(data.basis.dataSyncedAt)}</p> : null}
                 {data.basis.assumptions.length ? (
                   data.basis.assumptions.map((line, index) => <p key={index}>{line}</p>)
                 ) : (
                   <p>가정의 상세 근거가 아직 제공되지 않았어요.</p>
                 )}
-                {data.limitations.map((line, index) => (
+                {readableLimitations(data.limitations).map((line, index) => (
                   <p key={index}>{line}</p>
                 ))}
               </details>

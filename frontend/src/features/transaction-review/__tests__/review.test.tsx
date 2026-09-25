@@ -446,3 +446,21 @@ it('shows POS payment methods in Korean instead of server codes (Spec 2026-09-26
   expect(within(incoming).getByText('POS 매출 NEW_CODE')).toBeInTheDocument()
   expect(screen.queryByText(/POS 매출 (CASH|CARD|EASY_PAY|DELIVERY_APP|OTHER)$/)).not.toBeInTheDocument()
 })
+
+it('says the bank source once for a bank transaction and keeps other source · type pairs', async () => {
+  const settlement = { ...row, eventId: 'cfe_settle', eventType: 'SETTLEMENT', counterparty: '카드사' }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) =>
+      Response.json(
+        String(input).includes('classification-rules')
+          ? rules()
+          : { ...list(), content: [row, settlement], page: { ...list().page, totalElements: 2 } },
+      ),
+    ),
+  )
+  mount()
+  expect(await screen.findByText(/· 계좌$/)).toBeInTheDocument()
+  expect(screen.getByText(/· 계좌 · 정산$/)).toBeInTheDocument()
+  expect(screen.queryByText(/계좌 · 계좌 거래/)).not.toBeInTheDocument()
+})

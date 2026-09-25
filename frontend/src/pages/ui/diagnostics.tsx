@@ -932,24 +932,13 @@ const ALERT_TYPE_OPTIONS = [
               <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: 'var(--brand)', letterSpacing: '.04em' }}>평소와 다른 점</span>
             </span>
             <span style={{ font: '700 26px/1.5 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>
-              {notifications.list.data && !notifications.list.isError ? `새로 확인할 변화 알림이 ${notifications.list.data.unreadCount}건 있어요.` : '가게의 변화 알림을 확인해 보세요.'}
+              {notifications.list.data && !notifications.list.isError ? (notifications.list.data.unreadCount ? `새로 확인할 알림이 ${notifications.list.data.unreadCount}건 있어요.` : '새로 확인할 알림이 없어요.') : '가게의 변화 알림을 확인해 보세요.'}
             </span>
             <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.75 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-              알림이 만들어진 시점의 전후 값과 적용 기준을 보여드려요.
+              알림이 만들어진 시점의 전후 값과 알림 기준을 보여드려요.
             </span>
           </span>
-          <span style={{ flex: '0 0 auto', display: 'flex' }}>
-            {[['이어지는 변화', '미제공', 'var(--brand)'], ['한 번뿐인 일', '미제공', 'var(--text-title)'], ['이번 달 현금 영향', '미제공', 'var(--money-out)']].map(([k, v, c], idx) => (
-              <span key={k} style={{
-                display: 'flex', flexDirection: 'column', gap: 6, minWidth: 116,
-                paddingLeft: idx ? 24 : 0, marginLeft: idx ? 24 : 0,
-                borderLeft: idx ? '1px solid var(--line-soft)' : 'none'
-              }}>
-                <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>{k}</span>
-                <span style={{ font: '700 21px/1.2 var(--font-num)', color: c, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{v}</span>
-              </span>
-            ))}
-          </span>
+          {/* 이어지는 변화·한 번뿐인 일·이번 달 현금 영향 카드는 값을 주는 API 가 없어 늘 "미제공" 이었다 — 값이 없으면 두지 않는다. */}
         </div>
 
         <AlertCards key={notifications.scopeId} />

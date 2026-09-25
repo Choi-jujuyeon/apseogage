@@ -57,7 +57,7 @@ export function MonthlyCashChart({
             </button>
           )
         })}
-        {!months.length && <p className={styles.note}>관측된 월별 유입을 확인할 수 없어요.</p>}
+        {!months.length && <p className={styles.note}>월별로 들어온 돈을 확인할 수 없어요.</p>}
       </div>
     </div>
   )
