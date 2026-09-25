@@ -110,3 +110,13 @@ it('accepts a run that continues past the year and still rejects missing or inva
   expect(() => timelineInput(d as never, MONTHS, { card_1: { starts: [4], len: 1 } })).toThrow()
   expect(() => timelineInput(d as never, MONTHS, { card_1: { starts: [0], len: 13 } })).toThrow()
 })
+
+it('converts percent input to a ratio and keeps its denominator and direction', () => {
+  const preset = {presetId: 'raise-price', title: '가격 인상', kind: 'DECISION', actionType: 'PRICE_CHANGE',
+    directInputSchema: {effectType: 'REVENUE_RATE_CHANGE', valueUnit: 'RATE', amountBasis: 'MONTHLY',
+      direction: 'INCREASE', rateBasis: 'BASELINE_REVENUE', min: 0, max: null}} as never
+  expect(cardCreateInput(preset, 12.5).effects[0]).toMatchObject({value: .125, valueUnit: 'RATE',
+    rateBasis: 'BASELINE_REVENUE', direction: 'INCREASE', recurrence: 'NONE', paymentTerms: null})
+  expect(() => cardCreateInput(preset, undefined)).toThrow()
+  expect(() => cardCreateInput(preset, Infinity)).toThrow()
+})

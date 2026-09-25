@@ -47,8 +47,13 @@ class SimulationResultGatewayTest {
         Class<?> client=Class.forName("com.ssafy.apseogage.gateway.simulationresult.RestSimulationResultClient");
         Object transport=client.getConstructor(String.class,tools.jackson.databind.ObjectMapper.class)
             .newInstance("http://127.0.0.1:"+server.getAddress().getPort(),JsonMapper.builder().build());
-        mvc=MockMvcBuilders.standaloneSetup(controller.getConstructor(GatewayUserContext.class,client)
-            .newInstance(new GatewayUserContext(lookup),transport))
+        var twins=org.mockito.Mockito.mock(com.ssafy.apseogage.gateway.twin.RestTwinClient.class);
+        var twin=org.mockito.Mockito.mock(com.ssafy.apseogage.gateway.twin.TwinResponses.Twin.class);
+        org.mockito.Mockito.when(twin.twinVersion()).thenReturn(3L);
+        org.mockito.Mockito.when(twins.twin(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.eq(3L))).thenReturn(twin);
+        var history=new ResultHistoricalActuals(twins,JsonMapper.builder().build());
+        mvc=MockMvcBuilders.standaloneSetup(controller.getConstructor(GatewayUserContext.class,client,ResultHistoricalActuals.class)
+            .newInstance(new GatewayUserContext(lookup),transport,history))
             .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC())).addFilters(new RequestIdFilter()).build();
     }
     @AfterEach void stop(){if(server!=null)server.stop(0);}

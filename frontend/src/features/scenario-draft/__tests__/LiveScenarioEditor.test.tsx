@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderPrototype } from '@/app/prototype/renderPrototype'
 import { useSession } from '@/features/auth'
+import { twinApi } from '@/features/twin/api'
+import type { Baseline } from '@/features/twin/model'
 import { LiveScenarioEditor } from '../LiveScenarioEditor'
 const scope = { userId: 'usr_1', businessId: 'biz_1', storeId: 'str_1' }
 const empty = {
@@ -60,7 +62,7 @@ afterEach(() => {
   useSession.getState().clear()
   vi.unstubAllGlobals()
 })
-function open(initialView = 'sim-pick', simulationReady = true) {
+function open(initialView = 'sim-pick', simulationReady = true, baseline?: Baseline) {
   useSession.getState().signIn(
     {
       accessToken: 'a',
@@ -78,6 +80,7 @@ function open(initialView = 'sim-pick', simulationReady = true) {
         scope={scope}
         simulationReady={ready}
         twinVersion={3}
+        baseline={baseline}
         months={[
           '2026-10',
           '2026-11',
@@ -379,7 +382,7 @@ it('requests the saved draft preview even when the current Twin readiness is fal
   })
   vi.stubGlobal('fetch', fetcher)
   open('sim-place', false)
-  expect(await screen.findByText('실제 계획 · 저장된 초안')).toBeVisible()
+  expect(await screen.findByText('실제 계획 · 저장된 초안')).toHaveClass('prototype-sr-only')
   await waitFor(() => expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled())
   expect(screen.getByText('AI 추천 배치')).toBeVisible()
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/preview'))).toBe(true)
@@ -834,4 +837,60 @@ it('restores saved candidates: all twelve months means delegated, fewer means ch
   expect(screen.getByRole('button', { name: '2027-01 시작' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('button', { name: '2026-12 시작' })).toHaveAttribute('aria-pressed', 'false')
   expect(screen.getAllByRole('button', { name: / 후보$/ })).toHaveLength(12)
+})
+
+it('reopens legacy repeated runs as preserved candidates before requesting a preview', async () => {
+  const card = { cardId: 'legacy', title: '직원 채용', kind: 'DECISION', actionType: 'EMPLOYEE_HIRING',
+    status: 'READY', locked: false, effects: [], scheduleMode: 'USER_SELECTED',
+    executionMonths: ['2026-10', '2027-02'], allowedMonths: [], runDurationMonths: 5, missingFields: [] }
+  const draft = { ...empty, cards: [card] }
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.includes('?status=DRAFT')) return Response.json({content:[draft],page:{totalElements:1,totalPages:1}})
+    if (url.endsWith('/preview')) throw Error('legacy schedule must be confirmed first')
+    return Response.json(draft,{headers:{ETag:'"1"'}})
+  })
+  vi.stubGlobal('fetch',fetcher)
+  open('sim-place')
+  expect(await screen.findByText('언제부터 몇 달 하실 건지 정해주세요')).toBeVisible()
+  expect(screen.getByRole('button',{name:'2026-10 시작'})).toHaveAttribute('aria-pressed','true')
+  expect(screen.getByRole('button',{name:'2027-02 시작'})).toHaveAttribute('aria-pressed','true')
+  expect(fetcher.mock.calls.some(([url])=>String(url).endsWith('/preview'))).toBe(false)
+})
+
+it('automatically recovers preview and execution without adding recovery controls', async () => {
+  const monthly = Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:12000,netCashFlow:0}))
+  const baseline = {baseDate:'2026-10-01',monthly} as Baseline
+  const old = {...empty,twinVersion:2}
+  const frozen = vi.spyOn(twinApi,'baseline').mockResolvedValue({...baseline,twinVersion:2})
+  const requests: any[] = []
+  const writes: string[] = []
+  const simulations: any[] = []
+  vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL, init?:RequestInit)=>{
+    const url=String(input)
+    if(url.includes('?status=DRAFT')) return Response.json({content:[old],page:{totalElements:1,totalPages:1}})
+    if(url.endsWith('/preview')) {
+      const body=JSON.parse(String(init?.body));requests.push(body)
+      if(body.twinVersion===2) return Response.json({code:'ENGINE_UNAVAILABLE',message:'old input',requestId:'qa'},{status:503})
+      return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:1,scenarioVersion:1,twinVersion:3,monthly})
+    }
+    if(url.endsWith('/simulations')) {
+      simulations.push(JSON.parse(String(init?.body)))
+      return Response.json({jobId:'recovered',type:'SIMULATION',status:'QUEUED',scenarioVersion:1,twinVersion:3})
+    }
+    if(url.includes('/jobs/')) return Response.json({jobId:'recovered',type:'SIMULATION',status:'RUNNING',scenarioVersion:1,twinVersion:3})
+    if(init?.method && init.method!=='GET') writes.push(url)
+    return Response.json(old,{headers:{ETag:'"1"'}})
+  }))
+  try {
+    open('sim-place',true,baseline)
+    await waitFor(()=>expect(screen.getByRole('button',{name:/결과 보기/})).toBeEnabled())
+    expect(requests.map(r=>r.twinVersion)).toEqual([2,3])
+    expect(writes).toEqual([])
+    await userEvent.click(screen.getByRole('button',{name:/결과 보기/}))
+    await userEvent.click(screen.getByRole('button',{name:'이 배치로 확정'}))
+    await waitFor(()=>expect(simulations).toEqual([{scenarioVersion:1,twinVersion:3,horizonMonths:12}]))
+    expect(screen.queryByRole('button',{name:'카드 유지하고 최신 자료로 계산'})).not.toBeInTheDocument()
+    expect(screen.queryByRole('button',{name:'시작 달·기간 수정'})).not.toBeInTheDocument()
+  } finally { frozen.mockRestore() }
 })

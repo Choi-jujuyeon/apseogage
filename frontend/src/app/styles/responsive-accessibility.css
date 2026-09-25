@@ -355,3 +355,31 @@ button.diag-tab:focus-visible {
   outline: none !important;
   color: var(--brand) !important;
 }
+
+/* v7 shared reserve control: keep it in the left card without adding a full-width step. */
+.simulation-ratio-step {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line-strong);
+  background: var(--white);
+  color: var(--text-title);
+  font: 700 18px/1 var(--font-ui);
+  cursor: pointer;
+}
+.simulation-ratio-step:disabled { color: var(--ink-300); cursor: default; }
+.placement-timeline-scroll { scrollbar-width: thin; scrollbar-color: var(--ink-300) var(--ivory-100); }
+@media (max-width: 1100px) {
+  .placement-recommendation-heading { flex-wrap: wrap; }
+  .placement-recommendation-heading > span:first-child { flex-basis: 100%; }
+}
+@media (max-width: 560px) {
+  .simulation-reserve-control > span:last-child { flex-wrap: wrap; }
+  .simulation-reserve-control > span:last-child > span:last-child { width: 100%; text-align: left !important; }
+  .placement-recommendation-heading > span:last-child { flex-wrap: wrap; flex-shrink: 1 !important; }
+}

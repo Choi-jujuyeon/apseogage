@@ -219,3 +219,32 @@ it('실제 목록을 보던 세션이 끝나도 예시 목록으로 되돌아가
   expect(screen.queryAllByText('직원 채용')).toHaveLength(0)
   expect(screen.getByRole('status')).toHaveTextContent('로그인')
 })
+
+it('allows a rate card to be picked and edited in percent while excluding settlement delay', async () => {
+  const base = preset()
+  const rate = preset('raise-price', '가격 인상', {actionType: 'PRICE_CHANGE', directInputSchema: {
+    ...base.directInputSchema, effectType: 'REVENUE_RATE_CHANGE', valueUnit: 'RATE',
+    rateBasis: 'BASELINE_REVENUE', max: null,
+  }})
+  const delay = preset('settlement-delay', '정산 지연', {actionType: 'SETTLEMENT_DELAY', directInputSchema: {
+    ...base.directInputSchema, effectType: 'SETTLEMENT_DELAY', valueUnit: 'DAY', direction: 'NONE', max: null,
+  }})
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(page([rate, delay]))))
+  const next = vi.fn()
+  open({persistenceEnabled: true, onNext: next})
+  await screen.findByText('가격 인상')
+  expect(screen.queryByText('정산 지연')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', {name: '담기'}))
+  await userEvent.click(screen.getByTitle('비율 고치기'))
+  await userEvent.type(screen.getByRole('textbox', {name: '가격 인상 비율 (%)'}), '12.5{Enter}')
+  expect(screen.getByTitle('비율 고치기')).toHaveTextContent('12.5%')
+  await userEvent.click(screen.getByRole('button', {name: /1장으로 시작/}))
+  expect(next).toHaveBeenCalledWith(['raise-price'], expect.objectContaining({'raise-price': 12.5}), expect.any(Array))
+})
+
+it('does not present restored cards as invalid while the catalog is loading', () => {
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+  open({ persistenceEnabled: true, picked: ['saved-card'], amounts: { 'saved-card': -100 }, existingCards: [{cardId:'saved-card',presetId:'server-hire',title:'직원 채용',status:'COMPLETE',effects:[]}] })
+  expect(screen.getByRole('button', { name: /카드 목록 불러오는 중/ })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /입력 기준 확인이 필요한 카드/ })).not.toBeInTheDocument()
+})

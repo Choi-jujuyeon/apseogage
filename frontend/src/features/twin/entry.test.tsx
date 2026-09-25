@@ -105,8 +105,7 @@ it('keeps the usable plan instead of a preparation screen', () => {
   expect(screen.getByText('실제 계획')).toBeInTheDocument()
 })
 
-it('opens a ready automatic plan immediately and makes assumption editing optional', async () => {
-  const user = userEvent.setup()
+it('opens a ready automatic plan without extra assumption controls', async () => {
   const state = {
     scope: { userId: 'u', businessId: 'b', storeId: 's' },
     data: {
@@ -130,8 +129,7 @@ it('opens a ready automatic plan immediately and makes assumption editing option
   expect(screen.queryByRole('button', { name: '가정 확인하고 준비하기' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '서버 저장 완료' })).not.toBeInTheDocument()
   expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: '예상 근거·가정 수정' }))
-  expect(screen.getByRole('button', { name: '서버 저장 완료' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: '예상 근거·가정 수정' })).not.toBeInTheDocument()
 })
 
 it.each([

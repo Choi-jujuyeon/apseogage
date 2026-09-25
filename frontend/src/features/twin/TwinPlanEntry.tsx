@@ -50,21 +50,7 @@ function TwinPlanGateForIdentity({
   return (
     <>
       {state.simulationReady ? (
-        <>
-          {state.scope && state.data && (
-            <p className={styles.note}>
-              {automatic
-                ? '최근 자료를 바탕으로 기본 예상을 만들었어요.'
-                : userConfirmed
-                  ? '사용자가 확인한 조건으로 기본 예상을 만들었어요.'
-                  : '기본 예상의 조건을 확인할 수 있어요.'}{' '}
-              <button className={styles.retry} onClick={() => setEditing(true)}>
-                예상 근거·가정 수정
-              </button>
-            </p>
-          )}
-          {children}
-        </>
+        children
       ) : (
         <div className={styles.report}>
           <TwinNotice state={state} />
