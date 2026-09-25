@@ -66,6 +66,8 @@ public class DataSourceController {
 	private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
 	private final DataSourceQueryService queryService;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.ssafy.apseogage.financial.integration.domain.BusinessDemoPort demo;
     private final ProviderIdentityContext providerIdentity;
 	private final DataSourceConnectService connectService;
 	private final DataSourceReconnectService reconnectService;
@@ -214,10 +216,13 @@ public class DataSourceController {
 	public ConnectableAccountsResponse connectableAccounts(InternalContext context, @RequestHeader(value="X-Business-Public-Id",required=false) String publicBusinessId,
 			@RequestParam ProviderCode provider) {
 
+		if (demo != null && demo.matches(context.businessId())) provider = ProviderCode.MOCK;
 		providerIdentity.bind(context, publicBusinessId, provider == ProviderCode.SSAFY_FINANCE);
 		List<com.ssafy.apseogage.financial.datasource.application.ConnectableAccountView> accounts =
 				queryService.connectableAccounts(context.businessId(), provider);
-		return ConnectableAccountsResponse.of(accounts);
+		return ConnectableAccountsResponse.of(accounts, provider.name(),
+                provider == ProviderCode.MOCK ? "MOCK" : "REAL",
+                demo != null && demo.matches(context.businessId()) ? demo.version(context.businessId()) : null);
 	}
 
 	// ── 공통 ────────────────────────────────────────────────────

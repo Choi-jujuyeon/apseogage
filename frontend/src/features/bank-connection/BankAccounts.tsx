@@ -207,7 +207,10 @@ const SLOW_MS = 10_000
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingCards = false, deferCollection = false, scope }: Props & { businessId: string; scope: string }) {
   // Build-time opt-in for an isolated synthetic environment. Never retry REAL as MOCK.
-  const seedVersion = import.meta.env.VITE_BANK_SEED_VERSION || undefined
+  const requestedSeedVersion = import.meta.env.VITE_BANK_SEED_VERSION || undefined
+  const [serverSeedVersion, setServerSeedVersion] = useState<string | undefined>()
+  const seedVersion = serverSeedVersion ?? requestedSeedVersion
+  const requestedProvider = requestedSeedVersion ? 'MOCK' : 'SSAFY_FINANCE'
   const adapterMode = seedVersion ? 'MOCK' : 'REAL'
   const provider = seedVersion ? 'MOCK' : 'SSAFY_FINANCE'
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
@@ -278,12 +281,13 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   }, [reconnectSourceId])
   const load = useCallback(async () => {
     await run(async () => {
-      const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=${provider}`), apiFetch(`${root}/data-sources`)])
-      const result = z.object({ accounts: z.array(accountSchema) }).parse(rawAccounts)
+      const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=${requestedProvider}`), apiFetch(`${root}/data-sources`)])
+      const result = z.object({ accounts: z.array(accountSchema), provider: z.enum(['MOCK', 'SSAFY_FINANCE']).optional(), adapterMode: z.enum(['MOCK', 'REAL']).optional(), seedVersion: z.string().regex(/^\d+\.\d+\.\d+$/).nullish() }).parse(rawAccounts)
+      if (result.seedVersion && (result.provider !== 'MOCK' || result.adapterMode !== 'MOCK')) throw new Error('Invalid bank source identity')
       const stored = z.object({ sources: z.array(sourceSchema) }).parse(rawSources)
-      if (alive.current) { setAccounts(result.accounts); setSources(stored.sources); setLoaded(true) }
+      if (alive.current) { setServerSeedVersion(result.seedVersion ?? undefined); setAccounts(result.accounts); setSources(stored.sources); setLoaded(true) }
     })
-  }, [root, run, provider])
+  }, [root, run, requestedProvider])
   useEffect(() => { void load() }, [load])
   async function post(path: string, body: unknown, operation?: 'start' | 'connect' | 'sync') {
     if (operation && !keys.current[operation]) keys.current[operation] = crypto.randomUUID()

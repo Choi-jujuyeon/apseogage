@@ -27,9 +27,10 @@ public class HeldCardSelectionService {
     public HeldCardSelectionService(HeldCardQueryService query,HeldCardConnectionRepository repository,TransactionTemplate tx,Clock clock) {
         this.query=query;this.repository=repository;this.tx=tx;this.clock=clock;
     }
-    public boolean requiresProviderIdentity() {
+    public boolean requiresProviderIdentity() { return requiresProviderIdentity(0); }
+    public boolean requiresProviderIdentity(long business) {
         requireProvider(query);
-        return query.seedFixture() == null;
+        return query.seedFixture(business) == null;
     }
     public Candidates list(InternalContext c) {
         HeldCardConnectionRepository.requireStore(c);

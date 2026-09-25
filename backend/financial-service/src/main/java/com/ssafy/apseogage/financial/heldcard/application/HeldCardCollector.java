@@ -29,7 +29,7 @@ public class HeldCardCollector {
             var slices=new ArrayList<SliceOutcome>();
             long changed=0,duplicate=0,received=0,failed=0;
             HeldCardQueryService sourceQuery;
-            try { sourceQuery=query.forSource(fence.identity()); }
+            try { sourceQuery=query.forBusiness(fence.business()).forSource(fence.identity()); }
             catch(RuntimeException invalidSource) {
                 slices.add(SliceOutcome.failed("held-card:source",from,to,new SliceFailure("EXTERNAL_PROVIDER_UNAVAILABLE",false)));
                 writer.finish(fence,json(slices),0,0,0,1,false);

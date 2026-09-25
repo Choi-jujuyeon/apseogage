@@ -21,7 +21,7 @@ class VerificationCredentialFailureTest {
   var port = mock(FinancialAccountPort.class);
   var account = mock(ResolvedProviderAccount.class);
   when(guard.reserve(anyLong(),anyString(),anyString())).thenReturn(Optional.empty());
-  when(locator.portFor(ProviderCode.SSAFY_FINANCE)).thenReturn(port);
+  when(locator.portFor(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq(ProviderCode.SSAFY_FINANCE))).thenReturn(port);
   when(locator.byExternalAccountId(1,ProviderCode.SSAFY_FINANCE,"account")).thenReturn(account);
   when(account.accountIdentityHash()).thenReturn("hash");
   when(quota.read(anyLong(),any())).thenReturn(AttemptQuota.empty());
