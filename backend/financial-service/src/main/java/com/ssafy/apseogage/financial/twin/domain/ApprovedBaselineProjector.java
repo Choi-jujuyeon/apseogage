@@ -146,7 +146,9 @@ public final class ApprovedBaselineProjector {
                 || !assumptions.revenue().confirmedClosedDates().contains(currentDay.date()), "Closed day cannot have positive remaining revenue");
         for (LocalDate date : assumptions.revenue().confirmedClosedDates()) {
             boolean observed = input.posObservations().stream().anyMatch(p -> p.date().equals(date) && !p.knownAt().isAfter(input.asOf()));
-            boolean sales = input.salesDays().stream().anyMatch(p -> p.date().equals(date) && !p.knownAt().isAfter(input.asOf()));
+            // 파일 기간에서 채운 0원 휴무(open=false)는 확인된 휴무와 같은 말이다 — 충돌이 아니다.
+            boolean sales = input.salesDays().stream().anyMatch(p -> p.date().equals(date) && !p.knownAt().isAfter(input.asOf())
+                    && (p.open() || p.revenue() != 0));
             require(!observed && !sales, "Approved closure conflicts with known POS observation");
         }
     }

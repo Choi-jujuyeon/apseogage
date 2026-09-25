@@ -34,8 +34,14 @@ public class BaselineInputReader {
         var sourceEvidence=evidence.read(scope,asOf);
         var verifiedDays=new HashSet<>(sourceEvidence.posCompleteDays());
         Instant attestedAt=sourceEvidence.origins().stream().map(BaselineEvidence.Origin::observedAt).max(Instant::compareTo).orElse(Instant.MIN);
-        var days = normalize(pos, limitations).stream().map(day->new RevenueForecaster.SalesDay(day.date(),day.revenue(),
-                verifiedDays.contains(day.date()),day.open(),day.knownAt().isAfter(attestedAt)?day.knownAt():attestedAt)).toList();
+        // 사용자 POS 파일은 적재 완료(SUCCEEDED)가 그 행들의 진술이다 (Spec 2026-09-25-pos-file-revenue-coverage).
+        var fileRows = posFileRows(scope, asOf);
+        var fileRowIds = fileRows.stream().map(PosFileRow::posId).collect(java.util.stream.Collectors.toSet());
+        var fileDays = pos.stream().filter(p -> fileRowIds.contains(p.id())).map(PosObservation::date).collect(java.util.stream.Collectors.toSet());
+        var days = new ArrayList<>(normalize(pos, limitations).stream().map(day->new RevenueForecaster.SalesDay(day.date(),day.revenue(),
+                verifiedDays.contains(day.date()) || fileDays.contains(day.date()),day.open(),day.knownAt().isAfter(attestedAt)?day.knownAt():attestedAt)).toList());
+        days.addAll(closedFileDays(pos, fileRows, limitations));
+        days.sort(Comparator.comparing(RevenueForecaster.SalesDay::date));
         var heldCards=heldCards(scope,asOf);
         if(heldCards.stream().anyMatch(HeldCardEvidence::unpaid)) limitations.add("HELD_CARD_RECONCILIATION_UNCONFIRMED");
         var origins=origins(pos,days);
@@ -201,6 +207,45 @@ public class BaselineInputReader {
                 .param("today", asOf.atZone(SEOUL).toLocalDate()).param("from", YearMonth.from(asOf.atZone(SEOUL)).minusMonths(24).atDay(1))
                 .query((rs,n) -> new PosObservation(rs.getLong(1),rs.getLong(2),(Long)rs.getObject(3),rs.getLong(4),rs.getObject(5,LocalDate.class),
                         rs.getString(6),rs.getLong(7),rs.getBoolean(8),rs.getBoolean(9),rs.getBoolean(10),instant(rs.getObject(11,OffsetDateTime.class)))).list();
+    }
+
+    private record PosFileRow(long posId, long fileId, boolean clean, Instant completedAt) {}
+
+    /** 적재가 끝난 사용자 POS 파일의 행. TEST_FIXTURE 는 시드 대조(BaselineEvidenceReader)가 판정한다. */
+    private List<PosFileRow> posFileRows(TwinScope scope, Instant asOf) {
+        return jdbc.sql("""
+                SELECT p.pos_daily_sales_id,f.import_file_id,f.invalid_row_count=0,f.completed_at
+                FROM financial.pos_daily_sales p
+                JOIN financial.source_record s ON s.source_record_id=p.source_record_id AND s.business_id=p.business_id
+                JOIN financial.import_file f ON f.import_file_id=s.import_file_id AND f.business_id=p.business_id
+                    AND f.store_id IS NOT DISTINCT FROM p.store_id
+                WHERE p.business_id=:business AND (CAST(:store AS BIGINT) IS NULL OR p.store_id=:store)
+                  AND f.file_type='POS_SALES' AND f.provenance_kind IN ('USER_FILE','UNKNOWN')
+                  AND f.status='SUCCEEDED' AND f.completed_at<=:asOf
+                ORDER BY p.pos_daily_sales_id
+                """).param("business", scope.businessId()).param("store", scope.storeId()).param("asOf", at(asOf))
+                .query((rs,n) -> new PosFileRow(rs.getLong(1), rs.getLong(2), rs.getBoolean(3), instant(rs.getObject(4, OffsetDateTime.class)))).list();
+    }
+
+    /**
+     * 오류 행 없는 파일의 기간(첫 날~마지막 날) 안에서 POS 행이 하나도 없는 날은 휴무다.
+     * 원본 행이 있는 날(충돌·제외로 정규화에서 빠진 날 포함)은 채우지 않는다. 기간 밖은 여전히 모르는 날이다.
+     */
+    private List<RevenueForecaster.SalesDay> closedFileDays(List<PosObservation> pos, List<PosFileRow> fileRows, Set<String> limitations) {
+        var dates = pos.stream().collect(java.util.stream.Collectors.toMap(PosObservation::id, PosObservation::date));
+        var observed = new HashSet<>(dates.values());
+        var closed = new TreeMap<LocalDate,Instant>();
+        var byFile = fileRows.stream().filter(PosFileRow::clean).filter(r -> dates.containsKey(r.posId()))
+                .collect(java.util.stream.Collectors.groupingBy(PosFileRow::fileId));
+        for (var rows : byFile.values()) {
+            var first = rows.stream().map(r -> dates.get(r.posId())).min(Comparator.naturalOrder()).orElseThrow();
+            var last = rows.stream().map(r -> dates.get(r.posId())).max(Comparator.naturalOrder()).orElseThrow();
+            var completedAt = rows.getFirst().completedAt();
+            for (var date = first; !date.isAfter(last); date = date.plusDays(1))
+                if (!observed.contains(date)) closed.merge(date, completedAt, (a, b) -> a.isAfter(b) ? a : b);
+        }
+        if (!closed.isEmpty()) limitations.add("POS_FILE_GAP_ASSUMED_CLOSED");
+        return closed.entrySet().stream().map(e -> new RevenueForecaster.SalesDay(e.getKey(), 0, true, false, e.getValue())).toList();
     }
 
     private List<RevenueForecaster.SalesDay> normalize(List<PosObservation> rows, Set<String> limitations) {

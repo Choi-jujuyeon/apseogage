@@ -253,6 +253,14 @@ class ApprovedBaselineProjectorTest {
         assertThat(f.project().projection().forecastBasis().dataQuality().currentMonthComplete()).isFalse();
     }
 
+    /** 파일 기간에서 채운 0원 휴무는 확인된 휴무와 같은 말이다 (Spec 2026-09-25-pos-file-revenue-coverage). */
+    @Test void approvedClosureAgreesWithAFileFilledClosedDay() {
+        var f = new Fixture();
+        f.fileClosedDay = f.today.minusDays(1);
+        f.closed = List.of(f.today.minusDays(1));
+        assertThat(f.project().readiness()).isNotNull();
+    }
+
     @Test void todayRemainderNeedsExplicitConfirmationWhenMissingOrPartialAndZeroIsKnown() {
         var f = new Fixture();
         f.defaultCurrentDay = false;
@@ -368,6 +376,7 @@ class ApprovedBaselineProjectorTest {
         long daily = 1000;
         boolean noHistory, acceptPartial = true;
         Long observedToday;
+        LocalDate fileClosedDay;
         boolean defaultCurrentDay = true;
         CurrentDay currentDay;
         Coverage cashBalance = Coverage.AVAILABLE;
@@ -391,6 +400,8 @@ class ApprovedBaselineProjectorTest {
         ApprovedBaselineProjection project() {
             var days = new ArrayList<RevenueForecaster.SalesDay>();
             if (!noHistory) for (int i=31; i>=1; i--) days.add(new RevenueForecaster.SalesDay(today.minusDays(i), daily, false, true, asOf().minusSeconds(1)));
+            if (fileClosedDay != null) days.replaceAll(d -> d.date().equals(fileClosedDay)
+                    ? new RevenueForecaster.SalesDay(fileClosedDay, 0, true, false, asOf().minusSeconds(1)) : d);
             if (observedToday != null) days.add(new RevenueForecaster.SalesDay(today, observedToday, false, true, asOf()));
             var input = new BaselineInput(asOf(),1L,1L,100_000,cashBalance,List.of(),days,observedCosts,List.of(),List.of(),actual,schedules,
                     Coverage.INCOMPLETE,Coverage.INCOMPLETE,Coverage.INCOMPLETE,List.of(),observedCosts.size(),List.of());
