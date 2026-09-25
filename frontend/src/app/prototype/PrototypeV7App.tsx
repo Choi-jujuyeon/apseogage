@@ -134,7 +134,21 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     };
     const ran = !!(picked && picked.length && spans);
     const resumeView = placement ? 'sim-place' : plans ? 'sim-type' : picked?.length ? 'sim-when' : 'sim-pick';
-    const SUB_HOME = { run: draft.revision ? resumeView : 'sim-intro', result: ran ? 'sim-result' : 'sim-empty', saved: 'saved' };
+    /* 실제 화면의 결과 분석은 늘 결과 화면으로 간다. 무엇을 띄울지는 결과 화면이 정한다 —
+       주소의 결과, 없으면 가장 최근에 저장한 계획의 결과 (Spec 2026-09-25-result-analysis-latest-saved F-4). */
+    const SUB_HOME = { run: draft.revision ? resumeView : 'sim-intro', result: editorLive || ran ? 'sim-result' : 'sim-empty', saved: 'saved' };
+    /* 해시 이동은 쿼리를 그대로 둔다. 메뉴로 들어오면 옛 결과 주소를 지워 최근 저장 결과로 간다. */
+    const dropResultAddress = () => {
+      const url = new URL(prototypeWindow.location.href);
+      if (!url.searchParams.has('resultId')) return;
+      url.searchParams.delete('resultId');
+      prototypeWindow.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    };
+    /* 저장한 계획이 없으면 빈 화면으로 바꾼다. 뒤로 가기가 다시 이곳으로 튕기지 않게 기록을 쌓지 않는다. */
+    const showEmptyResult = () => {
+      prototypeWindow.history.replaceState(null, '', '#sim-empty');
+      prototypeWindow.dispatchEvent(new HashChangeEvent('hashchange'));
+    };
     const isSim = NAV_OF[view] === 'sim';
     const nav = {
       onAlerts: () => setView('first-anomaly'),
@@ -143,7 +157,10 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? (live ? 'dash-plan' : SUB_HOME.run) : 'aichat'),
       subnav: isSim ? [['시뮬레이션 돌려보기', 'run'], ['결과 분석', 'result'], ['시뮬레이션 히스토리', 'saved']] : null,
       subValue: isSim ? SIM_SUB[view] : null,
-      onSub: k => setView(SUB_HOME[k])
+      onSub: k => {
+        if (editorLive && k === 'result') dropResultAddress();
+        setView(SUB_HOME[k]);
+      }
     };
 
     /* full-bleed screens without the app chrome */
@@ -285,7 +302,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 26 }}>
             <prototypeWindow.SimStepBar at={4} />
             <prototypeWindow.SimReport ripples={currentPlacement?.rip} picked={picked} spans={currentPlacement?.span || spans} plans={plans}
-              onEdit={() => setView('sim-place')} />
+              onEdit={() => setView('sim-place')} live={editorLive} onEmpty={showEmptyResult} />
           </div>
         )
       },

@@ -220,8 +220,8 @@ const LFASSET = A;
     return offs.map(o => [sp[0] + o, Math.min(11, sp[0] + o + len - 1)]).filter(r => r[0] <= 11);
   };
 
-  prototypeWindow.SimReport = function SimReport({ onEdit, hideTopEdit }) {
-    return <PrototypeResultReport onEdit={onEdit} hideTopEdit={hideTopEdit} />;
+  prototypeWindow.SimReport = function SimReport({ onEdit, hideTopEdit, live, onEmpty }) {
+    return <PrototypeResultReport onEdit={onEdit} hideTopEdit={hideTopEdit} live={live} onEmpty={onEmpty} />;
   };
 
   prototypeWindow.ResultScreen = function ResultScreen({ onDetail, onEdit, onSave }) {
