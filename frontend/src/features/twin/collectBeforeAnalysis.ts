@@ -24,7 +24,12 @@ export async function collectBeforeAnalysis(
   const { sources } = await dataSourceApi.list(businessId, signal)
   signal.throwIfAborted()
   const targets = sources.filter(
-    (s) => s.adapterMode !== 'FILE' && ['CONNECTED', 'PARTIAL', 'FAILED'].includes(s.status),
+    // Only provider-collected kinds have a sync job. Imported sources (POS files, seed settlement
+    // statements) arrive through imports and are routed to bank collection if synced.
+    (s) =>
+      s.adapterMode !== 'FILE' &&
+      ['BANK_ACCOUNT', 'HELD_CARD', 'LOAN'].includes(s.type) &&
+      ['CONNECTED', 'PARTIAL', 'FAILED'].includes(s.status),
   )
   for (const source of targets) {
     signal.throwIfAborted()
