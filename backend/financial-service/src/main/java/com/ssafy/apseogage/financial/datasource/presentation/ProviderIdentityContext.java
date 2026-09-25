@@ -13,13 +13,15 @@ import org.springframework.stereotype.Component;
 public class ProviderIdentityContext {
  private final ProviderBusinessBinding bindings;
  private final FinancialAccountPort accounts;
+ @org.springframework.beans.factory.annotation.Autowired(required=false)
+ private com.ssafy.apseogage.financial.integration.domain.BusinessDemoPort demo;
  public ProviderIdentityContext(ProviderBusinessBinding bindings, FinancialAccountPort accounts) {
   this.bindings = bindings; this.accounts = accounts;
  }
  public void bind(InternalContext context, String publicId, boolean required) {
   // Explicit synthetic adapter has no external member, including verify/reconnect callbacks.
   // REAL keeps its existing identity validation; provider failures never switch this mode.
-  if (accounts.provider() == ProviderCode.MOCK) return;
+  if (accounts.provider() == ProviderCode.MOCK || (demo != null && demo.matches(context.businessId()))) return;
   if (publicId == null && !required) return;
   if (!"gateway-api".equals(context.caller()) && !"gateway".equals(context.caller()))
    throw new BusinessException(ErrorCode.UNAUTHORIZED);

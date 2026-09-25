@@ -60,6 +60,11 @@ x-financial-integration-env: &financial-integration-env
   ADAPTER_FINANCIAL: ${ADAPTER_FINANCIAL:?ADAPTER_FINANCIAL 을 mock 또는 real 로 명시해야 합니다}
   ADAPTER_POS: ${ADAPTER_POS:?ADAPTER_POS 를 mock 또는 real 로 명시해야 합니다}
   ADAPTER_SETTLEMENT: ${ADAPTER_SETTLEMENT:?ADAPTER_SETTLEMENT 를 mock 또는 real 로 명시해야 합니다}
+  # Only these internal business IDs use the explicitly mounted synthetic dataset.
+  DEMO_SEED_BUSINESS_IDS: ${DEMO_SEED_BUSINESS_IDS:-}
+  DEMO_SEED_VERSION: ${DEMO_SEED_VERSION:-}
+  DEMO_SEED_DIRECTORY: ${DEMO_SEED_DIRECTORY:-}
+
 
   # SSAFY 금융망 API. ADAPTER_FINANCIAL=real 일 때만 실제로 쓰인다.
   # 값이 비어 있는데 real 이면 기동에 실패한다 — 조용히 mock 으로 떨어지지 않는다.
@@ -241,6 +246,8 @@ services:
   financial-service:
     <<: *restart
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
+    volumes:
+      - ${DEMO_SEED_HOST_DIRECTORY:-./infra/seed}:/opt/apseogage/demo-seed:ro
     environment:
       <<: [*jvm-env, *financial-integration-env]
       # x-jvm-env 의 docker,prod 에 api 를 더한다. 나중 프로파일이 이긴다.
@@ -271,6 +278,8 @@ services:
     <<: *restart
     # api 와 **같은 이미지**다. 프로파일만 다르다.
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
+    volumes:
+      - ${DEMO_SEED_HOST_DIRECTORY:-./infra/seed}:/opt/apseogage/demo-seed:ro
     environment:
       <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,prod,batch
@@ -293,7 +302,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
-    mem_limit: 512m
+    mem_limit: ${FINANCIAL_BATCH_MEMORY_LIMIT:-1g}
     logging: *default-logging
     networks: [private-network]
 

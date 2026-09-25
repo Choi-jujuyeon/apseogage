@@ -8,11 +8,15 @@ import java.util.List;
  *
  * @param accounts 제공자에서 조회한 계좌. 마스킹 계좌번호만 담는다 (NFR-006)
  */
-public record ConnectableAccountsResponse(List<AccountResponse> accounts) {
+public record ConnectableAccountsResponse(List<AccountResponse> accounts, String provider, String adapterMode, String seedVersion) {
 
 	public static ConnectableAccountsResponse of(List<ConnectableAccountView> views) {
-		return new ConnectableAccountsResponse(views.stream().map(AccountResponse::of).toList());
+		return of(views, null, null, null);
 	}
+
+    public static ConnectableAccountsResponse of(List<ConnectableAccountView> views, String provider, String mode, String version) {
+        return new ConnectableAccountsResponse(views.stream().map(AccountResponse::of).toList(), provider, mode, version);
+    }
 
 	/**
 	 * @param accountId 제공자 외부 식별자. 우리 {@code public_id} 도, 내부 PK 도 아니다.

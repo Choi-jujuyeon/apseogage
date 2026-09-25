@@ -123,7 +123,7 @@ public class AccountVerificationConfirmService {
 
 		OwnershipVerificationResult result;
 		try {
-			result = locator.portFor(provider).confirmOwnershipVerification(
+			result = locator.portFor(command.businessId(), provider).confirmOwnershipVerification(
 					command.businessId(),
 					locator.credentialFor(command.businessId(), provider),
 					account.account(),

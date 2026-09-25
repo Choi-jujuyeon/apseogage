@@ -100,7 +100,7 @@ class VerificationChallengeCodeTest {
 		when(account.bankName()).thenReturn("한국은행");
 		AccountRef ref = mock(AccountRef.class);
 		when(account.account()).thenReturn(ref);
-		when(locator.portFor(ProviderCode.SSAFY_FINANCE)).thenReturn(port);
+		when(locator.portFor(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq(ProviderCode.SSAFY_FINANCE))).thenReturn(port);
 		when(locator.byExternalAccountId(1L, ProviderCode.SSAFY_FINANCE, "account")).thenReturn(account);
 		when(verifications.findRestorable(anyLong(), anyLong(), anyString(), anyString(), any()))
 				.thenReturn(Optional.empty());

@@ -201,7 +201,7 @@ public class SyncJobWorker {
 		}
 
 		ProviderCode provider = ProviderCode.valueOf(source.get().provider());
-		FinancialAccountPort port = locator.portFor(provider);
+		FinancialAccountPort port = locator.portFor(job.businessId(), provider);
 		if (source.get().mock() && port instanceof com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinancialAccountAdapter seedPort)
 			port = seedPort.forSeed(source.get().seedVersion());
 		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
@@ -318,7 +318,9 @@ public class SyncJobWorker {
 	 */
 	private void runLoan(SyncJobWriteEntity job, String workerId, DataSourceEntity source) {
 		ProviderCode provider = ProviderCode.valueOf(source.provider());
-		FinancialAccountPort port = locator.portFor(provider);
+		FinancialAccountPort port = locator.portFor(job.businessId(), provider);
+        if (source.mock() && port instanceof com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinancialAccountAdapter seedPort)
+            port = seedPort.forSeed(source.seedVersion());
 		ProviderCredential credential = locator.credentialFor(job.businessId(), provider);
 
 		Instant fetchedAt = clock.instant();

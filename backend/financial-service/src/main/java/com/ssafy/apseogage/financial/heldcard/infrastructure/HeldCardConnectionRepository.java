@@ -29,7 +29,7 @@ public class HeldCardConnectionRepository {
         if(c.storeId()==null || c.storeId()<=0) throw new BusinessException(ErrorCode.VALIDATION_ERROR,"매장을 선택해 주세요.");
     }
     public HeldCardSourceIdentity identity(long business) {
-        var seed=query==null?null:query.seedFixture();
+        var seed=query==null?null:query.seedFixture(business);
         if(seed!=null) return new HeldCardSourceIdentity("MOCK",true,seed.seedVersion(),seed.manifestHash(),null,null);
         var binding=bindings.require(business);
         return new HeldCardSourceIdentity("SSAFY_FINANCE",false,null,null,binding.publicId(),binding.createdAt());

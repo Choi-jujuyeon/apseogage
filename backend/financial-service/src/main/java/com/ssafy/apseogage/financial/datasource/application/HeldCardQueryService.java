@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 public class HeldCardQueryService {
 
     private final HeldCardPort port;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.ssafy.apseogage.financial.integration.domain.BusinessDemoPort demo;
     private final ProviderCredentialResolver credentials;
 
     public HeldCardQueryService(HeldCardPort port, ProviderCredentialResolver credentials) {
@@ -20,9 +22,17 @@ public class HeldCardQueryService {
         this.credentials = credentials;
     }
 
+    public HeldCardQueryService forBusiness(long business) {
+        if (demo != null && demo.matches(business)) return new HeldCardQueryService(
+            demo.cards(business), credentials);
+        return this;
+    }
+    public HeldCardPort.SeedOrigin seedFixture(long business) { return forBusiness(business).seedFixture(); }
+
     public List<HeldCardPort.Card> list(long businessId) {
         requireBusiness(businessId);
-        return port.list(businessId, credential(businessId));
+        var scoped = forBusiness(businessId);
+        return scoped.port.list(businessId, scoped.credential(businessId));
     }
 
     public HeldCardPort.SeedOrigin seedFixture() {

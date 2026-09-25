@@ -81,7 +81,7 @@ class SyncFailureIsolationTest {
 				""", Long.class, BUSINESS, sourcePublicId,
 				java.sql.Timestamp.from(LAST_SUCCESS), java.sql.Timestamp.from(LAST_SUCCESS));
 		port = mock(FinancialAccountPort.class);
-		when(locator.portFor(ProviderCode.MOCK)).thenReturn(port);
+		when(locator.portFor(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq(ProviderCode.MOCK))).thenReturn(port);
 		when(locator.credentialFor(BUSINESS, ProviderCode.MOCK)).thenReturn(ProviderCredential.none());
 		when(port.fetchAccounts(anyLong(), any())).thenReturn(List.of(account("a"), account("b")));
 	}
