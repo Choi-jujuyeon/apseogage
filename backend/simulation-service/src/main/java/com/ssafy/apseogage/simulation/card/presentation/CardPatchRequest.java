@@ -71,7 +71,10 @@ final class CardPatchRequest {
 
 		boolean schedulePresent = body.has("executionMonths") || body.has("allowedMonths")
 				|| body.has("runDurationMonths") || body.has("scheduleMode");
-		if (schedulePresent) {
+		// 잠금만 푸는 요청도 일정 검사를 받는다 — 후보 밖에 잠가 둔 카드를 그대로 풀면 탐색할 수 없는
+		// 저장 상태가 된다. 화면은 풀 때 가장 가까운 후보 달로 함께 옮긴다 (BR-041, 2026-09-25).
+		boolean unlocking = body.has("locked") && !bool(body.get("locked")) && current.locked();
+		if (schedulePresent || unlocking) {
 			String mode = body.has("scheduleMode") ? text(body.get("scheduleMode")) : current.scheduleMode();
 			Integer runDuration = body.has("runDurationMonths")
 					? (body.get("runDurationMonths").isNull() ? null : integer(body.get("runDurationMonths")))
@@ -87,7 +90,8 @@ final class CardPatchRequest {
 				if ("AUTO_PLACED".equals(mode) && !body.has("executionMonths")) execution = List.of();
 				if ("USER_SELECTED".equals(mode) && !body.has("allowedMonths")) allowed = List.of();
 			}
-			var schedule = CardStorageService.schedule(mode, execution, allowed, runDuration, now);
+			boolean locked = body.has("locked") ? bool(body.get("locked")) : current.locked();
+			var schedule = CardStorageService.schedule(mode, execution, allowed, runDuration, locked, now);
 			if (body.has("executionMonths")) b.executionMonths(Change.of(schedule.executionMonths()));
 			if (body.has("allowedMonths")) b.allowedMonths(Change.of(schedule.allowedMonths()));
 		}

@@ -10,8 +10,10 @@ type Side = 'up' | 'down'
 interface SideInput {
   /** `''` 은 미입력이며 0 과 다르다 (FR-SCN-014). */
   pct: string
-  from: number
-  to: number
+  /** 카드 첫 실행 후 몇 달 뒤부터 (`startOffsetMonths`). 카드를 옮기면 효과가 따라온다 (OQ-062). */
+  offset: number
+  /** 몇 달 동안 (`durationMonths`). */
+  months: number
 }
 
 /* 매출이 오르는 칸과 지출이 늘어나는 칸. 분모가 서로 다르다 (BR-034). */
@@ -98,16 +100,14 @@ export function LiveCardEffects({
   const [inputs, setInputs] = useState<Record<Side, SideInput>>(() => {
     const read = (side: Side): SideInput => {
       const saved = card.effects[index[side]]
-      const offset = typeof saved?.startOffsetMonths === 'number' ? saved.startOffsetMonths : 0
-      const from = Math.min(Math.max(first, first + offset), months.length - 1)
-      const to =
-        typeof saved?.durationMonths === 'number'
-          ? Math.min(from + saved.durationMonths - 1, months.length - 1)
-          : months.length - 1
+      /* 저장값을 자르지 않는다 — 1년 밖 부분은 계산에서만 빠진다 (BR-047). */
       return {
         pct: saved?.value == null ? '' : String(Number((saved.value * 100).toFixed(4))),
-        from,
-        to: Math.max(from, to),
+        offset: typeof saved?.startOffsetMonths === 'number' ? saved.startOffsetMonths : 0,
+        months:
+          typeof saved?.durationMonths === 'number'
+            ? saved.durationMonths
+            : Math.max(1, months.length - Math.max(first, 0)),
       }
     }
     return { up: read('up'), down: read('down') }
@@ -137,6 +137,12 @@ export function LiveCardEffects({
   }, [request, unavailable])
 
   const blocked = first < 0
+  const last = months.length - 1
+  /** 지금 배치에서 효과가 걸리는 칸. `to` 가 `last` 를 넘으면 그 뒤는 계산하지 않는다. */
+  const spanOf = (input: SideInput) => ({
+    from: first + input.offset,
+    to: first + input.offset + input.months - 1,
+  })
   const empty = SIDE_KEYS.every((side) => inputs[side].pct === '')
   const kept = card.effects.filter(
     (effect, i) => effect.effectRole === 'BUTTERFLY' && i !== index.up && i !== index.down,
@@ -146,9 +152,11 @@ export function LiveCardEffects({
   /** 1년 합계 어림값(원). 분모나 비율을 모르면 `null` — 0 으로 메우지 않는다. */
   const total = (side: Side) => {
     const input = inputs[side]
-    if (input.pct === '' || blocked) return null
+    const { from, to } = spanOf(input)
+    // 1년 안에 걸리는 달이 없으면 계산에 들어가지 않는다 — 0원이 아니라 `—`.
+    if (input.pct === '' || blocked || from > last) return null
     let sum = 0
-    for (let m = input.from; m <= input.to; m++) {
+    for (let m = from; m <= Math.min(to, last); m++) {
       const row = basis ? basis.months.findIndex((b) => b.month === months[m]) : -1
       const won = rippleAmount(
         row < 0 ? null : basisAmount(basis ?? null, row, SIDES[side].rateBasis),
@@ -176,8 +184,8 @@ export function LiveCardEffects({
       const fields = {
         enabled: true,
         value: Number((Number(input.pct) / 100).toFixed(6)),
-        startOffsetMonths: input.from - first,
-        durationMonths: input.to - input.from + 1,
+        startOffsetMonths: input.offset,
+        durationMonths: input.months,
         // 누르는 순간이 사장님 확정이다 (FR-SCN-014 · BR-042).
         confirmedByUser: true,
       }
@@ -246,7 +254,17 @@ export function LiveCardEffects({
         {label}
       </button>
     )
-    const monthPick = (label: string, value: number, min: number, onPick: (m: number) => void) => (
+    const { from, to } = spanOf(input)
+    /* 저장값이 선택지 범위를 넘으면 그 값을 선택지에 더해 그대로 보인다 — 값을 바꾸지 않는다. */
+    const choices = (lo: number, hi: number, value: number) =>
+      Array.from({ length: hi - lo + 1 }, (_, k) => lo + k).concat(value > hi ? [value] : [])
+    const periodPick = (
+      label: string,
+      value: number,
+      options: number[],
+      text: (n: number) => string,
+      onPick: (n: number) => void,
+    ) => (
       <select
         aria-label={s.noun + ' 효과 ' + label}
         value={value}
@@ -266,13 +284,11 @@ export function LiveCardEffects({
           font: 'var(--fw-bold) 13px/1 var(--font-ui)',
         }}
       >
-        {months.map((month, k) =>
-          k < min ? null : (
-            <option key={month} value={k}>
-              {monthLabel(month)}
-            </option>
-          ),
-        )}
+        {options.map((n) => (
+          <option key={n} value={n}>
+            {text(n)}
+          </option>
+        ))}
       </select>
     )
     return (
@@ -317,7 +333,7 @@ export function LiveCardEffects({
           </span>
           {!blocked && (
             <span style={{ ...note, fontSize: 11 }}>
-              1년 합계 · {monthLabel(months[input.from]!)}~{monthLabel(months[input.to]!)}
+              1년 합계 · 지금 배치 기준
             </span>
           )}
         </div>
@@ -391,17 +407,37 @@ export function LiveCardEffects({
             <span style={{ ...note, flex: 1, fontSize: 11 }}>효과가 이어지는 기간</span>
             {!blocked && (
               <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-body)' }}>
-                {input.to - input.from + 1}달
+                {input.months}달
               </span>
             )}
           </span>
           {!blocked && (
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {monthPick('시작 달', input.from, first, (m) =>
-                edit(side, { from: m, to: Math.max(m, input.to) }),
+              <span style={{ ...note, flex: '0 0 auto' }}>카드 시작 후</span>
+              {periodPick(
+                '시작',
+                input.offset,
+                choices(0, 11, input.offset),
+                (n) => (n === 0 ? '시작한 달부터' : n + '달 뒤부터'),
+                (n) => edit(side, { offset: n }),
               )}
-              <span style={note}>~</span>
-              {monthPick('종료 달', input.to, input.from, (m) => edit(side, { to: m }))}
+              {periodPick(
+                '기간',
+                input.months,
+                choices(1, 12, input.months),
+                (n) => n + '달 동안',
+                (n) => edit(side, { months: n }),
+              )}
+            </span>
+          )}
+          {!blocked && (
+            <span role="note" style={{ ...note, fontSize: 11 }}>
+              {from > last
+                ? '지금 배치로는 1년 밖에서 시작해 이번 계산에서 빠져요'
+                : to > last
+                  ? '지금 배치로는 ' + monthLabel(months[from]!) + '~' + monthLabel(months[last]!) +
+                    '까지 계산돼요 · 이후는 1년 밖이라 빠져요'
+                  : '지금 배치로는 ' + monthLabel(months[from]!) + '~' + monthLabel(months[to]!)}
             </span>
           )}
         </div>

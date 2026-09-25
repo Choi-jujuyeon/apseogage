@@ -395,7 +395,7 @@ class SimulationJobWorkerCardEffectsTest {
 
 		ScenarioPreviewService.Preview preview = previewService.preview(
 				new CardStorageService.Scope(7L, BUSINESS_ID, STORE_ID),
-				scenario.scenarioPublicId(), 18L, null, 1L, "req-card-preview-parity");
+				scenario.scenarioPublicId(), 18L, null, 1L, java.util.List.of(), "req-card-preview-parity");
 
 		assertThat(preview.monthly()).as("미리보기도 12개월이다").hasSize(12);
 		for (int i = 0; i < 12; i++) {

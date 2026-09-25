@@ -77,7 +77,7 @@ class ScenarioPreviewServiceTest {
 	}
 
 	private Preview preview(Long expectedScenarioVersion) {
-		Preview preview = service.preview(SCOPE, SCENARIO_ID, TWIN_VERSION, expectedScenarioVersion, 7L, "req-1");
+		Preview preview = service.preview(SCOPE, SCENARIO_ID, TWIN_VERSION, expectedScenarioVersion, 7L, List.of(), "req-1");
 		assertThat(twins.requestedByUserId()).isEqualTo(7L);
 		return preview;
 	}
@@ -192,6 +192,108 @@ class ScenarioPreviewServiceTest {
 			assertThat(again.summary()).isEqualTo(first.summary());
 			assertThat(again.diffFromBaseline()).isEqualTo(first.diffFromBaseline());
 			assertThat(again.goalEvaluation()).isEqualTo(first.goalEvaluation());
+		}
+	}
+
+	// ── 저장하지 않은 배치 placements (Spec 2026-09-25-placement-recommendation-flow B-1) ──
+
+	private Preview previewWith(List<ScenarioPreviewService.PlacementOverride> placements) {
+		return service.preview(SCOPE, SCENARIO_ID, TWIN_VERSION, VERSION_NO, 7L, placements, "req-1");
+	}
+
+	@Test
+	@DisplayName("placements 로 카드를 옮기면 옮긴 사이의 달만 달라지고 그 뒤는 같다 — 카드는 조회만 하고 쓰지 않는다")
+	void placementMovesOnlyTheShiftedMonths() {
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWithOneTimeExpense(1_000_000L)));
+		Preview saved = previewWith(List.of());
+
+		Preview moved = previewWith(List.of(
+				new ScenarioPreviewService.PlacementOverride("card_preview", YearMonth.of(2026, 8))));
+
+		// 2026-03 기준 인덱스: 2026-05 = 2, 2026-08 = 5. 지출이 5~7월에는 아직 나가지 않았다.
+		for (int i = 0; i < 12; i++) {
+			long delta = moved.monthly().get(i).endingBalance() - saved.monthly().get(i).endingBalance();
+			assertThat(delta).as("month index %d", i).isEqualTo(i >= 2 && i < 5 ? 1_000_000L : 0L);
+		}
+		verify(cards, org.mockito.Mockito.times(2)).findAll(VERSION_ID);
+		verifyNoMoreInteractions(cards);
+	}
+
+	@Test
+	@DisplayName("placements 가 비어 있으면 저장된 배치 그대로 계산한다 (하위 호환)")
+	void emptyPlacementsEqualsSavedPlacement() {
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWithOneTimeExpense(1_000_000L)));
+
+		Preview none = previewWith(List.of());
+		Preview same = previewWith(List.of(
+				new ScenarioPreviewService.PlacementOverride("card_preview", EXECUTION_MONTH)));
+
+		assertThat(same.monthly()).isEqualTo(none.monthly());
+		assertThat(same.summary()).isEqualTo(none.summary());
+	}
+
+	@Test
+	@DisplayName("같은 placements 를 반복하면 같은 응답이다 (FR-SIM-017)")
+	void placementsAreDeterministic() {
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWithOneTimeExpense(1_000_000L)));
+		var placements = List.of(new ScenarioPreviewService.PlacementOverride("card_preview", YearMonth.of(2026, 9)));
+
+		Preview first = previewWith(placements);
+		for (int i = 0; i < 5; i++) {
+			Preview again = previewWith(placements);
+			assertThat(again.monthly()).isEqualTo(first.monthly());
+			assertThat(again.summary()).isEqualTo(first.summary());
+		}
+	}
+
+	@Test
+	@DisplayName("후보 월 밖이어도 계산한다 — 잠긴 카드는 후보 밖에 있을 수 있다 (BR-041)")
+	void placementOutsideCandidatesIsCalculated() {
+		OffsetDateTime at = OffsetDateTime.parse("2026-03-01T12:00:00+09:00");
+		CardSnapshot candidates = cardWithOneTimeExpense(1_000_000L).toBuilder()
+				.scheduleMode("AUTO_PLACED")
+				.allowedMonths(List.of(new CardSnapshot.AllowedMonth(EXECUTION_MONTH, at),
+						new CardSnapshot.AllowedMonth(YearMonth.of(2026, 6), at)))
+				.build();
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(candidates));
+
+		Preview preview = previewWith(List.of(
+				new ScenarioPreviewService.PlacementOverride("card_preview", YearMonth.of(2026, 10))));
+
+		assertThat(preview.monthly()).hasSize(12);
+		assertThat(preview.diffFromBaseline().endingBalance()).isEqualTo(-1_000_000L);
+	}
+
+	@Test
+	@DisplayName("없는 카드·비활성 카드·중복 카드는 400 VALIDATION_ERROR")
+	void unknownOrDuplicatePlacementIsValidationError() {
+		CardSnapshot inactive = cardWithOneTimeExpense(1L).toBuilder().cardId("card_off").enabled(false).build();
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWithOneTimeExpense(1_000_000L), inactive));
+		YearMonth month = YearMonth.of(2026, 6);
+
+		for (var placements : List.of(
+				List.of(new ScenarioPreviewService.PlacementOverride("card_missing", month)),
+				List.of(new ScenarioPreviewService.PlacementOverride("card_off", month)),
+				List.of(new ScenarioPreviewService.PlacementOverride("card_preview", month),
+						new ScenarioPreviewService.PlacementOverride("card_preview", month)))) {
+			assertThatThrownBy(() -> previewWith(placements))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.VALIDATION_ERROR);
+		}
+	}
+
+	@Test
+	@DisplayName("기준 12개월 밖의 달은 422 INVALID_EXECUTION_MONTHS")
+	void placementOutsideWindowIsInvalidMonth() {
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWithOneTimeExpense(1_000_000L)));
+
+		for (YearMonth month : List.of(YearMonth.of(2026, 2), YearMonth.of(2027, 3))) {
+			assertThatThrownBy(() -> previewWith(List.of(
+					new ScenarioPreviewService.PlacementOverride("card_preview", month))))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.INVALID_EXECUTION_MONTHS);
 		}
 	}
 

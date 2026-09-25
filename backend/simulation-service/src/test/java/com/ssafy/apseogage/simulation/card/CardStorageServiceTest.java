@@ -230,6 +230,23 @@ class CardStorageServiceTest {
         assertThat(unlocked.cards().getFirst().executionMonths()).isEmpty();
         assertThat(unlocked.cards().getFirst().status()).isEqualTo("INCOMPLETE");
     }
+    @Test void movesLockedCardWhenPatchAssertsLock() {
+        // 잠금은 자동 이동 금지다 — locked 를 함께 보낸 사용자 편집은 잠긴 카드를 옮긴다 (Spec 2026-09-25 B-2).
+        var saved = addCard(SCOPE,"scn_test",1,input().toBuilder().locked(true).build());
+        var id = saved.cards().getFirst().cardId();
+        var month = List.of(new CardSnapshot.ExecutionMonth(YearMonth.of(2026,11),"USER_SELECTED",true,NOW,null,0,NOW));
+        var moved = service.update(SCOPE,"scn_test",2,id,patch().locked(change(true)).executionMonths(change(month)).build());
+        assertThat(moved.cards().getFirst().locked()).isTrue();
+        assertThat(moved.cards().getFirst().executionMonths()).extracting(CardSnapshot.ExecutionMonth::month)
+                .containsExactly(YearMonth.of(2026,11));
+    }
+    @Test void lockedAutoPlacedScheduleMayStartOutsideCandidates() {
+        var candidates = List.of(YearMonth.of(2027,1), YearMonth.of(2027,2));
+        var outside = List.of(YearMonth.of(2027,3));
+        var kept = CardStorageService.schedule("AUTO_PLACED", outside, candidates, 2, true, NOW);
+        assertThat(kept.allowedMonths()).extracting(CardSnapshot.AllowedMonth::month).containsExactlyElementsOf(candidates);
+        fails(ErrorCode.INVALID_EXECUTION_MONTHS, () -> CardStorageService.schedule("AUTO_PLACED", outside, candidates, 2, false, NOW));
+    }
     @Test void preservesMissingAndExplicitZeroAndPatchOmission() {
         var saved = addCard(SCOPE,"scn_test",1,input().toBuilder()
                 .effects(List.of(direct().toBuilder().amount(null).startOffsetMonth(null).build()))

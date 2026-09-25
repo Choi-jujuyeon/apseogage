@@ -9,11 +9,13 @@ import { useSession } from '@/features/auth'
 
 const twinState = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
 
+const dismiss = () => {}
 vi.mock('@/features/scenario-draft/useLiveScenario', () => ({
   useLiveScenario: () => ({
     draft: { scenarioId: 'saved', scenarioVersion: 1, name: '이전 계획', twinVersion: 3, cards: [] },
     loading: false,
-    dismiss: vi.fn(),
+    // 편집기가 단계를 옮길 때마다 부른다. 실제 훅과 같이 참조가 안정적이어야 효과가 매 렌더 돌지 않는다.
+    dismiss,
   }),
 }))
 

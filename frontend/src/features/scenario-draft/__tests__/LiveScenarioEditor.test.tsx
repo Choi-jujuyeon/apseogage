@@ -512,7 +512,15 @@ it.each(['loading', 'error', 'missing-schedule'])(
     expect(screen.getAllByText('저장한 광고').length).toBeGreaterThan(0)
     expect(screen.getByText('-76.5432만원')).toBeVisible()
     expect(screen.getByRole('button', { name: /결과 보기/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeDisabled()
+    // 지금 배치 저장은 브라우저 버전 칩이다 — 눌러도 서버에 쓰지 않는다 (Spec 2026-09-25 F-11)
+    await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
+    expect(
+      fetcher.mock.calls.some((call) =>
+        // 미리보기(CARD-08)는 저장하지 않는 POST 라 쓰기가 아니다
+        !String(call[0]).endsWith('/preview') &&
+        ['PATCH', 'POST', 'PUT'].includes((call as unknown as [unknown, RequestInit?])[1]?.method ?? ''),
+      ),
+    ).toBe(false)
     expect(screen.getByRole('button', { name: /1년 매출이 가장 많아지게/ })).toBeDisabled()
     expect(screen.queryByText('매장 리모델링')).not.toBeInTheDocument()
     expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/simulations'))).toBe(false)
@@ -622,7 +630,7 @@ it('resumes separate stored cards from the same preset with names and amounts ac
   ).toBe(true)
 })
 
-it('persists the moved execution month and reloads the matching preview version', async () => {
+it('previews the moved month without saving, then uploads it on 결과 보기 and starts the run (F-7 · F-10 · F-13)', async () => {
   let version = 1
   let card = {
     cardId: 'card_move',
@@ -639,6 +647,8 @@ it('persists the moved execution month and reloads the matching preview version'
   }
   const writes: any[] = []
   const previews: number[] = []
+  const previewBodies: unknown[] = []
+  let simulations = 0
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -657,6 +667,7 @@ it('persists the moved execution month and reloads the matching preview version'
       if (url.includes('/preview')) {
         const body = JSON.parse(String(init?.body))
         previews.push(body.scenarioVersion)
+        previewBodies.push(body)
         return Response.json({
           resultKind: 'PREVIEW',
           previewStatus: 'READY',
@@ -670,6 +681,7 @@ it('persists the moved execution month and reloads the matching preview version'
           })),
         })
       }
+      if (url.endsWith('/simulations')) simulations++
       if (url.includes('?status=DRAFT'))
         return Response.json({
           content: [empty],
@@ -686,17 +698,20 @@ it('persists the moved execution month and reloads the matching preview version'
   await waitFor(() => expect(first).toBeEnabled())
   first.focus()
   await userEvent.keyboard('{ArrowRight}')
-  await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
-  await waitFor(() => expect(previews).toContain(2))
-  expect(writes[0]).toMatchObject({
-    scheduleMode: 'USER_SELECTED',
-    executionMonths: ['2026-12'],
-    locked: false,
-  })
-  expect(await screen.findByRole('button', { name: /광고 이동 배치 1회차/ })).toHaveAccessibleName(
-    /2026-12/,
+  // 옮긴 판은 저장하지 않고 그래프만 다시 계산한다 (CARD-08 placements)
+  await waitFor(() =>
+    expect(previewBodies).toContainEqual(
+      expect.objectContaining({ placements: [{ cardId: 'card_move', executionMonth: '2026-12' }] }),
+    ),
   )
-  expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeDisabled()
+  expect(writes).toHaveLength(0)
+  await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
+  await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
+  // 올린 초안(버전 2)이 준비된 뒤 한 번 실행을 접수한다
+  await waitFor(() => expect(simulations).toBe(1))
+  // 후보·모드는 보내지 않고 시작 달과 잠금만 올린다
+  expect(writes).toEqual([{ executionMonths: ['2026-12'], locked: true }])
+  expect(previews).toContain(2)
 })
 
 it('keeps the unsaved second placement after a partial save and explicit reload', async () => {
@@ -764,13 +779,20 @@ it('keeps the unsaved second placement after a partial save and explicit reload'
     target.focus()
     await userEvent.keyboard('{ArrowRight}')
   }
-  await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
+  const confirmRun = async () => {
+    await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
+    await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
+  }
+  await confirmRun()
   await screen.findByText(/일부 카드가 먼저 저장/)
   fail = false
   await userEvent.click(screen.getByRole('button', { name: '저장된 초안 다시 확인' }))
-  await waitFor(() => expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeEnabled())
-  expect(screen.getByRole('button', { name: /광고 2 배치 1회차/ })).toHaveAccessibleName(/2026-12/)
-  await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
+  // 초안을 다시 불러와 화면을 새로 그려도 아직 올리지 않은 판이 남는다 (F-10)
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: /광고 2 배치 1회차/ })).toHaveAccessibleName(/2026-12/),
+  )
+  expect(screen.getByRole('button', { name: /광고 1 배치 1회차/ })).toHaveAccessibleName(/2026-12/)
+  await confirmRun()
   await waitFor(() => expect(cards[1]!.executionMonths).toEqual(['2026-12']))
   expect(version).toBe(3)
 })

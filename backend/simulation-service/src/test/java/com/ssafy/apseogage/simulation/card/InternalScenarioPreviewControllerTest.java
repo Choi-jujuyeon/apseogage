@@ -80,7 +80,7 @@ class InternalScenarioPreviewControllerTest {
 	@Test
 	@DisplayName("200 응답에 resultKind=PREVIEW·요청 inputVersion·12개월 배열이 실리고 resultId 는 없다")
 	void returnsPreviewWithoutResultId() throws Exception {
-		when(service.preview(any(), eq("scn_test"), eq(18L), eq(6L), eq(7L), anyString()))
+		when(service.preview(any(), eq("scn_test"), eq(18L), eq(6L), eq(7L), any(), anyString()))
 				.thenReturn(preview("READY"));
 
 		mvc.perform(request("""
@@ -98,7 +98,7 @@ class InternalScenarioPreviewControllerTest {
 	@Test
 	@DisplayName("일별 축을 계산하지 않아 날짜형 지표는 응답에서 빠진다 (non_null 직렬화)")
 	void dateFieldsAreOmitted() throws Exception {
-		when(service.preview(any(), anyString(), any(), any(), anyLong(), anyString()))
+		when(service.preview(any(), anyString(), any(), any(), anyLong(), any(), anyString()))
 				.thenReturn(preview("READY"));
 
 		mvc.perform(request("""
@@ -111,14 +111,40 @@ class InternalScenarioPreviewControllerTest {
 	@Test
 	@DisplayName("twinVersion·scenarioVersion 은 생략할 수 있고 그대로 null 로 전달된다")
 	void optionalVersionsArePassedThrough() throws Exception {
-		when(service.preview(any(), anyString(), any(), any(), anyLong(), anyString()))
+		when(service.preview(any(), anyString(), any(), any(), anyLong(), any(), anyString()))
 				.thenReturn(preview("READY"));
 
 		mvc.perform(request("""
 						{"inputVersion":0}"""))
 				.andExpect(status().isOk());
 
-		verify(service).preview(any(), eq("scn_test"), eq(null), eq(null), eq(0L), anyString());
+		verify(service).preview(any(), eq("scn_test"), eq(null), eq(null), eq(0L), eq(List.of()), anyString());
+	}
+
+	@Test
+	@DisplayName("placements 는 카드 ID·YearMonth 로 바뀌어 서비스에 그대로 전달된다 (B-1)")
+	void placementsArePassedToService() throws Exception {
+		when(service.preview(any(), anyString(), any(), any(), anyLong(), any(), anyString()))
+				.thenReturn(preview("READY"));
+
+		mvc.perform(request("""
+						{"inputVersion":3,"placements":[{"cardId":"card_a","executionMonth":"2026-11"}]}"""))
+				.andExpect(status().isOk());
+
+		verify(service).preview(any(), eq("scn_test"), eq(null), eq(null), eq(3L),
+				eq(List.of(new ScenarioPreviewService.PlacementOverride("card_a", java.time.YearMonth.of(2026, 11)))),
+				anyString());
+	}
+
+	@Test
+	@DisplayName("placements 의 월 형식이 틀리거나 카드 ID 가 비면 400 이다")
+	void malformedPlacementIsBadRequest() throws Exception {
+		for (String body : List.of(
+				"{\"inputVersion\":3,\"placements\":[{\"cardId\":\"card_a\",\"executionMonth\":\"2026-13\"}]}",
+				"{\"inputVersion\":3,\"placements\":[{\"cardId\":\"\",\"executionMonth\":\"2026-11\"}]}")) {
+			mvc.perform(request(body)).andExpect(status().isBadRequest());
+		}
+		verify(service, never()).preview(any(), anyString(), any(), any(), anyLong(), any(), anyString());
 	}
 
 	@Test
@@ -128,7 +154,7 @@ class InternalScenarioPreviewControllerTest {
 						{"twinVersion":18}"""))
 				.andExpect(status().isBadRequest());
 
-		verify(service, never()).preview(any(), anyString(), any(), any(), anyLong(), anyString());
+		verify(service, never()).preview(any(), anyString(), any(), any(), anyLong(), any(), anyString());
 	}
 
 	@Test
@@ -143,13 +169,13 @@ class InternalScenarioPreviewControllerTest {
 								{"inputVersion":7}"""))
 				.andExpect(status().isNotFound());
 
-		verify(service, never()).preview(any(), anyString(), any(), any(), anyLong(), anyString());
+		verify(service, never()).preview(any(), anyString(), any(), any(), anyLong(), any(), anyString());
 	}
 
 	@Test
 	@DisplayName("불완전한 카드는 422 INCOMPLETE_CARD_EXISTS 로 그대로 나간다")
 	void incompleteCardsAre422() throws Exception {
-		when(service.preview(any(), anyString(), any(), any(), anyLong(), anyString()))
+		when(service.preview(any(), anyString(), any(), any(), anyLong(), any(), anyString()))
 				.thenThrow(new BusinessException(ErrorCode.INCOMPLETE_CARD_EXISTS));
 
 		mvc.perform(request("""
@@ -161,7 +187,7 @@ class InternalScenarioPreviewControllerTest {
 	@Test
 	@DisplayName("계산 불가는 503 ENGINE_UNAVAILABLE 이다")
 	void engineFailureIs503() throws Exception {
-		when(service.preview(any(), anyString(), any(), any(), anyLong(), anyString()))
+		when(service.preview(any(), anyString(), any(), any(), anyLong(), any(), anyString()))
 				.thenThrow(new BusinessException(ErrorCode.ENGINE_UNAVAILABLE));
 
 		mvc.perform(request("""

@@ -19,6 +19,8 @@ import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import java.time.Clock;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -91,9 +93,11 @@ public class ScenarioPreviewService {
 	 * @param expectedScenarioVersion 요청이 딛고 선 시나리오 버전. 실제 계산 버전과 다르면
 	 *     {@code previewStatus=STALE} 이다. {@code null} 이면 대조하지 않는다
 	 * @param requestedTwinVersion 기준 Twin 버전. {@code null} 이면 최신 확정 Twin 을 쓴다
+	 * @param placements 저장하지 않은 배치 — 목록의 카드만 그 달로 계산한다. 비어 있으면 저장된 배치 그대로다
+	 *     (Spec 2026-09-25-placement-recommendation-flow B-1)
 	 */
 	public Preview preview(CardStorageService.Scope scope, String scenarioId, Long requestedTwinVersion,
-			Long expectedScenarioVersion, long inputVersion, String requestId) {
+			Long expectedScenarioVersion, long inputVersion, List<PlacementOverride> placements, String requestId) {
 
 		// 없거나 남의 사업장이면 404 다 — 존재 여부를 알려주지 않는다.
 		JdbcScenarioVersionRepository.Version version =
@@ -106,7 +110,8 @@ public class ScenarioPreviewService {
 		long twinVersion = requestedTwinVersion != null ? requestedTwinVersion : latestTwinVersion(scope);
 		TwinSnapshotPort.ProjectionInputs projections = fetchProjections(scope, twinVersion, requestId);
 
-		List<CardSnapshot> stored = cards.findAll(version.versionId());
+		List<CardSnapshot> stored = withPlacements(cards.findAll(version.versionId()), placements,
+				YearMonth.from(projections.monthly().baseDate()));
 		OperatingPolicy policy = operatingPolicy(version.versionId());
 
 		PlacementEvaluation baseline;
@@ -138,6 +143,42 @@ public class ScenarioPreviewService {
 
 		return assemble(plan, baseline, policy, previewStatus, inputVersion, version.versionNo(), twinVersion,
 				projections.monthly().minimumReserve());
+	}
+
+	/** 판에 올라간 카드 하나의 시작 월. 저장하지 않는다. */
+	public record PlacementOverride(String cardId, YearMonth executionMonth) {
+	}
+
+	/**
+	 * 저장된 카드의 <b>복사본</b>에 판의 시작 월을 끼운다. 계산 경로는 그대로다 — 저장값과 판을 따로
+	 * 계산하면 편집기와 최종 결과 숫자가 갈린다 (FR-SIM-019).
+	 *
+	 * <p>후보 월 포함 여부는 보지 않는다. 판에서 잠긴 카드는 후보 밖에 있을 수 있고, 잠금을 풀면 화면이
+	 * 후보 안으로 되돌린다 (BR-041, 2026-09-25). 12개월 범위만 지킨다 (CARD-08 §3).
+	 */
+	static List<CardSnapshot> withPlacements(List<CardSnapshot> stored, List<PlacementOverride> placements,
+			YearMonth baseMonth) {
+		if (placements == null || placements.isEmpty()) return stored;
+		Map<String, YearMonth> monthByCard = new LinkedHashMap<>();
+		for (PlacementOverride placement : placements) {
+			// 계산에 넣을 수 있는 카드인지는 도메인이 판정한다 — 꺼 둔 카드는 여기서도 빠진다 (ArchitectureRulesTest).
+			boolean active = stored.stream()
+					.anyMatch(c -> c.eligibleForOptimization() && c.cardId().equals(placement.cardId()));
+			if (!active || monthByCard.put(placement.cardId(), placement.executionMonth()) != null) {
+				throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+			}
+			long offset = ChronoUnit.MONTHS.between(baseMonth, placement.executionMonth());
+			if (offset < 0 || offset >= 12) throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
+		}
+		return stored.stream().map(card -> {
+			YearMonth month = monthByCard.get(card.cardId());
+			if (month == null) return card;
+			CardSnapshot.ExecutionMonth saved = card.executionMonths().isEmpty() ? null : card.executionMonths().getFirst();
+			return card.toBuilder().executionMonths(List.of(new CardSnapshot.ExecutionMonth(month,
+					saved == null ? card.scheduleMode() : saved.selectionSource(), true,
+					saved == null ? null : saved.confirmedAt(), null, 0,
+					saved == null ? null : saved.createdAt()))).build();
+		}).toList();
 	}
 
 	/**

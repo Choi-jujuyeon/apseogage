@@ -28,6 +28,10 @@ function paymentFields(effect: EditorEffect) {
         : '',
   }
 }
+/**
+ * 나비효과 띠. 첫 실행 월 기준 **상대** 오프셋이다 — 화면이 지금 카드 위치에 더해 그린다.
+ * 카드를 옮기면 띠가 따라오고, 1년 밖 부분은 화면이 잘라 보인다 (BR-047 · OQ-062).
+ */
 export function storedEffectBands(card: EditorCard, months: string[]) {
   const first = Math.min(...card.executionMonths.map((month) => months.indexOf(month)))
   if (!Number.isFinite(first) || first < 0) return []
@@ -42,7 +46,7 @@ export function storedEffectBands(card: EditorCard, months: string[]) {
       typeof effect.durationMonths !== 'number'
     )
       return []
-    let from = first + effect.startOffsetMonths,
+    let from = effect.startOffsetMonths,
       to = from + effect.durationMonths - 1
     const oneTimeExpense = isAmountExpense(effect) && effect.effectType === 'ONE_TIME_EXPENSE'
     if (oneTimeExpense) {
@@ -63,7 +67,7 @@ export function storedEffectBands(card: EditorCard, months: string[]) {
         if (upfront === 0) from += 1
       } else return []
     }
-    if (from < 0 || to < from || to >= months.length) return []
+    if (from < 0 || to < from) return []
     const value =
       effect.valueUnit === 'RATE'
         ? Number((effect.value * 100).toFixed(4)) + '%'
@@ -79,7 +83,7 @@ export function storedEffectBands(card: EditorCard, months: string[]) {
       (oneTimeExpense ? '총 ' : '') +
       value +
       (effect.direction === 'DECREASE' ? ' 감소' : ' 증가')
-    return [{ id: effect.effectId ?? String(index), from, to, label }]
+    return [{ id: effect.effectId ?? String(index), startOffset: from, endOffset: to, label }]
   })
 }
 const types = [

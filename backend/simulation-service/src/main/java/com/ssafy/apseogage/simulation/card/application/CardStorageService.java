@@ -188,7 +188,7 @@ public class CardStorageService {
      * 있으면(허용 월을 아직 안 정한 초안) 검사하지 않는다.
      */
     private static CardPatch toPatch(TimelineMove move, OffsetDateTime now) {
-        var schedule = schedule(move.scheduleMode(), move.executionMonths(), move.allowedMonths(), move.runDurationMonths(), now);
+        var schedule = schedule(move.scheduleMode(), move.executionMonths(), move.allowedMonths(), move.runDurationMonths(), false, now);
         return CardPatch.builder()
                 .scheduleMode(CardPatch.Change.of(move.scheduleMode()))
                 .executionMonths(CardPatch.Change.of(schedule.executionMonths()))
@@ -208,10 +208,11 @@ public class CardStorageService {
      *
      */
     public static Schedule schedule(String scheduleMode, List<YearMonth> executionMonths, List<YearMonth> allowedMonths,
-            Integer runDurationMonths, OffsetDateTime now) {
+            Integer runDurationMonths, boolean locked, OffsetDateTime now) {
         var execMonths = executionMonths.stream().sorted().toList();
         if (execMonths.size() > 1) throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
-        if ("AUTO_PLACED".equals(scheduleMode) && !allowedMonths.isEmpty()
+        // 잠근 카드는 후보 밖 달에 둘 수 있다 — 후보는 잠금을 풀었을 때 다시 쓰려고 지우지 않는다 (BR-041, 2026-09-25).
+        if ("AUTO_PLACED".equals(scheduleMode) && !locked && !allowedMonths.isEmpty()
                 && !new HashSet<>(allowedMonths).containsAll(execMonths)) {
             throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
         }
@@ -273,12 +274,13 @@ public class CardStorageService {
     private static CardSnapshot merge(CardSnapshot original,CardPatch p) {
         Objects.requireNonNull(p,"patch");
         var b=original.toBuilder();
-        boolean unlock=p.locked()!=null && Boolean.FALSE.equals(p.locked().value());
         boolean move=(p.scheduleMode()!=null && !Objects.equals(p.scheduleMode().value(),original.scheduleMode()))
                 || (p.executionMonths()!=null && !Objects.equals(p.executionMonths().value(),original.executionMonths()))
                 || (p.allowedMonths()!=null && !Objects.equals(p.allowedMonths().value(),original.allowedMonths()))
                 || (p.runDurationMonths()!=null && !Objects.equals(p.runDurationMonths().value(),original.runDurationMonths()));
-        if (original.locked() && !unlock && move) throw new BusinessException(ErrorCode.CARD_LOCKED);
+        // 잠금은 "자동 이동 금지"다(card.md CARD-03). 같은 요청에 locked 를 명시한 사용자 편집만 잠긴 카드를
+        // 옮길 수 있고, locked 를 싣지 않는 CARD-07 이동은 지금처럼 거부한다 (Spec 2026-09-25-placement-recommendation-flow B-2).
+        if (original.locked() && p.locked()==null && move) throw new BusinessException(ErrorCode.CARD_LOCKED);
         if (p.title()!=null) b.title(nonNull(p.title()));
         if (p.locked()!=null) b.locked(nonNull(p.locked()));
         if (p.enabled()!=null) b.enabled(nonNull(p.enabled()));

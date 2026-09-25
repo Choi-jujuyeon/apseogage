@@ -257,6 +257,38 @@ class InternalCardControllerTest {
 	}
 
 	@Test
+	@DisplayName("CARD-03: 잠긴 후보 카드는 후보 밖 달로 옮길 수 있고, 잠금을 풀 때는 후보 안이어야 한다 (BR-041, 2026-09-25)")
+	void lockedCandidateCardMayStartOutsideCandidatesUntilUnlocked() throws Exception {
+		CardSnapshot candidates = card("card_old", "READY", 2).toBuilder().scheduleMode("AUTO_PLACED").locked(true)
+				.executionMonths(List.of(new CardSnapshot.ExecutionMonth(YearMonth.of(2027, 1), "AUTO_PLACED", true, NOW, null, 0, NOW)))
+				.allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2027, 1), NOW),
+						new CardSnapshot.AllowedMonth(YearMonth.of(2027, 2), NOW)))
+				.build();
+		when(cards.read(any(), eq("scn_1"))).thenReturn(snapshot(3, candidates));
+		when(cards.update(any(), eq("scn_1"), eq(3L), eq("card_old"), any())).thenReturn(snapshot(4, candidates));
+
+		mvc.perform(scoped(patch(CARDS + "/card_old")).header("If-Match", "\"3\"")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"executionMonths\":[\"2027-03\"],\"locked\":true}"))
+				.andExpect(status().isOk());
+
+		// 풀면서 후보 밖에 두면 거부, 가장 가까운 후보로 함께 옮기면 통과
+		mvc.perform(scoped(patch(CARDS + "/card_old")).header("If-Match", "\"3\"")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"executionMonths\":[\"2027-03\"],\"locked\":false}"))
+				.andExpect(status().isUnprocessableEntity())
+				.andExpect(jsonPath("$.code").value("INVALID_EXECUTION_MONTHS"));
+		when(cards.read(any(), eq("scn_1"))).thenReturn(snapshot(3, candidates.toBuilder()
+				.executionMonths(List.of(new CardSnapshot.ExecutionMonth(YearMonth.of(2027, 3), "AUTO_PLACED", true, NOW, null, 0, NOW)))
+				.build()));
+		mvc.perform(scoped(patch(CARDS + "/card_old")).header("If-Match", "\"3\"")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"locked\":false}"))
+				.andExpect(status().isUnprocessableEntity());
+		mvc.perform(scoped(patch(CARDS + "/card_old")).header("If-Match", "\"3\"")
+						.contentType(MediaType.APPLICATION_JSON).content("{\"executionMonths\":[\"2027-02\"],\"locked\":false}"))
+				.andExpect(status().isOk());
+		verify(cards, org.mockito.Mockito.times(2)).update(any(), eq("scn_1"), eq(3L), eq("card_old"), any());
+	}
+
+	@Test
 	@DisplayName("CARD-03: 모르는 status 값은 400 이다")
 	void unknownStatusIsBadRequest() throws Exception {
 		when(cards.read(any(), eq("scn_1"))).thenReturn(snapshot(3, card("card_old", "READY", 1)));

@@ -1,4 +1,3 @@
-import { PlanDialog } from '@/features/simulation-history/PlanDialog'
 import { useRecommendations } from './useRecommendations'
 import { storedEffectBands } from '@/features/card-effect/storedEffects'
 import { LiveCardEffects } from '@/features/card-effect/LiveCardEffects'
@@ -6,14 +5,22 @@ import { readRippleBasis } from '@/features/card-effect/rippleBasis'
 import { SimulationExecution } from '@/features/job-status/SimulationExecution'
 import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
-import { placementChanges, type PlacementLayout } from './livePlacementInput'
+import {
+  placementChanges,
+  placementSignature,
+  placementVersionsKey,
+  readPlacementVersions,
+  writePlacementVersions,
+  type PlacementLayout,
+} from './livePlacementInput'
+import type { Memo } from './layoutHistory'
 import { useEffect, useRef, useState } from 'react'
 import { parseManWonInput } from '@/shared/lib/money'
 import { twinApi } from '@/features/twin/api'
 import { ApiError } from '@/shared/api'
 import type { Baseline } from '@/features/twin/model'
 import { planningMonths } from './planningMonths'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
 import { createCard10Classifier } from '@/features/card-library'
@@ -258,12 +265,19 @@ function ScopedEditor({
     if (!doc) return
     setInputError(null)
     try {
-      timelineInput(doc, months, nextPlans, autos)
+      // 배치 화면에서 잠근 카드의 일정을 여기서 바꾸면 새 조건이 옛 고정 자리를 대체한다 — 잠금을 풀고
+      // 저장한다. 바꾸지 않은 잠긴 카드는 CARD-07 에 싣지 않아 그 자리를 지킨다 (Spec 2026-09-25 F-12, OQ-063).
+      const changed = (card: (typeof activeCards)[number]) =>
+        JSON.stringify(nextPlans[card.cardId]) !== JSON.stringify(storedPlans[card.cardId]) ||
+        !!autos[card.cardId] !== autoAll(card)
+      const kept = new Set(activeCards.filter((c) => c.locked && !changed(c)).map((c) => c.cardId))
+      const moves = Object.fromEntries(Object.entries(nextPlans).filter(([id]) => !kept.has(id)))
+      timelineInput(doc, months, moves, autos)
       const ok = await state.save(async (initial, signal) => {
         let latest = initial
         // Confirm each direct effect's duration together with the explicit schedule choice.
         for (const card of activeCards) {
-          const plan = nextPlans[card.cardId]
+          const plan = moves[card.cardId]
           if (!plan) continue
           await scenarioEditorApi.patchCard(
             scope,
@@ -276,6 +290,12 @@ function ScopedEditor({
                   ? { ...effect, durationMonths: plan.len, confirmedByUser: true }
                   : effect,
               ),
+              // 잠금만 풀면 서버가 옛 자리로 일정을 검사한다 — 새 일정을 함께 실어 푼다.
+              ...(card.locked
+                ? (({ cardId: _id, ...schedule }) => ({ ...schedule, locked: false }))(
+                    timelineInput(latest, months, { [card.cardId]: plan }, autos).moves[0]!,
+                  )
+                : {}),
             },
             signal,
           )
@@ -284,7 +304,7 @@ function ScopedEditor({
         return scenarioEditorApi.timeline(
           scope,
           latest.scenarioId,
-          timelineInput(latest, months, nextPlans, autos),
+          timelineInput(latest, months, moves, autos),
           signal,
         )
       })
@@ -507,6 +527,26 @@ function ScopedEditor({
     </div>
   )
 }
+type RecType = 'KEEP_RESERVE' | 'MAX_REVENUE'
+type AfterUpload =
+  | { kind: 'research' }
+  | { kind: 'start' }
+  | { kind: 'effects'; cardId: string }
+  | { kind: 'leave'; go: () => void }
+/** 판을 올린 뒤 실행 컴포넌트가 새 초안으로 준비되면(작업 상태를 다 읽으면) 한 번 시작한다. */
+function StartWhenReady({ ready, start }: { ready: boolean; start: () => void }) {
+  useEffect(() => {
+    if (ready) start()
+  }, [ready, start])
+  return null
+}
+/** 잠긴 카드와 그 시작 달. "다시 찾기" 는 이것이 탐색 때와 다를 때만 켠다 (Spec 2026-09-25 F-8). */
+const lockSignature = (layout: PlacementLayout) =>
+  Object.keys(layout.locks)
+    .filter((id) => layout.locks[id])
+    .sort()
+    .map((id) => id + ':' + (layout.span[id]?.[0] ?? ''))
+    .join('|')
 function LivePlacement({
   state,
   onSchedule,
@@ -529,11 +569,61 @@ function LivePlacement({
   onBack: () => void
 }) {
   const Button = prototypeWindow.DS.Button
-  const [pendingPlacement, setPendingPlacement] = useState<{
-    layout: PlacementLayout
-    cardIds: string[]
-  } | null>(null)
   const [placementError, setPlacementError] = useState<string | null>(null)
+  // 판은 SimPlace 가 들고 있고, 여기는 그래프를 다시 그릴 판만 300ms 늦게 받는다 (F-7).
+  const [board, setBoard] = useState<PlacementLayout | null>(null)
+  const boardTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(boardTimer.current), [])
+  const [recType, setRecType] = useState<RecType>(
+    draft.operatingPolicy?.profileType === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE',
+  )
+  // 판을 올린 뒤 할 일. 올리면 초안 버전이 바뀌므로 새 초안으로 다시 그린 다음에 한다.
+  const [after, setAfter] = useState<{ from: number; action: AfterUpload } | null>(null)
+  const [startPending, setStartPending] = useState(false)
+  const cards = draft.cards.filter((card) => card.status !== 'INACTIVE')
+  // 마지막으로 성공한 미리보기. 옮긴 판의 계산이 실패하면 이것을 그대로 보여준다 (F-7).
+  const [lastPreview, setLastPreview] = useState<ReturnType<typeof checkedEditorPreview>>()
+  const months = lastPreview?.monthly.map((row) => row.month) ?? fallbackMonths
+  const index = (month: string) => months.indexOf(month)
+  const plans = Object.fromEntries(
+    cards.map((card) => [
+      card.cardId,
+      {
+        starts: card.executionMonths.map(index).filter((i) => i >= 0),
+        len: card.runDurationMonths ?? 1,
+      },
+    ]),
+  )
+  const spans: Record<string, [number, number]> = Object.fromEntries(
+    cards
+      .filter(
+        (card) =>
+          plans[card.cardId]!.starts.length > 0 &&
+          card.runDurationMonths != null &&
+          card.runDurationMonths > 0,
+      )
+      .map((card) => [
+        card.cardId,
+        [
+          plans[card.cardId]!.starts[0]!,
+          plans[card.cardId]!.starts[0]! + card.runDurationMonths! - 1,
+        ],
+      ]),
+  )
+  const saved: PlacementLayout = {
+    span: spans,
+    locks: Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
+  }
+  // 저장된 자리와 다른 카드만 실어 보낸다 — 나머지는 서버가 저장값으로 계산한다 (CARD-08 placements).
+  const placements = board
+    ? cards.flatMap((card) => {
+        const start = board.span[card.cardId]?.[0]
+        const month = start == null ? undefined : months[start]
+        return month && month !== card.executionMonths[0]
+          ? [{ cardId: card.cardId, executionMonth: month }]
+          : []
+      })
+    : []
   const query = useQuery({
     // The draft can reference an older Twin than the dashboard. Ask the server
     // about this exact saved version; current-Twin readiness must not suppress it.
@@ -544,8 +634,11 @@ function LivePlacement({
       scope.storeId,
       draft.scenarioId,
       draft.scenarioVersion,
+      placements,
     ],
     retry: false,
+    // 판을 옮기는 동안에는 직전 그래프를 그대로 두고 흐리게 보여준다.
+    placeholderData: keepPreviousData,
     queryFn: async ({ signal }) =>
       checkedEditorPreview(
         await scenarioEditorApi.preview(
@@ -555,6 +648,7 @@ function LivePlacement({
             inputVersion: draft.scenarioVersion,
             scenarioVersion: draft.scenarioVersion,
             twinVersion: draft.twinVersion,
+            ...(placements.length ? { placements } : {}),
           },
           signal,
         ),
@@ -562,7 +656,142 @@ function LivePlacement({
         draft.twinVersion,
       ),
   })
-  const recommendations = useRecommendations(scope, draft)
+  useEffect(() => {
+    if (query.data) setLastPreview(query.data)
+  }, [query.data])
+  // 옮긴 판의 계산이 실패하면 직전 그래프를 그대로 둔다. 저장된 판 자체를 못 그리면 비운다.
+  const boardFailed =
+    query.isError && placements.length > 0 && lastPreview?.scenarioVersion === draft.scenarioVersion
+  const preview = !query.isError ? query.data : boardFailed ? lastPreview : undefined
+  const scheduleReady = cards.every(
+    (card) =>
+      card.runDurationMonths != null &&
+      card.runDurationMonths > 0 &&
+      card.executionMonths.length > 0 &&
+      card.executionMonths.every((month) => months.includes(month)),
+  )
+  // 탐색 결과를 바꾸는 입력만 담는다 — 판의 자리·잠금은 넣지 않아 판을 올려도 받아 둔 1등이 남는다 (F-3).
+  const searchKey = JSON.stringify([
+    draft.operatingPolicy,
+    cards.map((card) => [
+      card.cardId,
+      card.scheduleMode,
+      card.allowedMonths,
+      card.runDurationMonths,
+      card.effects,
+    ]),
+  ])
+  const recommendations = useRecommendations(scope, draft, searchKey)
+  const searchable = cards.some((card) => card.scheduleMode === 'AUTO_PLACED' && !card.locked)
+  const searchReady =
+    !!preview && scheduleReady && cards.length > 0 && cards.every((card) => card.status === 'READY')
+  const run = (action: AfterUpload) => {
+    if (action.kind === 'research') void recommendations.request(recType, saved)
+    else if (action.kind === 'start') setStartPending(true)
+    else if (action.kind === 'effects') onEditEffects(action.cardId)
+    else action.go()
+  }
+  // 배치 화면에 들어오면 한 번 탐색한다. 같은 조건으로는 다시 자동 탐색하지 않는다 (F-1).
+  const attempted = useRef<string | null>(null)
+  const hasResult = !!recommendations.result
+  useEffect(() => {
+    if (!searchReady || !searchable || hasResult || recommendations.busy) return
+    if (attempted.current === searchKey) return
+    attempted.current = searchKey
+    void recommendations.request(recType, saved)
+    // 조건이 바뀔 때만 다시 본다 — request·saved 는 매 렌더 새 값이다.
+  }, [searchReady, searchable, hasResult, recommendations.busy, searchKey])
+  useEffect(() => {
+    if (!after || draft.scenarioVersion === after.from) return
+    setAfter(null)
+    run(after.action)
+  }, [after, draft.scenarioVersion])
+  /** 판을 초안에 올린 뒤 이어서 할 일을 한다 — 다시 찾기·결과 보기·이전·효과 편집에서만 (F-10). */
+  const upload = async (layout: PlacementLayout, action: AfterUpload) => {
+    setPlacementError(null)
+    clearTimeout(boardTimer.current)
+    setBoard(layout)
+    let commands: ReturnType<typeof placementChanges>
+    try {
+      commands = placementChanges(draft, months, layout)
+    } catch (error) {
+      setPlacementError(error instanceof Error ? error.message : '배치를 확인해 주세요.')
+      return
+    }
+    if (!commands.length) return run(action)
+    const from = draft.scenarioVersion
+    const ok = await state.save(async (initial, signal) => {
+      let latest = initial
+      for (const command of commands) {
+        await scenarioEditorApi.patchCard(
+          scope,
+          latest.scenarioId,
+          command.cardId,
+          latest.etag,
+          command.body,
+          signal,
+        )
+        latest = await scenarioEditorApi.detail(scope, latest.scenarioId, signal)
+      }
+    })
+    if (ok) setAfter({ from, action })
+    else
+      setPlacementError(
+        '일부 카드가 먼저 저장됐을 수 있어요. 초안을 다시 확인해도 지금 화면의 배치는 유지돼요.',
+      )
+  }
+  const result = recommendations.result
+  const basis = recommendations.basis ?? saved
+  const rank1 = (type: RecType) => result?.plans.find((plan) => plan.perspective === type) ?? null
+  const layoutOf = (type: RecType): PlacementLayout | null => {
+    const approval = rank1(type)?.approval
+    if (!approval) return null
+    const span = { ...basis.span }
+    for (const move of approval.moves) {
+      const start = index(move.executionMonths[0]!)
+      if (start < 0) return null
+      span[move.cardId] = [start, start + move.runDurationMonths - 1]
+    }
+    return { span, locks: { ...basis.locks } }
+  }
+  const recs = { KEEP_RESERVE: layoutOf('KEEP_RESERVE'), MAX_REVENUE: layoutOf('MAX_REVENUE') }
+  const reasonOf = (type: RecType) =>
+    !searchable
+      ? '맡긴 카드가 없어 추천할 배치가 없어요. 기간 정하기에서 여러 달이나 ‘알아서 정해주세요’를 고르면 추천해 드려요.'
+      : recommendations.busy
+        ? '추천을 계산하고 있어요.'
+        : recommendations.error
+          ? recommendations.error
+          : !result
+            ? searchReady
+              ? '아직 추천을 계산하지 않았어요.'
+              : '미리보기와 카드 입력이 준비되면 추천을 계산해요.'
+            : !result.feasible || result.resultState === 'INFEASIBLE'
+              ? result.conflicts?.map((conflict) => conflict.reason).join(' ') ||
+                '조건을 모두 지키는 배치를 찾지 못했어요. 금액·후보 달·고정을 확인해 주세요.'
+              : !rank1(type)
+                ? type === 'MAX_REVENUE'
+                  ? '매출 자료가 없어 최고 매출형 추천을 만들 수 없어요.'
+                  : '이 유형의 추천이 없어요.'
+                : !recs[type]
+                  ? '이 추천에는 배치 정보가 없어요.'
+                  : null
+  const versionsKey = placementVersionsKey(scope, draft.scenarioId)
+  const versionsSig = placementSignature(draft.cards)
+  const [versions] = useState(() => readPlacementVersions(versionsKey, versionsSig, months))
+  const [versionsWritable, setVersionsWritable] = useState(versions.available)
+  useEffect(() => {
+    // 카드 구성이 바뀌어 맞지 않게 된 버전은 보관소에서도 지운다 (F-11).
+    if (versions.removed) writePlacementVersions(versionsKey, versionsSig, months, versions.memos)
+  }, [versions, versionsKey, versionsSig, months])
+  const busy = state.busy || recommendations.busy || !!after
+  const previewCode = query.error instanceof ApiError ? query.error.body.code : null
+  const previewMessage =
+    previewCode === 'TWIN_NOT_READY'
+      ? '이 계획의 기준 자료에 기본 예상 계산이 아직 없어요. 연결 자료와 계산 상태를 확인해 주세요.'
+      : previewCode === 'INCOMPLETE_CARD_EXISTS'
+        ? '확인이 필요한 카드가 있어요. 고른 카드를 눌러 금액과 나비효과를 확인해 주세요.'
+        : '미리보기를 계산하지 못했어요.'
   const binding = createSimulationBinding(scope, draft)
   return (
     <SimulationExecution
@@ -573,33 +802,19 @@ function LivePlacement({
         window.location.href = '/scenarios/result?resultId=' + encodeURIComponent(id)
       }}
     >
-      {({ start, blocked, panel, result }) => {
-        const preview = !query.isError ? query.data : undefined
-        const previewCode = query.error instanceof ApiError ? query.error.body.code : null
-        const previewMessage = previewCode === 'TWIN_NOT_READY'
-          ? '이 계획의 기준 자료에 기본 예상 계산이 아직 없어요. 연결 자료와 계산 상태를 확인해 주세요.'
-          : previewCode === 'INCOMPLETE_CARD_EXISTS'
-            ? '확인이 필요한 카드가 있어요. 고른 카드를 눌러 금액과 나비효과를 확인해 주세요.'
-            : '미리보기를 계산하지 못했어요.'
-        const cards = draft.cards.filter((card) => card.status !== 'INACTIVE')
-        const months = preview?.monthly.map((row) => row.month) ?? fallbackMonths
-        const scheduleReady = cards.every(
-          (card) =>
-            card.runDurationMonths != null &&
-            card.runDurationMonths > 0 &&
-            card.executionMonths.length > 0 &&
-            card.executionMonths.every((month) => months.includes(month)),
-        )
+      {({ start, blocked, panel, result: outcome }) => {
         const status = (
           <>
             <div role={query.isError ? 'alert' : 'status'}>
               {query.isPending
-                  ? '지금 계획을 계산하는 중이에요.'
+                ? '지금 계획을 계산하는 중이에요.'
+                : boardFailed
+                  ? '옮긴 배치의 그래프를 다시 계산하지 못했어요. 직전 그래프를 보여드려요.'
                   : query.isError
-                    ? previewMessage
-                    : !scheduleReady
-                      ? '카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.'
-                      : '저장된 계획의 미리보기예요.'}
+                  ? previewMessage
+                  : !scheduleReady
+                    ? '카드의 시작 달과 기간을 이전 단계에서 확인해 주세요.'
+                    : '저장된 계획의 미리보기예요.'}
               {query.isError && (
                 <Button variant="secondary" size="sm" onClick={() => void query.refetch()}>
                   다시 시도
@@ -612,132 +827,18 @@ function LivePlacement({
               )}
             </div>
             {panel}
-            {result}
-            {recommendations.busy && (
-              <div role="status">
-                {recommendations.message}
-                {recommendations.cancel && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void recommendations.cancel?.()}
-                  >
-                    추천 계산 취소
-                  </Button>
-                )}
-              </div>
-            )}
-            {recommendations.error && <p role="alert">{recommendations.error}</p>}
-            {recommendations.result && (
-              <PlanDialog
-                open
-                busy={state.busy}
-                onClose={recommendations.close}
-                title="추천 배치 확인"
-                description="확인 후 반영하기를 눌러야 현재 계획이 바뀌어요."
-              >
-                <p>
-                  {recommendations.result.resultState === 'INFEASIBLE'
-                    ? '현금 부족 없이 실행할 수 있는 배치를 찾지 못했어요. 카드 금액·허용 월·고정 조건을 확인해 주세요.'
-                    : recommendations.result.resultState === 'OPTIMAL'
-                      ? '허용 범위 전체를 확인한 추천이에요.'
-                      : recommendations.result.resultState === 'BEST_IN_REDUCED'
-                        ? '탐색 범위를 줄여 찾은 안이에요. 전체 최적을 보장하지 않아요.'
-                        : '제한 시간까지 확인한 안이에요. 살펴보지 못한 배치가 있어요.'}
-                </p>
-                {recommendations.result.conflicts?.map((conflict, i) => (
-                  <p key={i}>{conflict.reason}</p>
-                ))}
-                {recommendations.chosen && (
-                  <>
-                    <strong>{recommendations.chosen.title ?? '선택한 유형의 추천'}</strong>
-                    <p>{recommendations.chosen.selectionReason}</p>
-                    {recommendations.chosen.duplicateAcrossProfiles && (
-                      <p>두 유형이 같은 배치를 추천했어요.</p>
-                    )}
-                    {recommendations.chosen.tradeOff && <p>{recommendations.chosen.tradeOff}</p>}
-                    <ul>
-                      {recommendations.chosen.approval?.moves.map((move) => (
-                        <li key={move.cardId}>
-                          {draft.cards.find((c) => c.cardId === move.cardId)?.title ?? move.cardId}:{' '}
-                          {move.executionMonths.join(', ')} · 회차당 {move.runDurationMonths}개월
-                        </li>
-                      ))}
-                    </ul>
-                    {recommendations.chosen.actions?.map((text, i) => (
-                      <p key={i}>{text}</p>
-                    ))}
-                  </>
-                )}
-                {recommendations.result.feasible && !recommendations.chosen?.approval && (
-                  <p>
-                    이 결과에는 선택한 유형의 승인 정보가 없어요. 현재 초안에서 다시 추천을 확인해
-                    주세요.
-                  </p>
-                )}
-                {state.error && <p role="alert">{state.error}</p>}
-                <Button variant="secondary" disabled={state.busy} onClick={recommendations.close}>
-                  현재 배치 유지
-                </Button>
-                {recommendations.result.feasible && recommendations.chosen?.approval && (
-                  <Button
-                    disabled={state.busy || !!state.error}
-                    onClick={async () => {
-                      const approval = recommendations.chosen!.approval!
-                      const ok = await state.save((current, signal) => {
-                        if (
-                          current.scenarioVersion !== approval.source.scenarioVersion ||
-                          current.twinVersion !== approval.source.twinVersion
-                        )
-                          throw Error('추천 기준이 바뀌었어요.')
-                        return scenarioEditorApi.timeline(
-                          scope,
-                          current.scenarioId,
-                          { ...approval, expectedScenarioVersion: approval.source.scenarioVersion },
-                          signal,
-                        )
-                      })
-                      if (ok) {
-                        recommendations.close()
-                        setPendingPlacement(null)
-                      }
-                    }}
-                  >
-                    이 추천 반영하기
-                  </Button>
-                )}
-              </PlanDialog>
-            )}
+            {outcome}
           </>
         )
-        const plans = Object.fromEntries(
-          cards.map((card) => [
-            card.cardId,
-            {
-              starts: card.executionMonths
-                .map((month) => months.indexOf(month))
-                .filter((index) => index >= 0),
-              len: card.runDurationMonths ?? 1,
-            },
-          ]),
-        )
-        const spans = Object.fromEntries(
-          cards
-            .filter(
-              (card) =>
-                plans[card.cardId]!.starts.length > 0 &&
-                card.runDurationMonths != null &&
-                card.runDurationMonths > 0,
-            )
-            .map((card) => [
-              card.cardId,
-              [
-                plans[card.cardId]!.starts[0]!,
-                plans[card.cardId]!.starts[0]! + card.runDurationMonths! - 1,
-              ],
-            ]),
-        )
         return (
+          <>
+          <StartWhenReady
+            ready={startPending && !blocked}
+            start={() => {
+              setStartPending(false)
+              start()
+            }}
+          />
           <prototypeWindow.SimPlace
             key={draft.scenarioId + ':' + draft.scenarioVersion + ':' + months.join(',')}
             picked={cards.map((card) => card.cardId)}
@@ -745,74 +846,79 @@ function LivePlacement({
             spans={spans}
             live={{
               previewReady: !!preview,
+              previewPending: query.isPlaceholderData,
+              previewFailed: boardFailed,
               scheduleReady,
               months,
               amounts,
-              busy: state.busy || query.isFetching || recommendations.busy,
-              onRecommend: recommendations.request,
+              busy,
               error: state.error,
-              onSchedule,
-              editedLayout: pendingPlacement
+              onSchedule: (layout: PlacementLayout) =>
+                void upload(layout, { kind: 'leave', go: onSchedule }),
+              onBack: (layout: PlacementLayout) => void upload(layout, { kind: 'leave', go: onBack }),
+              onConfirm: (layout: PlacementLayout) => void upload(layout, { kind: 'start' }),
+              onResearch: (layout: PlacementLayout) => void upload(layout, { kind: 'research' }),
+              onLayout: (layout: PlacementLayout) => {
+                clearTimeout(boardTimer.current)
+                boardTimer.current = setTimeout(() => setBoard(layout), 300)
+              },
+              recs,
+              recReasons: {
+                KEEP_RESERVE: reasonOf('KEEP_RESERVE'),
+                MAX_REVENUE: reasonOf('MAX_REVENUE'),
+              },
+              recStamp: result?.optimizationId ?? null,
+              recBasis: result ? lockSignature(basis) : null,
+              recType,
+              onRecType: (type: RecType) => setRecType(type),
+              lockSignature,
+              candidates: Object.fromEntries(
+                cards
+                  .filter((card) => card.scheduleMode === 'AUTO_PLACED' && card.allowedMonths.length)
+                  .map((card) => [
+                    card.cardId,
+                    card.allowedMonths.map(index).filter((i) => i >= 0),
+                  ]),
+              ),
+              searching: recommendations.busy
+                ? { message: recommendations.message, onCancel: recommendations.cancel }
+                : null,
+              versions: versions.memos,
+              versionsNote: !versionsWritable
+                ? '이 브라우저에 보관할 수 없어 화면을 나가면 버전이 사라져요.'
+                : versions.removed
+                  ? '카드 조건이 바뀌어 버전 ' + versions.removed + '개를 지웠어요.'
+                  : null,
+              onVersions: (memos: Memo[]) =>
+                setVersionsWritable(
+                  writePlacementVersions(versionsKey, versionsSig, months, memos),
+                ),
+              monthly: preview?.monthly ?? [],
+              goals: preview?.goalEvaluation?.monthly,
+              labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
+              onEditEffects: (cardId: string, layout: PlacementLayout) =>
+                void upload(layout, { kind: 'effects', cardId }),
+              effectBands: Object.fromEntries(
+                cards.map((card) => [card.cardId, storedEffectBands(card, months)]),
+              ),
+              locks: saved.locks,
+              // 초안을 다시 불러와 화면을 새로 그려도 아직 올리지 않은 판을 잇는다 — 부분 저장 실패 뒤에도 (F-10)
+              editedLayout: board
                 ? {
                     span: {
                       ...spans,
                       ...Object.fromEntries(
-                        pendingPlacement.cardIds
-                          .filter((id) => spans[id])
-                          .map((id) => [id, pendingPlacement.layout.span[id]]),
+                        Object.entries(board.span).filter(([id]) => spans[id]),
                       ),
                     },
                     locks: {
-                      ...Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
+                      ...saved.locks,
                       ...Object.fromEntries(
-                        pendingPlacement.cardIds
-                          .filter((id) => spans[id])
-                          .map((id) => [id, pendingPlacement.layout.locks[id]]),
+                        Object.entries(board.locks).filter(([id]) => id in saved.locks),
                       ),
                     },
                   }
                 : null,
-              onSave: async (layout: PlacementLayout) => {
-                setPlacementError(null)
-                try {
-                  const commands = placementChanges(draft, months, layout)
-                  setPendingPlacement({
-                    layout,
-                    cardIds: commands.map((command) => command.cardId),
-                  })
-                  const saved = await state.save(async (initial, signal) => {
-                    let latest = initial
-                    for (const command of commands) {
-                      await scenarioEditorApi.patchCard(
-                        scope,
-                        latest.scenarioId,
-                        command.cardId,
-                        latest.etag,
-                        command.body,
-                        signal,
-                      )
-                      latest = await scenarioEditorApi.detail(scope, latest.scenarioId, signal)
-                    }
-                  })
-                  if (saved) setPendingPlacement(null)
-                  else
-                    setPlacementError(
-                      '일부 카드가 먼저 저장됐을 수 있어요. 초안을 다시 확인해도 나머지 배치 입력은 유지돼요.',
-                    )
-                } catch (error) {
-                  setPlacementError(
-                    error instanceof Error ? error.message : '배치를 확인해 주세요.',
-                  )
-                }
-              },
-              monthly: preview?.monthly ?? [],
-              goals: preview?.goalEvaluation?.monthly,
-              labels: Object.fromEntries(cards.map((card) => [card.cardId, card.title])),
-              onEditEffects,
-              effectBands: Object.fromEntries(
-                cards.map((card) => [card.cardId, storedEffectBands(card, months)]),
-              ),
-              locks: Object.fromEntries(cards.map((card) => [card.cardId, card.locked])),
             }}
             type={
               draft.operatingPolicy?.profileType === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE'
@@ -831,13 +937,12 @@ function LivePlacement({
               blocked ||
               !preview ||
               !scheduleReady ||
-              state.busy ||
-              recommendations.busy ||
+              busy ||
               !!state.error ||
-              query.isFetching ||
               cards.some((card) => card.status !== 'READY')
             }
           />
+          </>
         )
       }}
     </SimulationExecution>
