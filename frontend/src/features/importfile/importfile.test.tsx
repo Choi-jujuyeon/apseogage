@@ -17,8 +17,8 @@ it('sends explicit fixture provenance and rejects an invalid manifest hash befor
   await importApi.validate(scope, new File(['x'], 'pos.csv'), new AbortController().signal, POS_STANDARD_IMPORT_CONFIG, { kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) })
   expect((calls[0]!.body as FormData).get('provenance')).toBe(JSON.stringify({ kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }))
 })
-it('labels frozen fixture data as test-based and legacy origin as unknown', () => {
-  expect(provenanceLabel({ kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) })).toBe('테스트 자료 기반 · pos-v1')
+it('hides fixture origin on screen (OQ-060) and labels legacy origin as unknown', () => {
+  expect(provenanceLabel({ kind: 'TEST_FIXTURE', datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) })).toBe('')
   expect(provenanceLabel({ kind: 'UNKNOWN', datasetVersion: null, manifestHash: null })).toBe('출처 미확인 자료')
   expect(provenanceLabel(undefined)).toBe('출처 미확인 자료')
 })

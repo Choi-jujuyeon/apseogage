@@ -229,7 +229,7 @@ describe('public partial Twin', () => {
         testDataBased: true,
         datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }],
       },
-      '테스트 자료 기반',
+      '확인된 자료 출처',
     ],
     [{ kinds: ['UNKNOWN'], testDataBased: false, datasets: [] }, '출처 미확인 자료'],
   ])(
@@ -245,6 +245,7 @@ describe('public partial Twin', () => {
           : previous(url, init)
       mount(<TwinCalculationHarness />)
       await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(1))
+      expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
       expect(screen.queryByRole('dialog', { name: '기본 예상 가정 확인' })).not.toBeInTheDocument()
     },
   )
@@ -1652,4 +1653,54 @@ it('waits for final collection before submitting the analysis job', async () => 
   await act(async()=>release(json({jobId:'job_collect',requestedJobId:'job_collect',type:'INITIAL_SYNC',status:'SUCCEEDED',partial:false,processedCount:1,acceptedAt:'2026-09-22T00:00:00Z',sources:[{dataSourceId:'ds_final',status:'SUCCEEDED',partial:false,processedCount:1,retriable:false}]})))
   await waitFor(()=>expect(requests.filter(r=>r.init?.method==='POST')).toHaveLength(2))
   expect(requests.filter(r=>r.init?.method==='POST')[1]?.url).not.toContain('/sync-jobs')
+})
+
+describe('OQ-061 in-app alerts at analysis start', () => {
+  const prefs = '/api/v1/businesses/biz_1/notification-preferences'
+  function analyse(preferences: (init?: RequestInit) => Response) {
+    const previous = route
+    route = (url, init) =>
+      url === prefs
+        ? preferences(init)
+        : url.endsWith('/twins/build-job')
+          ? json(done)
+          : init?.method === 'POST'
+            ? json(queued)
+            : url.endsWith('/jobs/job_1')
+              ? json(queued)
+              : previous(url, init)
+    mount(<TwinAnalysis startFor={{ userId: scope.userId, businessId: scope.businessId }} onDone={vi.fn()} />)
+  }
+  const twinPost = () => requests.filter((r) => r.init?.method === 'POST' && r.url.endsWith('/twins'))
+  it('turns in-app alerts on before the Twin build, keeping the reevaluation choice', async () => {
+    analyse((init) =>
+      init?.method === 'PUT'
+        ? json({ autoReevaluationEnabled: true, inAppAlertEnabled: true, pushEnabled: false })
+        : json({ autoReevaluationEnabled: true, inAppAlertEnabled: false, typeSettings: { SALES_DROP: false } }),
+    )
+    await waitFor(() => expect(twinPost()).toHaveLength(1))
+    const put = requests.filter((r) => r.init?.method === 'PUT')
+    expect(put.map((r) => r.url)).toEqual([prefs])
+    expect(JSON.parse(String(put[0]!.init!.body))).toEqual({
+      autoReevaluationEnabled: true,
+      inAppAlertEnabled: true,
+      pushEnabled: false,
+    })
+    expect(requests.indexOf(put[0]!)).toBeLessThan(requests.indexOf(twinPost()[0]!))
+  })
+  it('does not write when in-app alerts are already on', async () => {
+    analyse(() => json({ autoReevaluationEnabled: false, inAppAlertEnabled: true }))
+    await waitFor(() => expect(twinPost()).toHaveLength(1))
+    expect(requests.some((r) => r.url === prefs)).toBe(true)
+    expect(requests.some((r) => r.init?.method === 'PUT')).toBe(false)
+  })
+  it.each([
+    ['save', (init?: RequestInit) => init?.method === 'PUT' ? json({ code: 'SERVICE_UNAVAILABLE' }, 503) : json({ autoReevaluationEnabled: false, inAppAlertEnabled: false })],
+    ['read', () => json({ code: 'SERVICE_UNAVAILABLE' }, 503)],
+  ])('keeps analysing when the preference %s fails', async (_, preferences) => {
+    analyse(preferences)
+    await waitFor(() => expect(twinPost()).toHaveLength(1))
+    expect(await screen.findByRole('heading', { name: '분석 순서를 기다리고 있어요' })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

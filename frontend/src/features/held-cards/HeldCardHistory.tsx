@@ -24,7 +24,7 @@ function History({ userId, businessId, sourceId }: { userId: string; businessId:
     {approvals.isPending || bills.isPending ? <p role="status">저장된 카드 내역을 불러오는 중이에요.</p>
       : approvals.isError || bills.isError ? <p role="alert">저장된 카드 내역을 불러오지 못했어요. <button onClick={() => { void approvals.refetch(); void bills.refetch() }}>다시 시도</button></p>
         : <>
-    <p>{approvals.data.provenance === 'TEST_FIXTURE' ? `테스트 자료 기반 · 버전 ${approvals.data.datasetVersion}` : '교육용 금융망 자료'} · 확보 범위 미확인 · 분석 미반영</p>
+    <p>{approvals.data.provenance === 'TEST_FIXTURE' ? '' : '교육용 금융망 자료 · '}확보 범위 미확인 · 분석 미반영</p>
     <strong>승인 내역 · 현금 출금 아님</strong>
     <p>표시 {approvals.data.items.length}건 / 저장 {approvals.data.totalElements}건</p>
     {approvals.data.items.length ? approvals.data.items.map(row => <p key={row.transactionId}>{row.date} · {row.merchantName ?? '가맹점 미제공'} · {row.amount.toLocaleString('ko-KR')}원 · {row.status}</p>) : <p>저장된 승인 내역이 없어요.</p>}

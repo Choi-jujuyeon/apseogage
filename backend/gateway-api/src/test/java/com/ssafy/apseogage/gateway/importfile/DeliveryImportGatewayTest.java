@@ -141,6 +141,62 @@ class DeliveryImportGatewayTest {
         }
         assertThat(headers.get("Idempotency-key")).containsExactly(key);
     }
+    @Test void demoSeedImportsUseVerifiedScopeIgnoreForgedHeadersAndReturnJobLocation() throws Exception {
+        response="{\"jobId\":\"job_seed\",\"type\":\"IMPORT\",\"status\":\"QUEUED\",\"replay\":false}";
+        for(String[] route:new String[][]{{"pos-import","/internal/demo-seed-imports/pos"},{"settlement-import","/internal/demo-seed-imports/settlements"}})
+            for(int code:new int[]{202,200}) {statusCode=code;
+                mvc.perform(post(base+"/stores/str_own/demo-seed/"+route[0]).header("Idempotency-Key",key)
+                    .header("X-Business-Id","999").header("X-Store-Id","999").header("X-User-Id","999")
+                    .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                    .andExpect(status().is(code)).andExpect(header().string("Location",base+"/jobs/job_seed"))
+                    .andExpect(jsonPath("$.jobId").value("job_seed")).andExpect(jsonPath("$.status").value("QUEUED")).andExpect(jsonPath("$.replay").doesNotExist());
+                assertThat(path).isEqualTo(route[1]);
+                assertThat(headers.get("X-business-id")).containsExactly("31");assertThat(headers.get("X-store-id")).containsExactly("41");
+                assertThat(headers.get("X-user-id")).containsExactly("7");assertThat(headers.get("Idempotency-key")).containsExactly(key);
+            }
+    }
+    @Test void demoSeedStatusUsesVerifiedScopeAndKeepsExplicitNullVersion() throws Exception {
+        response="{\"enabled\":true,\"seedVersion\":\"2.2.20260925\",\"privateRoute\":\"/opt/seed\"}";
+        mvc.perform(get(base+"/stores/str_own/demo-seed").header("X-Business-Id","999").header("X-Store-Id","999")
+                .requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true)).andExpect(jsonPath("$.seedVersion").value("2.2.20260925"))
+            .andExpect(jsonPath("$.privateRoute").doesNotExist());
+        assertThat(path).isEqualTo("/internal/demo-seed");
+        assertThat(headers.get("X-business-id")).containsExactly("31");assertThat(headers.get("X-store-id")).containsExactly("41");
+        response="{\"enabled\":false,\"seedVersion\":null}";
+        mvc.perform(get(base+"/stores/str_own/demo-seed").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(content().json("{\"enabled\":false,\"seedVersion\":null}",org.springframework.test.json.JsonCompareMode.STRICT));
+        for(String inconsistent:new String[]{"{\"enabled\":true,\"seedVersion\":null}","{\"enabled\":false,\"seedVersion\":\"2.2.20260925\"}"}) {
+            response=inconsistent;
+            mvc.perform(get(base+"/stores/str_own/demo-seed").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isServiceUnavailable());
+        }
+        calls=0;
+        mvc.perform(get(base+"/stores/str_other/demo-seed").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/businesses/biz_other/stores/str_own/demo-seed").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own")).andExpect(status().isNotFound());
+        assertThat(calls).isZero();
+    }
+    @Test void demoSeedImportsRejectForeignStoreOrMissingKeyWithoutDownstreamCall() throws Exception {
+        mvc.perform(post(base+"/stores/str_other/demo-seed/pos-import").header("Idempotency-Key",key).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/businesses/biz_other/stores/str_own/demo-seed/settlement-import").header("Idempotency-Key",key).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isNotFound());
+        mvc.perform(post(base+"/stores/str_own/demo-seed/settlement-import").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(base+"/stores/str_own/demo-seed/pos-import").header("Idempotency-Key",key)).andExpect(status().isUnauthorized());
+        assertThat(calls).isZero();
+    }
+    @Test void demoSeedImportsPassBankOrderAndRouteErrorsThrough() throws Exception {
+        statusCode=409;response="{\"code\":\"SEED_SOURCE_NOT_COLLECTED\",\"message\":\"private\"}";
+        mvc.perform(post(base+"/stores/str_own/demo-seed/settlement-import").header("Idempotency-Key",key).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SEED_SOURCE_NOT_COLLECTED"));
+        statusCode=404;response="{\"code\":\"RESOURCE_NOT_FOUND\"}";
+        mvc.perform(post(base+"/stores/str_own/demo-seed/pos-import").header("Idempotency-Key",key).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        statusCode=500;response="private SQL";
+        mvc.perform(post(base+"/stores/str_own/demo-seed/pos-import").header("Idempotency-Key",key).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isServiceUnavailable());
+    }
     @Test void errorsUseStructuredCodeAndNeverRawBody() throws Exception {
         statusCode=404;response="{\"code\":\"JOB_NOT_FOUND\",\"message\":\"s3://private/raw secret\"}";
         mvc.perform(get(base+"/jobs/job_one").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))

@@ -92,7 +92,7 @@ it('offers optional automatic evidence editing on the actual ready simulation ro
 
   expect(screen.getByRole('button', { name: /시뮬레이션 시작하기/ })).toBeEnabled()
   expect(screen.getByText(/최근 자료를 바탕으로 기본 예상을 만들었어요/)).toBeVisible()
-  expect(screen.getByText(/테스트 자료 기반/)).toBeVisible()
+  expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
   await userEvent.setup().click(screen.getByRole('button', { name: '예상 근거·가정 수정' }))
   expect(screen.getByRole('dialog', { name: '기본 예상 가정 확인' })).toBeVisible()
   expect(screen.getByText('원본 지급 일정을 사용하고 있어요')).toBeVisible()

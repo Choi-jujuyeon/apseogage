@@ -58,8 +58,6 @@ function TwinPlanGateForIdentity({
                 : userConfirmed
                   ? '사용자가 확인한 조건으로 기본 예상을 만들었어요.'
                   : '기본 예상의 조건을 확인할 수 있어요.'}{' '}
-              {state.data?.baseline.forecastBasis?.dataProvenance?.testDataBased &&
-                '테스트 자료 기반 · '}
               <button className={styles.retry} onClick={() => setEditing(true)}>
                 예상 근거·가정 수정
               </button>

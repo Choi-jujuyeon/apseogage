@@ -20,7 +20,7 @@ public final class DocumentedSettlementNormalizer implements CashFlowNormalizer<
             || s.from().isAfter(s.to()))throw new IllegalArgumentException("Invalid statement");
         return new NormalizedCashFlow(ref.businessId(),ref.storeId(),ref.sourceRecordId(),CashFlowEventType.SETTLEMENT,
             Direction.IN,s.net(),FlowStatus.EXPECTED,null,s.dueDate().atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant(),
-            TransactionCategory.UNKNOWN,"합성 원본 정산 "+s.sourceRef(),CashFlowSourceType.SETTLEMENT_FILE,
+            TransactionCategory.UNKNOWN,"정산 "+s.sourceRef(),CashFlowSourceType.SETTLEMENT_FILE,
             true,false,false,null,null,ClassificationSource.UNCLASSIFIED,null,
             Map.of("basis","SOURCE_DOCUMENTED","provenance","TEST_FIXTURE","seedVersion",s.version(),"manifestHash",s.hash(),
                 "sourceRef",s.sourceRef(),"paymentChannel",s.channel(),"currency","KRW"),false,ReviewStatus.NEEDS_REVIEW);

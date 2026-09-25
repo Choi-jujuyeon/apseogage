@@ -33,7 +33,9 @@ const GAPS: Record<string, string> = {
   CONNECTION_FAILED: '연결 실패',
   NO_SOURCE_DATA: '원본 자료 없음',
 }
-const MODE = { REAL: '실제 연결', MOCK: '시연용 자료', FILE: '파일 자료' }
+const MODE = { REAL: '실제 연결', MOCK: '연결 자료', FILE: '파일 자료' }
+/** 파일 소스는 수집 대상이 아니라 DISCONNECTED 로 남는다. 가져오기에 성공했으면 연결된 것으로 보인다. */
+const fileImported = (source: DataSource) => source.adapterMode === 'FILE' && !!source.lastSucceededAt
 function evidence(source: DataSource) {
   return (
     <>
@@ -44,9 +46,6 @@ function evidence(source: DataSource) {
         </>
       )}
       {MODE[source.adapterMode]}
-      {source.adapterMode === 'MOCK' && source.seedVersion
-        ? ` · 자료 버전 ${source.seedVersion}`
-        : ''}
       <br />
       수집 기간 {source.collectedFrom ?? '미제공'} ~ {source.collectedTo ?? '미제공'} ·{' '}
       {source.transactionCount.toLocaleString('ko-KR')}건<br />
@@ -288,8 +287,8 @@ export function DataSourceGroup({
                       마지막 성공 {source.lastSucceededAt ?? '아직 성공한 기록이 없어요'}
                     </>
                   ),
-                  value: STATUS[source.status] ?? source.status,
-                  tone: source.status === 'CONNECTED' ? 'ok' : 'warn',
+                  value: fileImported(source) ? STATUS.CONNECTED : STATUS[source.status] ?? source.status,
+                  tone: source.status === 'CONNECTED' || fileImported(source) ? 'ok' : 'warn',
                   action: open ? '접기' : '자세히 보기',
                   onAction: () =>
                     setExpanded(open ? null : { scope, sourceId: source.dataSourceId }),

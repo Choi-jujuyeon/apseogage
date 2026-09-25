@@ -129,7 +129,7 @@ it('opens a ready automatic plan immediately and makes assumption editing option
   expect(screen.getByText('실제 계획')).toBeVisible()
   expect(screen.queryByRole('button', { name: '가정 확인하고 준비하기' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '서버 저장 완료' })).not.toBeInTheDocument()
-  expect(screen.getByText(/테스트 자료 기반/)).toBeVisible()
+  expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '예상 근거·가정 수정' }))
   expect(screen.getByRole('button', { name: '서버 저장 완료' })).toBeVisible()
 })
@@ -191,7 +191,7 @@ it.each([
 })
 
 it.each([true, false])(
-  'keeps test or unknown provenance visible while technical details are collapsed: %s',
+  'keeps unknown provenance visible, test provenance hidden (OQ-060), while technical details are collapsed: %s',
   (testDataBased) => {
     const state = {
       data: {
@@ -202,7 +202,8 @@ it.each([true, false])(
       },
     } as unknown as ReturnType<typeof useTwin>
     render(<TwinCalculationState state={state} />)
-    expect(screen.getByText(testDataBased ? '테스트 자료 기반' : '출처 미확인 자료')).toBeVisible()
+    expect(screen.getByText('출처 미확인 자료')).toBeVisible()
+    expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
     expect(screen.getByText('계산 상태·자료 범위').closest('details')).not.toHaveAttribute('open')
   },
 )

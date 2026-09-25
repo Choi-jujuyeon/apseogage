@@ -29,11 +29,8 @@ public class GeneralClassificationService {
                 userDecision ? "USER_INPUT" : "MERCHANT_RULE",
                 userDecision ? "사용자가 확정한 분류를 유지합니다." : "기존 규칙 분류를 유지합니다.", true);
         }
-        var words = GeneralClassificationPolicy.keywords(evidence.description(), evidence.memo());
-        var category = GeneralClassificationPolicy.rule(evidence.eventType(), evidence.sourceType(), evidence.direction(), words);
-        if (category != null) return new Proposal(id, category, BigDecimal.ONE, "MERCHANT_RULE",
-            "POS_SALE".equals(evidence.eventType()) ? "POS 매출 원본에 따른 매출 분류입니다. 계좌 입금과는 별개입니다."
-                : "거래 방향과 일반 용어(" + String.join(", ", words) + ")에 따른 규칙 제안입니다.", true);
+        var byRule = ruleProposal(evidence);
+        if (byRule != null) return byRule;
         var text = com.ssafy.apseogage.financial.transaction.domain.ClassificationText.retain(
             java.util.Arrays.asList(evidence.merchant(), evidence.description(), evidence.memo()));
         if (text.isEmpty()) return unknown(id, "거래 목적을 판단할 근거가 부족합니다. 직접 분류해 주세요.");
@@ -52,6 +49,15 @@ public class GeneralClassificationService {
             || !GeneralClassificationPolicy.compatible(result.category(), evidence.direction()))
             return unknown(id, "AI 제안의 근거 또는 신뢰도가 부족합니다. 직접 분류해 주세요.");
         return new Proposal(id, result.category(), result.confidence().setScale(4, java.math.RoundingMode.DOWN), "AI_INTERPRETED", result.reason(), true);
+    }
+    /** 결정적 키워드 규칙만 본다. AI 를 부르지 않는다. 규칙이 답하지 않으면 {@code null}. */
+    public Proposal ruleProposal(GeneralClassificationReader.Evidence evidence) {
+        var words = GeneralClassificationPolicy.keywords(evidence.description(), evidence.memo());
+        var category = GeneralClassificationPolicy.rule(evidence.eventType(), evidence.sourceType(), evidence.direction(), words);
+        if (category == null) return null;
+        return new Proposal(evidence.id(), category, BigDecimal.ONE, "MERCHANT_RULE",
+            "POS_SALE".equals(evidence.eventType()) ? "POS 매출 원본에 따른 매출 분류입니다. 계좌 입금과는 별개입니다."
+                : "거래 방향과 일반 용어(" + String.join(", ", words) + ")에 따른 규칙 제안입니다.", true);
     }
     private static Proposal unknown(String id, String reason) {
         return new Proposal(id, "UNKNOWN", BigDecimal.ZERO, "UNCLASSIFIED", reason, true);

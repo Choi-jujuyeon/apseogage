@@ -11,6 +11,7 @@ import com.ssafy.apseogage.financial.datasource.infrastructure.FinancialAccountR
 import com.ssafy.apseogage.financial.datasource.infrastructure.LoanAccountRepository;
 import com.ssafy.apseogage.financial.datasource.infrastructure.SyncJobRepository;
 import com.ssafy.apseogage.financial.integration.domain.ProviderCode;
+import com.ssafy.apseogage.financial.integration.domain.ProviderCredential;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
@@ -53,6 +54,8 @@ public class DataSourceQueryService {
 	private final AccountVerificationRepository verifications;
 	private final ProviderAccountLocator locator;
 	private final Clock clock;
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private com.ssafy.apseogage.financial.integration.domain.BusinessDemoPort demo;
 
 	public DataSourceQueryService(DataSourceListLoader loader, DataSourceAssembler assembler,
 			DataSourceRepository dataSources, FinancialAccountRepository accounts,
@@ -150,6 +153,21 @@ public class DataSourceQueryService {
 						account.accountType(),
 						account.currentBalance(),
 						connected.contains(account.accountIdentityHash())))
+				.toList();
+	}
+
+	/**
+	 * 시연 사업장의 연결 가능 대출. 라우팅되지 않은 사업장은 빈 목록이다 — 실계좌 동작은 바뀌지 않는다.
+	 *
+	 * <p>대출 연결은 사업장 단위 LOAN 소스 하나라 {@code connected} 는 모든 행이 같다.
+	 */
+	@Transactional(readOnly = true)
+	public List<ConnectableLoanView> connectableLoans(long businessId) {
+		if (demo == null || !demo.matches(businessId)) return List.of();
+		boolean connected = dataSources.findAllByBusinessIdOrderByCreatedAtAsc(businessId).stream()
+				.anyMatch(source -> "LOAN".equals(source.sourceType()) && !"DISCONNECTED".equals(source.connectionStatus()));
+		return demo.accounts(businessId).fetchLoanAccounts(businessId, ProviderCredential.none()).stream()
+				.map(loan -> new ConnectableLoanView(loan.externalLoanId(), loan.productName(), loan.outstandingBalance(), connected))
 				.toList();
 	}
 

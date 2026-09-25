@@ -417,6 +417,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
 | 409 | `DUPLICATE_IMPORT` | 동일 파일 재업로드 |
+| 409 | `SEED_SOURCE_NOT_COLLECTED` | 시연 정산 불러오기 — 은행 수집의 시드 근거가 아직 없음. 은행 수집 뒤 재시도 |
 | 422 | `INCOMPLETE_CARD_EXISTS` | 필수값 미확정 카드 존재 |
 | 422 | `CARD_LOCKED` | 잠긴 카드 이동·변경 시도 |
 | 422 | `SEARCH_SPACE_TOO_LARGE` | 탐색 조합 상한 초과 |

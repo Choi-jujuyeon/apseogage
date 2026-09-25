@@ -37,16 +37,7 @@ public class DocumentedSettlementImportSupport {
     }
     public Parsed parse(long business,long store,byte[] bytes,ImportProvenance origin) {
         if(!"TEST_FIXTURE".equals(origin.kind()))throw invalid();
-        var docs=jdbc.query("""
-            SELECT b.document::text FROM financial.baseline_source_document b JOIN financial.data_source d USING(data_source_id)
-            WHERE b.business_id=? AND b.store_id=? AND d.business_id=b.business_id AND d.store_id=b.store_id
-              AND d.is_mock AND d.provider='MOCK' AND d.seed_version=b.dataset_version
-              AND (d.connection_status='CONNECTED' OR (d.connection_status='PARTIAL' AND EXISTS (
-                SELECT 1 FROM financial.financial_account a WHERE a.data_source_id=d.data_source_id
-                  AND a.business_id=b.business_id AND a.store_id=b.store_id AND a.verification_status='VERIFIED')))
-              AND b.dataset_version=? AND b.manifest_hash=? AND b.observed_at<=now()
-            ORDER BY b.observed_at,b.baseline_source_document_id
-            """,(rs,n)->parseJson(rs.getString(1)),business,store,origin.datasetVersion(),origin.manifestHash());
+        var docs=documents(business,store,origin);
         if(docs.isEmpty())throw invalid();
         JsonNode uploaded;
         try {uploaded=JSON.readTree(bytes);}catch(java.io.IOException e){throw invalid();}
@@ -64,6 +55,22 @@ public class DocumentedSettlementImportSupport {
         String hash=ImportDigest.bytes(bytes);
         return new Parsed(hash,ImportDigest.framed(FORMAT,hash,origin.datasetVersion(),origin.manifestHash()),rows,docs.getFirst());
     }
+    /** 시연 정산 불러오기의 사전 확인. {@link #parse} 와 같은 근거 조회라 두 판정이 어긋나지 않는다. */
+    public boolean collected(long business,long store,ImportProvenance origin) {
+        return !documents(business,store,origin).isEmpty();
+    }
+    private List<JsonNode> documents(long business,long store,ImportProvenance origin) {
+        return jdbc.query("""
+            SELECT b.document::text FROM financial.baseline_source_document b JOIN financial.data_source d USING(data_source_id)
+            WHERE b.business_id=? AND b.store_id=? AND d.business_id=b.business_id AND d.store_id=b.store_id
+              AND d.is_mock AND d.provider='MOCK' AND d.seed_version=b.dataset_version
+              AND (d.connection_status='CONNECTED' OR (d.connection_status='PARTIAL' AND EXISTS (
+                SELECT 1 FROM financial.financial_account a WHERE a.data_source_id=d.data_source_id
+                  AND a.business_id=b.business_id AND a.store_id=b.store_id AND a.verification_status='VERIFIED')))
+              AND b.dataset_version=? AND b.manifest_hash=? AND b.observed_at<=now()
+            ORDER BY b.observed_at,b.baseline_source_document_id
+            """,(rs,n)->parseJson(rs.getString(1)),business,store,origin.datasetVersion(),origin.manifestHash());
+    }
     public long source(long business,long store,ImportProvenance origin,Instant now) {
         return repository.find("select * from financial.data_source where business_id=? and store_id=? and source_type='DELIVERY_SETTLEMENT' and provider='MOCK' and is_mock=true and seed_version=?",
             business,store,origin.datasetVersion()).map(r->r.number("data_source_id")).orElseGet(()->repository.insert("""
@@ -74,9 +81,13 @@ public class DocumentedSettlementImportSupport {
     /** Runs in the original import transaction; event and expectation owners perform all result writes. */
     public Map<String,Object> save(Row file,Parsed parsed,Clock clock) {
         long business=file.number("business_id"),store=file.number("store_id"),source=file.number("data_source_id");
-        repository.find("select * from financial.data_source where data_source_id=? and business_id=? and store_id=? and provider='MOCK' and is_mock=true and seed_version=? and connection_status='CONNECTED' for update",
+        // FAILED 도 받는다 — 잘못된 수집 시도로 실패한 시드 소스를 다시 가져와 복구한다. 사용자가 끊은 DISCONNECTED 는 거절한다.
+        repository.find("select * from financial.data_source where data_source_id=? and business_id=? and store_id=? and provider='MOCK' and is_mock=true and seed_version=? and connection_status in ('CONNECTED','FAILED') for update",
             source,business,store,file.provenance().datasetVersion()).orElseThrow(DocumentedSettlementImportSupport::invalid);
         int inserted=0,created=0,duplicates=0;Instant now=clock.instant();
+        // 같은 트랜잭션이라 가져오기가 실패하면 함께 되돌아간다. last_success_at 은 워커가 남긴다.
+        repository.update("update financial.data_source set connection_status='CONNECTED',last_error_code=null,last_error_message=null,updated_at=? where data_source_id=?",
+            time(now),source);
         for(var statement:parsed.rows()) {
             var type="CARD".equals(statement.channel())?SourceRecordType.CARD_SETTLEMENT:SourceRecordType.DELIVERY_SETTLEMENT;
             String external=statement.version()+":SETTLEMENT:"+statement.sourceRef();
@@ -100,7 +111,7 @@ public class DocumentedSettlementImportSupport {
         summary.put("createdEvents",created);summary.put("cashFlowStatus","APPLIED");
         summary.put("periodFrom",parsed.rows().stream().map(Statement::from).min(LocalDate::compareTo).orElseThrow());
         summary.put("periodTo",parsed.rows().stream().map(Statement::to).max(LocalDate::compareTo).orElseThrow());
-        summary.put("warnings",List.of(new ImportViews.Warning("TEST_FIXTURE","합성 원본 정산 자료입니다. 미대사 내역은 확인이 필요합니다.")));
+        summary.put("warnings",List.of(new ImportViews.Warning("TEST_FIXTURE","미대사 정산 내역은 확인이 필요합니다.")));
         return summary;
     }
     private void reconcile(Statement s,JsonNode document,long business,long store,long expectationId,long eventId) {
@@ -129,5 +140,5 @@ public class DocumentedSettlementImportSupport {
     }
     private static JsonNode parseJson(String value){try{return JSON.readTree(value);}catch(java.io.IOException e){throw invalid();}}
     private static LocalDate date(JsonNode n,String key){return LocalDate.parse(n.path(key).asText());}
-    private static BusinessException invalid(){return new BusinessException(ErrorCode.VALIDATION_ERROR,"수집된 같은 매장의 합성 정산 원본과 일치해야 합니다.");}
+    private static BusinessException invalid(){return new BusinessException(ErrorCode.VALIDATION_ERROR,"수집된 같은 매장의 정산 원본과 일치해야 합니다.");}
 }

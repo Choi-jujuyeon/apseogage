@@ -98,6 +98,10 @@ public class DeliveryImportWorker {
                     int applied=(Integer)summary.get("appliedRows"), skipped=(Integer)summary.get("skippedRows"), duplicates=(Integer)summary.get("duplicatedRows");
                     repository.update("update financial.sync_job set status='SUCCEEDED',current_stage='COMPLETED',progress_percent=100,processed_count=?,created_count=?,failed_count=?,duplicate_count=?,completed_at=?,updated_at=?,error_code=null,error_message=null where sync_job_id=?",
                         applied+skipped+duplicates,applied,skipped,duplicates,time(clock.instant()),time(clock.instant()),current.number("job_id"));
+                    // 가져오기 성공을 소스에 남긴다. 상태는 바꾸지 않는다 — 파일 소스는 DISCONNECTED 라야
+                    // 사업장 단위 수집 대상에서 빠진다 (Spec 2026-09-25-demo-rehearsal-fixes §4).
+                    repository.update("update financial.data_source set last_success_at=?,updated_at=? where data_source_id=? and business_id=?",
+                        time(clock.instant()),time(clock.instant()),current.number("data_source_id"),event.businessId());
                     markProcessed(event);
                     return null;
                 });

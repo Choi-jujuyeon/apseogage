@@ -10,7 +10,8 @@ import { categoryLabels } from '@/features/transaction-review/model'
 function FrozenProvenance({ state }: { state: ReturnType<typeof useTwin> }) {
   if (!state.data) return null
   const origin = state.data.baseline.forecastBasis?.dataProvenance
-  const label = origin?.testDataBased ? '테스트 자료 기반' : !origin || origin.kinds.includes('UNKNOWN') ? '출처 미확인 자료' : '확인된 자료 출처'
+  // OQ-060: 시드(testDataBased) 여부는 화면에 적지 않는다. 버전·해시가 확인된 출처다.
+  const label = !origin || origin.kinds.includes('UNKNOWN') ? '출처 미확인 자료' : '확인된 자료 출처'
   return <p className={styles.note}>{label}</p>
 }
 

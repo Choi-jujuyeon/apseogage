@@ -555,7 +555,11 @@ public class SyncJobWorker {
 				// OI-024 — 이 경로는 collection_end_at 을 건드리지 않는다. SET 절에 없다.
 				case PARTIAL -> {
 					dataSourceCollection.recordPartialCollection(job.businessId(), job.dataSourceId(), fromAt, now);
-					if(counts.normalizeFailed==0)sourceEvidence.afterLimitedHistory(job,now,progress);
+					// 예외 — 시드가 가진 기간 전체가 행 단위로 검증되면 그 기간만큼은 확보한 것이다.
+					// 검증 실패(실제 금융망의 일부 수집 포함)는 위 SET 절 그대로다 (Spec 2026-09-25-demo-rehearsal-fixes §1).
+					if(counts.normalizeFailed==0)sourceEvidence.afterLimitedHistory(job,now,progress).ifPresent(window ->
+						dataSourceCollection.recordVerifiedSeedWindow(job.businessId(), job.dataSourceId(),
+							window.from().atStartOfDay(KST).toInstant(), window.to().plusDays(1).atStartOfDay(KST).toInstant(), now));
 				}
 				// 물어본 계좌가 없다 — 시작점도 끝점도 밀지 않는다. 확보한 구간이 없다.
 				case NOTHING_COLLECTED -> dataSourceCollection.recordEmptyCollection(

@@ -388,6 +388,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/demo-seed/settlement-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 시연 가게 정산 불러오기
+         * @description 시드 라우팅 사업장만(그 밖 404). 은행 수집의 시드 근거가 없으면 409 SEED_SOURCE_NOT_COLLECTED — 은행 수집 뒤 다시 부른다. 202 신규, 같은 키·이미 적용한 파일은 200.
+         */
+        post: operations["demoSeedSettlements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/demo-seed/pos-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 시연 가게 POS 불러오기
+         * @description 시드 라우팅 사업장만(그 밖 404). TEST_FIXTURE POS_STANDARD 를 IMP-02 와 같은 Job 으로 접수한다. 202 신규, 같은 키·이미 적용한 파일은 200.
+         */
+        post: operations["demoSeedPos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/businesses/{businessId}/stores/{storeId}/card-impact-summary": {
         parameters: {
             query?: never;
@@ -1357,6 +1397,26 @@ export interface paths {
         };
         /** AI-15 — 내 가게 진단 요약 */
         get: operations["diagnosticsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/businesses/{businessId}/stores/{storeId}/demo-seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 시연 가게 여부
+         * @description 시드 라우팅 사업장이면 enabled=true 와 seedVersion, 아니면 enabled=false·seedVersion=null. 제공자를 호출하지 않는다.
+         */
+        get: operations["demoSeedStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3410,6 +3470,10 @@ export interface components {
             limitations: string[];
             notice: string | null;
             verification: components["schemas"]["AiVerification"];
+        };
+        DemoSeedStatusResponse: {
+            enabled: boolean;
+            seedVersion: string | null;
         };
         TransactionRule: {
             ruleId: string;
@@ -5790,6 +5854,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportValidationResponse"];
+                };
+            };
+        };
+    };
+    demoSeedSettlements: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 멱등 재조회·이미 적용 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAcceptanceResponse"];
+                };
+            };
+            /** @description 신규 접수 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAcceptanceResponse"];
+                };
+            };
+        };
+    };
+    demoSeedPos: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 멱등 재조회·이미 적용 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAcceptanceResponse"];
+                };
+            };
+            /** @description 신규 접수 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportAcceptanceResponse"];
                 };
             };
         };
@@ -8305,6 +8437,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiDiagnosticsSummaryResponse"];
+                };
+            };
+        };
+    };
+    demoSeedStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                businessId: string;
+                storeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoSeedStatusResponse"];
                 };
             };
         };
