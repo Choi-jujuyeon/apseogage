@@ -819,6 +819,14 @@ const LFASSET = A;
     const scheduleReady = !live || live.scheduleReady !== false;
     const WHEN_MONTHS = live ? (live.months ?? live.monthly.map(row => row.month)) : prototypeWindow.SIM_MONTHS;
     const label = id => live?.labels?.[id] ?? id;
+    /* 화면 표기만 바꾼다 — 첫 칸과 1월에만 연도를 붙인다(기간 정하기와 같은 규칙). 저장·비교 값은 WHEN_MONTHS 그대로 */
+    const ym = m => /^\d{4}-\d{2}$/.test(m);
+    const monthText = (m, k) => ym(m) ? (k === 0 || m.endsWith('-01') ? m.slice(0, 4) + '년 ' : '') + Number(m.slice(5)) + '월' : m;
+    const periodText = (a, b) => {
+      const ma = WHEN_MONTHS[a], mb = WHEN_MONTHS[b];
+      if (!ym(ma) || !ym(mb)) return ma + '–' + mb;
+      return ma.slice(0, 4) + '년 ' + Number(ma.slice(5)) + '월–' + (mb.slice(0, 4) === ma.slice(0, 4) ? '' : mb.slice(0, 4) + '년 ') + Number(mb.slice(5)) + '월';
+    };
     const CARDS = live ? picked ?? [] : picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
     const [mode, setMode] = React.useState(type === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
@@ -843,7 +851,12 @@ const LFASSET = A;
     const liveDirty = !!live && CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]);
     const { past, future, memos: saves, activeMemoId: vAct } = layout;
     const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
-    const [drag, setDrag] = React.useState(null);
+    /* 카드 끌기 — HTML5 드래그는 `all: unset` 이 크롬의 끌기 속성을 지우고, 광고차단 브라우저 등에서
+       dragstart 가 화면 코드에 닿지 않아 동작하지 않았다. 항상 도달하는 pointer 이벤트로 직접 받는다.
+       Spec docs/specs/2026-09-25-live-placement-pointer-drag-and-lanes.md §A */
+    const [dragPreview, setDragPreview] = React.useState(null);
+    const pointerDrag = React.useRef(null);
+    const skipClick = React.useRef(false);
     const timeline = React.useRef(null);
     const keyboardTarget = React.useRef(null);
     React.useLayoutEffect(() => {
@@ -877,14 +890,20 @@ const LFASSET = A;
     };
     const undo = () => dispatchLayout({ type: 'undo' });
     const redo = () => dispatchLayout({ type: 'redo' });
+    const clampStart = (n, to) => {
+      const [a, b] = span[n], w = b - a;
+      const starts = plans?.[n]?.starts ?? [a]; const spread = live ? Math.max(...starts) - Math.min(...starts) : 0;
+      return Math.max(0, Math.min(11 - w - spread, to));
+    };
     const move = (n, to) => {
       if ((live && !liveEditable) || locks[n]) return;
       setNote(null);
-      const [a, b] = span[n], w = b - a;
-      const starts = plans?.[n]?.starts ?? [a]; const spread = live ? Math.max(...starts) - Math.min(...starts) : 0;
-      const na = Math.max(0, Math.min(11 - w - spread, to));
+      const w = span[n][1] - span[n][0], na = clampStart(n, to);
       setSpan({ ...span, [n]: [na, na + w] });
     };
+    const cancelDrag = () => { pointerDrag.current = null; setDragPreview(null); };
+    /* 끄는 동안에는 미리보기 자리에 그린다 — 줄 배치(lanes)는 원래 자리 기준이라 카드가 줄을 옮겨 다니지 않는다 */
+    const shownSpan = dragPreview ? { ...span, [dragPreview.card]: [dragPreview.start, dragPreview.start + span[dragPreview.card][1] - span[dragPreview.card][0]] } : span;
     const toggleLock = n => (!live || liveEditable) && dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
 
     /* 나비효과 — 항목마다 비율(%)과 기간(달)을 사장님이 정합니다 */
@@ -1195,7 +1214,8 @@ const LFASSET = A;
       CARDS.filter(n => Array.isArray(span[n]) && span[n].length === 2)
         .sort((x, y) => (span[x][0] - span[y][0]) || (span[x][1] - span[y][1]))
         .forEach(n => {
-          let row = rows.find(r => r.every(m => span[n][1] < span[m][0] || span[n][0] > span[m][1]));
+          /* live 는 카드마다 한 줄 — 나비효과 띠가 항상 자기 카드 바로 아래에 붙게 한다 (Spec §B) */
+          let row = !live && rows.find(r => r.every(m => span[n][1] < span[m][0] || span[n][0] > span[m][1]));
           if (!row) { row = []; rows.push(row); }
           row.push(n);
         });
@@ -1428,7 +1448,7 @@ const LFASSET = A;
                           font: 'var(--fw-bold) 10px/1 var(--font-num)', fontVariantNumeric: 'tabular-nums',
                           color: bad ? '#D92D20' : k === lowM ? 'var(--text-title)' : 'var(--text-muted)',
                           transition: 'top .32s cubic-bezier(.2,.8,.2,1)'
-                        }}>{v.toLocaleString(undefined, {maximumFractionDigits: 4})}</span>
+                        }}>{Math.round(v).toLocaleString('ko-KR')}</span>
                         {k === lowM || k === curve.indexOf(Math.max(...curve)) ? (
                           <span aria-hidden="true" style={{
                             position: 'absolute', left: '50%', top: -8, marginLeft: -1,
@@ -1473,7 +1493,7 @@ const LFASSET = A;
                     textAlign: 'center', whiteSpace: 'nowrap',
                     font: 'var(--fw-' + (k === lowM ? 'bold' : 'regular') + ') 11px/1.2 var(--font-num)',
                     color: k === lowM ? 'var(--text-title)' : 'var(--text-muted)'
-                  }}>{WHEN_MONTHS[k]}</span>
+                  }}>{monthText(WHEN_MONTHS[k], k)}</span>
                 ))}
               </span>
               </div></div> : <div role="status" style={{ minHeight: 232, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -1539,7 +1559,7 @@ const LFASSET = A;
                       </span>}
                       <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-num)', color: 'var(--text-muted)' }}>
                         {!reps ? '실행 월을 정해주세요' : reps > 1 ? runLen + '달씩 ' + reps + '회 · ' + WHEN_MONTHS[a] + ' 시작'
-                          : WHEN_MONTHS[a] + '–' + WHEN_MONTHS[runs[0][1]] + ' · ' + runLen + '개월'}
+                          : periodText(a, runs[0][1]) + ' · ' + runLen + '개월'}
                       </span>
                     </button>
                     <span aria-label={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} title={'나비효과 ' + (ripOnOf(n) ? '켜짐' : '꺼짐')} style={{
@@ -1744,8 +1764,8 @@ const LFASSET = A;
                   <span key={m} style={{
                     textAlign: 'center',
                     font: 'var(--fw-' + (k === lowM ? 'bold' : 'regular') + ') 11px/1 var(--font-ui)',
-                    color: k === lowM ? 'var(--text-title)' : 'var(--text-muted)'
-                  }}>{m}</span>
+                    color: k === lowM ? 'var(--text-title)' : 'var(--text-muted)', whiteSpace: 'nowrap'
+                  }}>{monthText(m, k)}</span>
                 ))}
               </span>
 
@@ -1759,32 +1779,27 @@ const LFASSET = A;
                   const laneH = Math.max(62, 36 + (live ? liveBands.length : ripList.length) * 24);
                   return (
                   <span key={li}
-                    onDragOver={e => { if (drag) e.preventDefault(); }}
-                    onDrop={e => {
-                      e.preventDefault();
-                      if (!drag) return;
-                      const r = e.currentTarget.getBoundingClientRect();
-                      const k = Math.max(0, Math.min(11, Math.floor(((e.clientX - r.left) / r.width) * 12)));
-                      move(drag, k); setDrag(null);
-                    }}
                     style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', height: laneH, flex: '0 0 auto' }}>
-                    {WHEN_MONTHS.map((m, k) => (
+                    {WHEN_MONTHS.map((m, k) => {
+                      const target = dragPreview && lane.includes(dragPreview.card) && k >= shownSpan[dragPreview.card][0] && k <= shownSpan[dragPreview.card][1];
+                      return (
                       <span key={m}
-                        onDragOver={e => { if (drag) e.preventDefault(); }}
-                        onDrop={e => { e.preventDefault(); if (drag) { move(drag, k); setDrag(null); } }}
                         style={{
                           margin: '0 2px', height: 30, borderRadius: 8,
-                          background: drag ? '#EDEFF2' : '#F4F5F7',
-                          outline: drag ? '1px dashed var(--line-strong)' : 'none', outlineOffset: -1,
+                          background: target ? '#E4E7EB' : '#F4F5F7',
+                          outline: target ? '1px dashed var(--line-strong)' : 'none', outlineOffset: -1,
                           transition: 'background .16s'
                         }} />
-                    ))}
+                      );
+                    })}
                     {lane.map(n => {
                       const on = sel === n;
                       const lock = !!locks[n];
                       const SHADES = ['#171514', '#3E4450', '#6B717C', '#A4AAB4'];
-                      return runsOf(span, n).map(([a, b], ri) => (
+                      const dragging = dragPreview?.card === n;
+                      return runsOf(shownSpan, n).map(([a, b], ri) => (
                         <button type="button" disabled={!!live && !liveEditable} title={live && !liveEditable ? LIVE_REASON : undefined} data-placement-card={ri === 0 ? n : undefined} aria-label={label(n) + ' 배치 ' + (ri + 1) + '회차 · ' + WHEN_MONTHS[a] + '–' + WHEN_MONTHS[b] + (lock ? ' · 고정' : '')} aria-describedby="placement-keyboard-help" onKeyDown={e => {
+                          if (e.key === 'Escape' && pointerDrag.current) { cancelDrag(); return; }
                           if (ri !== 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
                           e.preventDefault();
                           keyboardTarget.current = null;
@@ -1795,12 +1810,39 @@ const LFASSET = A;
                           keyboardTarget.current = n;
                           setOpenLanes(true);
                           move(n, next);
-                        }} key={n + '-' + ri} draggable={(!live || liveEditable) && !lock && ri === 0}
-                          onDragStart={e => { try { e.dataTransfer.setData('text/plain', n); e.dataTransfer.effectAllowed = 'move'; } catch (err) {} setDrag(n); }}
-                          onDragEnd={() => setDrag(null)}
-                          onDragOver={e => { if (drag) e.preventDefault(); }}
-                          onClick={() => { setSel(n); setRipOpen(0); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }}
-                          style={{ all: 'unset',
+                        }} key={n + '-' + ri}
+                          onPointerDown={e => {
+                            skipClick.current = false;
+                            if (e.button !== 0 || ri !== 0 || lock || (live && !liveEditable)) return;
+                            const col = e.currentTarget.parentElement.getBoundingClientRect().width / 12;
+                            if (!(col > 0)) return;
+                            pointerDrag.current = { card: n, x: e.clientX, from: span[n][0], col, moved: false };
+                            e.currentTarget.setPointerCapture?.(e.pointerId);
+                          }}
+                          onPointerMove={e => {
+                            const d = pointerDrag.current;
+                            if (!d || d.card !== n) return;
+                            const dx = e.clientX - d.x;
+                            /* 4px 미만은 클릭이다 — 클릭은 나비효과 모달을 연다 (FR-SCN-021) */
+                            if (!d.moved && Math.abs(dx) < 4) return;
+                            d.moved = true;
+                            setDragPreview({ card: n, start: clampStart(n, d.from + Math.round(dx / d.col)) });
+                          }}
+                          onPointerUp={e => {
+                            const d = pointerDrag.current;
+                            cancelDrag();
+                            if (!d || d.card !== n || !d.moved) return;
+                            skipClick.current = true;
+                            const to = clampStart(n, d.from + Math.round((e.clientX - d.x) / d.col));
+                            if (to !== span[n][0]) move(n, to);
+                          }}
+                          onPointerCancel={cancelDrag}
+                          onLostPointerCapture={() => { if (pointerDrag.current?.card === n) cancelDrag(); }}
+                          onClick={() => {
+                            if (skipClick.current) { skipClick.current = false; return; }
+                            setSel(n); setRipOpen(0); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n);
+                          }}
+                          style={{ all: 'unset', touchAction: 'pan-y',
                             position: 'absolute', top: 0, height: 30, zIndex: on ? 4 : 1,
                             left: 'calc(' + (a / 12) * 100 + '% + 2px)',
                             width: 'calc(' + ((b - a + 1) / 12) * 100 + '% - 4px)',
@@ -1809,8 +1851,8 @@ const LFASSET = A;
                             background: lock ? 'var(--brand)' : SHADES[ri % SHADES.length],
                             boxShadow: on ? '0 0 0 2px var(--white), 0 0 0 4px var(--ink-900)' : '0 1px 3px rgba(23,21,20,.16)',
                             color: !lock && ri % 4 === 3 ? 'var(--ink-900)' : 'var(--white)',
-                            opacity: drag === n ? 0.4 : 1,
-                            transition: 'left .28s cubic-bezier(.2,.8,.2,1), width .28s cubic-bezier(.2,.8,.2,1), box-shadow .16s'
+                            opacity: dragging ? 0.6 : 1,
+                            transition: dragging ? 'box-shadow .16s' : 'left .28s cubic-bezier(.2,.8,.2,1), width .28s cubic-bezier(.2,.8,.2,1), box-shadow .16s'
                           }}>
                           {lock && ri === 0 ? <span style={{ display: 'inline-flex', flex: '0 0 auto' }}>{prototypeWindow.lineIcon('lock', 11)}</span> : null}
                           <span style={{
@@ -1820,10 +1862,37 @@ const LFASSET = A;
                         </button>
                       ));
                     })}
-                    {liveBands.map((band,index) => <button type="button" key={band.card+':'+band.id}
-                      disabled={liveEffectsBlocked} onClick={() => editLiveEffects(band.card)}
-                      aria-label={label(band.card)+' 나비효과, '+band.label+', '+WHEN_MONTHS[band.from]+'부터 '+WHEN_MONTHS[band.to]+'까지'}
-                      style={{position:'absolute',top:36+index*24,left:'calc('+(band.from/12)*100+'% + 3px)',width:'calc('+((band.to-band.from+1)/12)*100+'% - 6px)',height:20,background:'#FAE100',border:'1.5px solid #C9B400',borderRadius:6,font:'var(--fw-bold) 11px/1 var(--font-num)',color:'#4A3E00',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{band.label}</button>)}                    {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
+                    {/* live 나비효과 — 카드 첫 실행 달에서 ㄱ자 점선으로 띠까지 잇는다. 띠는 글자 폭 알약 + 기간 점선 화살표 (Spec §B) */}
+                    {liveBands.map((band, index) => {
+                      const a = (runsOf(span, band.card)[0] || [band.from])[0];
+                      const top = 36 + index * 24;
+                      const legX = ((a + 0.5) / 12) * 100;
+                      const fade = band.card === sel ? 1 : 0.6;
+                      const line = '1.5px dashed #C9B400';
+                      return (
+                        <React.Fragment key={band.card + ':' + band.id}>
+                          <span aria-hidden="true" style={{ position: 'absolute', top: 30, height: (band.from > a ? top + 10 : top) - 30, left: 'calc(' + legX + '% - 1px)', borderLeft: line, pointerEvents: 'none', opacity: fade }} />
+                          {band.from > a ? (
+                            <span aria-hidden="true" style={{ position: 'absolute', top: top + 10, left: 'calc(' + legX + '% - 1px)', width: 'calc(' + ((band.from - a - 0.5) / 12) * 100 + '% + 4px)', borderTop: line, pointerEvents: 'none', opacity: fade }} />
+                          ) : null}
+                          <span aria-hidden="true" style={{ position: 'absolute', top: top + 6, height: 8, left: 'calc(' + (band.from / 12) * 100 + '% + 3px)', width: 'calc(' + ((band.to - band.from + 1) / 12) * 100 + '% - 6px)', display: 'flex', alignItems: 'center', pointerEvents: 'none', opacity: fade }}>
+                            <span style={{ flex: 1, minWidth: 0, borderTop: line }} />
+                            <span style={{ flex: '0 0 auto', width: 0, height: 0, borderTop: '4px solid transparent', borderBottom: '4px solid transparent', borderLeft: '6px solid #C9B400' }} />
+                          </span>
+                          <button type="button" disabled={liveEffectsBlocked} onClick={() => editLiveEffects(band.card)}
+                            aria-label={label(band.card) + ' 나비효과, ' + band.label + ', ' + WHEN_MONTHS[band.from] + '부터 ' + WHEN_MONTHS[band.to] + '까지'}
+                            style={{
+                              all: 'unset', cursor: 'pointer', position: 'absolute', zIndex: 2, top, height: 20, boxSizing: 'border-box',
+                              left: 'calc(' + (band.from / 12) * 100 + '% + 3px)', display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 8px',
+                              background: '#FAE100', border: '1.5px solid #C9B400', borderRadius: 6, whiteSpace: 'nowrap',
+                              font: 'var(--fw-bold) 11px/1 var(--font-num)', color: '#4A3E00', opacity: fade
+                            }}>
+                            {prototypeWindow.lineIcon('butterfly', 12)}{band.label}
+                          </button>
+                        </React.Fragment>
+                      );
+                    })}
+                    {/* 나비효과 — 켜진 카드마다 아이콘과 비율만 담은 노란 띠 */}
                     {lane.map(n => {
                       if (live || !ripOnOf(n)) return null;
                       const cfg = prototypeWindow.ripCfgOf(n, rip);
@@ -1844,7 +1913,7 @@ const LFASSET = A;
                             position: 'absolute', top: 30, height: boxTop - 30, pointerEvents: 'none',
                             left: 'calc(' + legX + '% - 1px)', borderLeft: '1.5px dashed #C9B400'
                           }} />
-                          <span onDragOver={e => { if (drag) e.preventDefault(); }} style={{
+                          <span style={{
                             position: 'absolute', top: boxTop, height: 20, boxSizing: 'border-box',
                             left: 'calc(' + (from / 12) * 100 + '% + 3px)',
                             width: 'calc(' + ((to - from + 1) / 12) * 100 + '% - 6px)',
