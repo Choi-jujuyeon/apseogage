@@ -63,10 +63,7 @@ const reportSchema = z.object({
   summary: z.object({ endingBalance: integer }),
 })
 /** Complete explicit SAVED/ACTIVE pages; a page is never mislabeled as the entire history. */
-export async function loadPublicHistory(
-  scope: ReadScope,
-  signal: AbortSignal,
-): Promise<HistorySnapshot> {
+async function loadHistoryRows(scope: ReadScope, signal: AbortSignal) {
   const base = `/businesses/${encodeURIComponent(scope.businessId)}/stores/${encodeURIComponent(scope.storeId)}`
   const rows: z.infer<typeof historyItem>[] = []
   for (const status of ['ACTIVE', 'SAVED'] as const) {
@@ -99,6 +96,41 @@ export async function loadPublicHistory(
   }
   if (new Set(rows.map((p) => p.scenarioId)).size !== rows.length)
     throw new Error('History changed during pagination')
+  return rows
+}
+
+/** 결과 분석 기본값의 쿼리 키 앞부분. 저장이 성공하면 이 키를 무효화한다. */
+export const LATEST_SAVED_RESULT_KEY = 'latest-saved-result'
+
+/**
+ * 가장 최근에 저장한 계획의 **저장 당시** 결과 ID. 없으면 `null`이다
+ * (Spec 2026-09-25-result-analysis-latest-saved 결정 ①).
+ * 서버 목록은 `updated_at` 순이라 재평가·활성화에도 순서가 바뀐다. 전 페이지를 읽어 `savedAt`으로 고른다.
+ */
+export async function loadLatestSavedResultId(
+  scope: ReadScope,
+  signal: AbortSignal,
+): Promise<string | null> {
+  let latest: { savedAt: number; scenarioId: string; resultId: string } | null = null
+  for (const row of await loadHistoryRows(scope, signal)) {
+    if (row.savedAt === null || row.savedEvaluation === null) continue
+    const savedAt = Date.parse(row.savedAt)
+    if (
+      !latest ||
+      savedAt > latest.savedAt ||
+      (savedAt === latest.savedAt && row.scenarioId > latest.scenarioId)
+    )
+      latest = { savedAt, scenarioId: row.scenarioId, resultId: row.savedEvaluation.resultId }
+  }
+  return latest?.resultId ?? null
+}
+
+export async function loadPublicHistory(
+  scope: ReadScope,
+  signal: AbortSignal,
+): Promise<HistorySnapshot> {
+  const base = `/businesses/${encodeURIComponent(scope.businessId)}/stores/${encodeURIComponent(scope.storeId)}`
+  const rows = await loadHistoryRows(scope, signal)
   const plans: HistoryPlan[] = []
   let unavailablePlans = 0
   for (const row of rows) {

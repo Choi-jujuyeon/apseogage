@@ -62,6 +62,20 @@ it.each([
   expect(screen.queryByRole('button', { name: '계획 시작' })).not.toBeInTheDocument()
 })
 
+// Spec 2026-09-25-result-analysis-latest-saved F-4
+it('결과 분석 메뉴는 남은 결과 주소를 지우고 샘플 없이 결과 화면으로 간다', async () => {
+  window.history.replaceState(null, '', '/?resultId=res_01JAV8Q3M7XKPZ9WY2RTBCDEFG#saved')
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <PrototypeV7App />
+  </QueryClientProvider>)
+  await userEvent.setup().click(screen.getByRole('button', { name: '결과 분석' }))
+  expect(window.location.hash).toBe('#sim-result')
+  expect(window.location.search).toBe('')
+  // 로그인 전이라 최근 저장 결과를 찾지 못한다 — 샘플로 대신하지 않는다
+  expect(await screen.findByText('로그인한 뒤 확인해 주세요.')).toBeVisible()
+  expect(screen.queryByText(/화면 확인용 예시/)).not.toBeInTheDocument()
+})
+
 it('offers optional automatic evidence editing on the actual ready simulation route', async () => {
   const save = vi.spyOn(twinApi, 'saveAssumptions')
   twinState.current = {

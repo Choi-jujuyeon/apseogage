@@ -14,13 +14,58 @@ const props = {
   resultId: 'res_01JAV8Q3M7XKPZ9WY2RTBCDEFG',
   scenarioVersion: 7,
 }
-function mount() {
+function mount(client = new QueryClient()) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <ResultSaveAction {...props} />
     </QueryClientProvider>,
   )
 }
+const saved = () =>
+  new Response(
+    JSON.stringify({
+      scenarioId: props.scenarioId,
+      name: '가을 계획',
+      status: 'SAVED',
+      scenarioVersion: 7,
+      snapshotId: 'snp_01JAV8Q3M7XKPZ9WY2RTBCDEFG',
+      resultId: props.resultId,
+      savedAt: '2026-09-17T00:00:00Z',
+    }),
+    { status: 200, headers: { ETag: '"7"' } },
+  )
+// Spec 2026-09-25-result-analysis-latest-saved F-1
+it('opens the save form as a dialog and refreshes the latest saved result after saving', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(saved()))
+  const client = new QueryClient()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  mount(client)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '이 계획 저장' }))
+  expect(screen.getByRole('dialog', { name: '이 계획 저장' })).toBeVisible()
+  await user.type(screen.getByLabelText('계획 이름'), '가을 계획')
+  await user.click(screen.getByRole('button', { name: '저장 확인' }))
+  // 팝업이 열린 동안 뒤쪽 화면은 가려지므로 보이는 링크는 팝업 안의 것 하나다
+  expect(await screen.findByRole('link', { name: '저장한 계획 보기' })).toHaveAttribute('href', '/scenarios/saved#saved')
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['latest-saved-result'] })
+  await user.click(screen.getByText('닫기', { selector: 'button' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByText('계획을 저장했어요.')).toBeInTheDocument()
+})
+it('keeps the dialog open while the save is in flight', async () => {
+  let finish: (value: Response) => void = () => {}
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (finish = resolve))))
+  mount()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: '이 계획 저장' }))
+  await user.type(screen.getByLabelText('계획 이름'), '가을 계획')
+  await user.click(screen.getByRole('button', { name: '저장 확인' }))
+  expect(screen.getByRole('button', { name: '저장 중…' })).toBeDisabled()
+  await user.keyboard('{Escape}')
+  expect(screen.getByRole('dialog', { name: '이 계획 저장' })).toBeVisible()
+  finish(saved())
+  expect(await screen.findByText('시뮬레이션 히스토리에서 확인할 수 있어요.')).toBeInTheDocument()
+})
 it('saves the calculated version and only announces a validated persisted snapshot', async () => {
   const fetch = vi
     .fn()
