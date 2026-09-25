@@ -8,10 +8,10 @@
  * 되읽는 경로를 두지 않는다.
  *
  * <h2>비율은 "확인한" 것만 계약 값이다</h2>
- * `BR-046` 의 월말 보유 목표는 기본 예상 매출 × **확인한 비율**이다. 화면 기본값 30% 는
- * 표기일 뿐 사장님이 정한 값이 아니다 (`prototype-v6.md:26` — "UI 기본값 0.30은 사용자
- * 확인 후 저장"). 확인 전이거나 `MAX_REVENUE` 면 `reserveRatio` 는 `null` 이고,
- * `0.30` 을 남겨두지 않는다.
+ * `V8_20260924`(`BR-046`)에서 유보 목표는 기준 월 순현금흐름 × **확인한 비율**이고
+ * **두 유형 모두** 같은 비율을 쓴다(`FR-SCN-027`). 화면 기본값 30% 는 표기일 뿐 사장님이
+ * 정한 값이 아니다 — 확인 전이면 `reserveRatio` 는 유형과 무관하게 `null` 이고,
+ * `0.30` 을 남겨두지 않는다 (Spec 2026-09-25 §핵심 설계 1).
  */
 
 export type OperatingProfileType = 'KEEP_RESERVE' | 'MAX_REVENUE'
@@ -57,15 +57,13 @@ export const reservePercent = (policy: OperatingPolicyDraft): number =>
   clampPercent(policy.reserveRatioPercent)
 
 /**
- * 계약에 실을 비율. `MAX_REVENUE` 이거나 아직 확인하지 않았으면 `null` 이다.
+ * 계약에 실을 비율. 아직 확인하지 않았으면 `null` 이다.
  *
- * <p>`BR-046` 은 `MAX_REVENUE` 의 비율 항이 0 이라고 적었고 `prototype-v6.md:26` 은
- * 그때 필드가 `null` 이라고 적었다. 둘은 같은 말이다 — 목표에 비율이 들어가지 않는다.
+ * <p>`V8_20260924`(`BR-046` · `FR-SCN-027`)는 두 유형 모두 확인한 비율로 같은 목표를
+ * 만든다 — 유형이 아니라 **확인 여부**만 본다.
  */
 export const reserveRatio = (policy: OperatingPolicyDraft): number | null =>
-  policy.profileType === 'KEEP_RESERVE' && policy.reserveRatioConfirmed
-    ? clampPercent(policy.reserveRatioPercent) / 100
-    : null
+  policy.reserveRatioConfirmed ? clampPercent(policy.reserveRatioPercent) / 100 : null
 
 /**
  * 화면이 지금 고르고 있는 값을 옮긴다. **확인 사실은 건드리지 않는다.**
@@ -89,18 +87,15 @@ export function selectProfile(
 }
 
 /**
- * 사장님이 이 유형으로 **다음 단계에 간다**. 그때 비율이 확인된다.
+ * 사장님이 **어느 유형으로든** 다음 단계에 간다. 그때 비율이 확인된다.
  *
- * <p>최고 매출형으로 갔다가 돌아와도 확인 사실과 퍼센트가 남아 그대로 복원된다.
+ * <p>V8 은 두 유형 모두 같은 비율을 쓰므로(`FR-SCN-027`), 최고 매출형으로 진행해도
+ * 확인된다 — 유형을 바꿔도 확인 사실과 퍼센트가 남아 그대로 복원된다.
  */
 export function confirmProfile(
   policy: OperatingPolicyDraft,
   profileType: OperatingProfileType,
   percent?: number,
 ): OperatingPolicyDraft {
-  const next = selectProfile(policy, profileType, percent)
-  return {
-    ...next,
-    reserveRatioConfirmed: next.reserveRatioConfirmed || profileType === 'KEEP_RESERVE',
-  }
+  return { ...selectProfile(policy, profileType, percent), reserveRatioConfirmed: true }
 }

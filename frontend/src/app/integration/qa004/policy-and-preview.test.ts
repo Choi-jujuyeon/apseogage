@@ -73,14 +73,13 @@ describe('인수 ④ 운영 유형 전환은 배치의 예상 매출·비용을 
     expect(policy.profileType).toBe('MAX_REVENUE')
   })
 
-  it('최고 매출형은 계약 비율이 null 이고, 돌아오면 확인한 비율이 복원된다', () => {
+  it('최고 매출형도 같은 확인한 비율을 쓴다 (V8 — FR-SCN-027 · BR-046)', () => {
     const keep = confirmProfile(DEFAULT_OPERATING_POLICY, 'KEEP_RESERVE', 40)
     expect(reserveRatio(keep)).toBe(0.4)
 
     const max = confirmProfile(keep, 'MAX_REVENUE')
-    // 비율 항이 목표에 들어가지 않는다. 0.4 를 남겨두지 않는다.
-    expect(reserveRatio(max)).toBeNull()
-    // 화면 표기는 남아 있어 돌아왔을 때 복원된다.
+    // V8 은 두 유형이 비율 하나를 공유한다 — null 을 남기지 않는다.
+    expect(reserveRatio(max)).toBe(0.4)
     expect(reservePercent(max)).toBe(40)
 
     expect(reserveRatio(confirmProfile(max, 'KEEP_RESERVE'))).toBe(0.4)

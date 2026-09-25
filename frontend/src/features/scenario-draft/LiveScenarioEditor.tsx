@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from 'react'
 import { parseManWonInput } from '@/shared/lib/money'
 import { twinApi } from '@/features/twin/api'
 import { ApiError } from '@/shared/api'
-import { baselineRevenueManWon, readRippleBasis } from '@/features/card-effect'
 import type { Baseline } from '@/features/twin/model'
 import { planningMonths } from './planningMonths'
 import { useQuery } from '@tanstack/react-query'
@@ -81,9 +80,6 @@ function ScopedEditor({
       : currentMonths,
     selectedBaseline?.baseDate,
   )
-  const matchedBaseline =
-    selectedBaseline?.twinVersion === doc?.twinVersion ? selectedBaseline : null
-  const revenue = baselineRevenueManWon(readRippleBasis(matchedBaseline))
   const [input, setInput] = useState<{ picked: string[]; amounts: Record<string, number> } | null>(
     null,
   )
@@ -292,7 +288,7 @@ function ScopedEditor({
   }
   const savePolicy = async (type: string, percent: number) => {
     if (!doc) return
-    const policy = operatingPolicyInput(doc.operatingPolicy, type, percent)
+    const policy = operatingPolicyInput(type, percent)
     if (
       await state.save((current, signal) =>
         scenarioEditorApi.timeline(
@@ -390,14 +386,6 @@ function ScopedEditor({
   else if (view === 'sim-type')
     content = (
       <prototypeWindow.SimType
-        live
-        liveMonths={months}
-        liveRevenue={revenue ?? null}
-        liveReserve={
-          matchedBaseline?.minimumReserveAmount == null
-            ? null
-            : matchedBaseline.minimumReserveAmount / 10000
-        }
         saving={state.busy}
         value={
           policyInput?.version === doc.scenarioVersion
