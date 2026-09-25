@@ -85,6 +85,33 @@ if ! git diff-index --quiet HEAD -- || [ -n "$(git ls-files --others --exclude-s
     exit 1
 fi
 
+# EC2의 저장소 bind mount와 Docker/containerd는 같은 루트 디스크를 쓴다.
+# Jenkins 컨테이너에서도 이 경로로 호스트의 가용 공간을 확인할 수 있다.
+# 7개 이미지 생성/압축 해제 여유를 먼저 확보한다. 롤백 이미지와 볼륨은 보존한다.
+MIN_BUILD_FREE_KB=$((12 * 1024 * 1024))
+available_build_kb() {
+    local available
+    available=$(df -Pk "$REPO_ROOT" | awk 'NR == 2 {print $4}') || return 1
+    [[ "$available" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "$available"
+}
+if ! AVAILABLE_KB=$(available_build_kb); then
+    echo "ERROR: 빌드 디스크의 여유 공간을 확인할 수 없다." >&2
+    exit 1
+fi
+if [ "$AVAILABLE_KB" -lt "$MIN_BUILD_FREE_KB" ]; then
+    echo "빌드 여유 공간 부족 (${AVAILABLE_KB} KiB) — 재생성 가능한 빌드 캐시만 정리"
+    if ! docker builder prune --force --min-free-space 30GB; then
+        echo "ERROR: 빌드 캐시 정리에 실패했다. 배포 이미지는 변경하지 않는다." >&2
+        exit 1
+    fi
+    if ! AVAILABLE_KB=$(available_build_kb) || [ "$AVAILABLE_KB" -lt "$MIN_BUILD_FREE_KB" ]; then
+        echo "ERROR: 캐시 정리 후에도 빌드 공간이 12 GiB 미만이다. 디스크 증설 또는 보관 이미지 검토가 필요하다." >&2
+        exit 1
+    fi
+fi
+echo "빌드 전 여유 공간: ${AVAILABLE_KB} KiB"
+
 # 임시 태그로 전부 빌드한 뒤 마지막에 한꺼번에 최종 태그를 붙인다.
 #
 # 7개 중 일부만 성공한 상태로 배포하면 옛 이미지와 새 이미지가 섞인다.
