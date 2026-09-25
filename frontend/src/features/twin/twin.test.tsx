@@ -1094,15 +1094,17 @@ describe('public partial Twin', () => {
     expect(screen.queryByRole('button', { name: '분석 다시 시도' })).not.toBeInTheDocument()
   })
   it.each(['sim-when', 'sim-type', 'sim-place'])(
-    'blocks direct new-plan route #%s for partial readiness',
+    'offers draft creation without a preparation gate on direct route #%s',
     async (view) => {
+      const previous = route
+      route = (url, init) => url.includes('?status=DRAFT')
+        ? json({content:[],page:{totalElements:0,totalPages:0}})
+        : previous(url, init)
       window.history.replaceState(null, '', `/#${view}`)
       mount(<PrototypeV7App />)
-      expect(await screen.findByText('시뮬레이션 준비하기')).toBeInTheDocument()
-      await waitFor(() => expect(requests.some((r) => r.url.includes('/baseline?'))).toBe(true))
-      expect(
-        within(screen.getByRole('main')).getByRole('button', { name: '가정 확인하고 준비하기' }),
-      ).toBeEnabled()
+      expect(await screen.findByRole('button', { name: '계획 시작' })).toBeEnabled()
+      expect(screen.queryByText('시뮬레이션 준비하기')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', {name:'가정 확인하고 준비하기'})).not.toBeInTheDocument()
       expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
     },
   )

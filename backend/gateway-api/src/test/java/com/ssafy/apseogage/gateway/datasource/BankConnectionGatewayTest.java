@@ -31,6 +31,14 @@ class BankConnectionGatewayTest {
     private String response,path,body;
     private int code,calls;
     private Map<String,List<String>> headers;
+    @Test void forwardsOnlyValidatedDemoRouting() throws Exception {
+        response="{\"accounts\":[],\"provider\":\"MOCK\",\"adapterMode\":\"MOCK\",\"seedVersion\":\"2.2.20260925\"}";
+        mvc.perform(get(BASE+"/bank-accounts?provider=SSAFY_FINANCE").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.seedVersion").value("2.2.20260925"));
+        response="{\"accounts\":[],\"provider\":\"SSAFY_FINANCE\",\"adapterMode\":\"REAL\",\"seedVersion\":\"2.2.20260925\"}";
+        mvc.perform(get(BASE+"/bank-accounts?provider=SSAFY_FINANCE").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isServiceUnavailable());
+    }
     @BeforeEach void setup() throws Exception {
         code=200; calls=0; response="{\"accounts\":[]}";
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

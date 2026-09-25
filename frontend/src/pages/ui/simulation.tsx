@@ -538,7 +538,11 @@ const LFASSET = A;
       })));
     const [auto, setAuto] = React.useState(() => Object.fromEntries(CARDS.filter(n => autos && Object.hasOwn(autos, n)).map(n => [n, autos[n]])));
     const [allowed, setAllowed] = React.useState(() => Object.fromEntries(CARDS.map(n=>[n,allowedMonths[n]?.length ? allowedMonths[n] : [...plan[n].starts]])));
-    const maxLen = p => 12 - (p.starts.length ? Math.max.apply(null, p.starts) : 0);
+    const maxLen = p => {
+      const starts = [...p.starts].sort((a, b) => a - b);
+      return Math.min(12 - (starts.length ? Math.max(...starts) : 0),
+        ...starts.slice(1).map((start, i) => start - starts[i]));
+    };
     const endOf = (m, len) => Math.min(11, m + len - 1);
     const toggleStart = (n, m) => setPlan(s2 => {
       const p = s2[n];
@@ -553,7 +557,7 @@ const LFASSET = A;
     const toggleAuto = n => {setAllowed(a=>({...a,[n]:[...new Set([...(a[n]??[]),...plan[n].starts])]}));setAuto(a => ({ ...a, [n]: !a[n] }));};
     const toggleAllowed = (n,m) => setAllowed(a=>({...a,[n]:a[n]?.includes(m)?a[n].filter(i=>i!==m):[...(a[n]??[]),m].sort((x,y)=>x-y)}));
     const fixed = CARDS.filter(n => !auto[n] && plan[n].starts.length);
-    const overlappingCards = fixed.filter(n => executionSchedule({
+    const overlappingCards = CARDS.filter(n => executionSchedule({
       startIndexes: plan[n].starts, runDurationMonths: plan[n].len, basisMonths: []
     }).scheduleState === 'OVERLAPPING_RUNS');
     const span = Object.fromEntries(CARDS.map(n => {
@@ -576,16 +580,17 @@ const LFASSET = A;
               const isStart = si > -1;
               const inRange = covered(mk);
               const tooLate = mk + p.len > 12;
+              const overlaps = !choosingAllowed && !isStart && p.starts.some(st => mk < st + p.len && st < mk + p.len);
               const SHADES = ['#171514', '#4A4441', '#7C746F', '#ADA49D'];
               return (
-                <button type="button" key={m} disabled={disabled || (tooLate && !isStart) || (choosingAllowed && p.starts.includes(mk))} onClick={() => choosingAllowed ? toggleAllowed(n,mk) : toggleStart(n, mk)} aria-label={m + (choosingAllowed ? ' 허용 월' : ' 시작')} aria-pressed={isStart} style={{
+                <button type="button" key={m} title={overlaps ? '이미 정한 실행 기간에 포함된 달이에요' : m} disabled={disabled || overlaps || (tooLate && !isStart) || (choosingAllowed && p.starts.includes(mk))} onClick={() => choosingAllowed ? toggleAllowed(n,mk) : toggleStart(n, mk)} aria-label={m + (choosingAllowed ? ' 허용 월' : ' 시작')} aria-pressed={isStart} style={{
                   all: 'unset', cursor: disabled || (tooLate && !isStart) ? 'default' : 'pointer', boxSizing: 'border-box',
-                  height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  minWidth: 0, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: isStart ? SHADES[si % SHADES.length] : inRange ? 'var(--ink-200, #E4E0D8)' : 'var(--ivory-100)',
                   color: isStart ? (si % 4 === 3 ? 'var(--ink-900)' : 'var(--white)') : tooLate ? 'var(--ink-300)' : 'var(--text-muted)',
                   font: 'var(--fw-' + (inRange ? 'bold' : 'regular') + ') 10px/1 var(--font-num)',
                   transition: 'background .16s, color .16s'
-                }}>{m.replace('월', '')}</button>
+                }}>{/^\d{4}-\d{2}$/.test(m) ? Number(m.slice(5)) : m.replace('월', '')}</button>
               );
             })}
           </span>
@@ -632,13 +637,16 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={saving || (liveMonths && CARDS.some(n => !plan[n].starts.length || (auto[n] && !allowed[n]?.length)))} onClick={() => onNext && onNext(span, auto, plan, allowed)}>카드 배치하러 가기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={saving || overlappingCards.length > 0 || (liveMonths && CARDS.some(n => !plan[n].starts.length || (auto[n] && !allowed[n]?.length)))} onClick={() => onNext && onNext(span, auto, plan, allowed)}>카드 배치하러 가기</Button>
           </span>
         </div>
 
         {overlappingCards.length ? (
           <span role="status" style={{ font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
             {overlappingCards.map(label).join(', ')}: 같은 카드의 실행 기간이 겹쳐요. 시작 월이나 기간을 조정해 주세요. 서로 다른 광고라면 별도 카드로 구분해 주세요.
+            {overlappingCards.map(n => <button type="button" key={n} className="schedule-repair" disabled={saving}
+              onClick={() => setPlan(current => ({ ...current, [n]: { ...current[n], starts: [Math.min(...current[n].starts)] } }))}>
+              {label(n)} 첫 시작 달만 유지</button>)}
           </span>
         ) : null}
         {/* 위 달력 — 정한 기간이 한눈에 */}
@@ -654,14 +662,16 @@ const LFASSET = A;
             </span>
           </span>
 
+          <div className="schedule-overview-scroll" role="region" aria-label="정한 기간 달력" tabIndex={0}>
+          <div className="schedule-overview-grid">
           <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2 }}>
             {WHEN_MONTHS.map((m, k) => (
               <span key={m} style={{
-                textAlign: 'center', padding: '5px 0',
+                textAlign: 'center', padding: '5px 0', whiteSpace: 'nowrap',
                 font: 'var(--fw-regular) 11px/1 var(--font-ui)', color: 'var(--text-muted)',
                 borderLeft: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)'),
                 borderRight: k === 11 ? '1px solid var(--line)' : 'none'
-              }}>{m}</span>
+              }}>{/^\d{4}-\d{2}$/.test(m) ? (k === 0 || m.endsWith('-01') ? m.slice(0, 4) + '년 ' : '') + Number(m.slice(5)) + '월' : m}</span>
             ))}
           </span>
 
@@ -703,6 +713,7 @@ const LFASSET = A;
               );
             })}
           </span>
+          </div></div>
         </div>
 
         {/* 카드별 시작 달과 기간 */}
@@ -748,6 +759,7 @@ const LFASSET = A;
                   position: 'relative'
                 }}>
                   <span style={{ display: 'block', opacity: off && !liveMonths ? 0.32 : 1, pointerEvents: off && !liveMonths ? 'none' : 'auto' }}>
+                    {liveMonths && <span className="schedule-year-label">{WHEN_MONTHS[0].slice(0, 4)}년 — {WHEN_MONTHS[11].slice(0, 4)}년</span>}
                     {renderStartRail({ n: n, disabled: (off && !liveMonths) || saving })}
                   </span>
                   {off && !liveMonths ? (
@@ -840,7 +852,7 @@ const LFASSET = A;
     const [restoredPlacement] = React.useState(() => live ? {span: live.editedLayout?.span ?? initial(), locks: live.editedLayout?.locks ?? live.locks ?? {}, rip: {}} : reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
     const [layout, dispatchLayout] = React.useReducer(layoutHistory, null, () => createLayoutHistory({ span: restoredPlacement.span, locks: restoredPlacement.locks }));
     const { span, locks } = layout.present;
-    const liveEditable = !!live?.onSave && previewReady && scheduleReady && !live.busy && !live.error;
+    const liveEditable = !!live?.onSave && scheduleReady && !live.busy && !live.error;
     const liveDirty = !!live && CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]);
     const { past, future, memos: saves, activeMemoId: vAct } = layout;
     const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
@@ -1480,7 +1492,7 @@ const LFASSET = A;
               </div></div> : <div role="status" style={{ minHeight: 232, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, textAlign: 'center', color: 'var(--text-muted)' }}>
                 <span style={{ display: 'inline-flex', color: 'var(--ink-300)' }}>{prototypeWindow.lineIcon('chart', 26)}</span>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.5 var(--font-ui)', color: 'var(--text-title)' }}>아직 예상 잔액을 표시할 수 없어요</span>
-                <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)' }}>카드의 금액과 실행 월을 확인한 뒤 미리보기를 계산해 주세요.</span>
+                <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)' }}>계획은 유지돼요. 계산이 완료되면 12개월 예상 잔액을 여기에 보여드려요.</span>
               </div>}
         </div>
 
@@ -1739,7 +1751,7 @@ const LFASSET = A;
               </span>
 
               <span ref={timeline} role="region" aria-label="1년 배치 스크롤" tabIndex={0} style={{ display: 'block', overflowX: 'auto', overflowY: 'hidden', paddingBottom: 2 }}>
-              <span style={{ display: 'block', minWidth: 1560 }}>
+              <span className="placement-year-grid" style={{ display: 'block', minWidth: 720 }}>
               <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', paddingBottom: 6 }}>
                 {WHEN_MONTHS.map((m, k) => (
                   <span key={m} style={{

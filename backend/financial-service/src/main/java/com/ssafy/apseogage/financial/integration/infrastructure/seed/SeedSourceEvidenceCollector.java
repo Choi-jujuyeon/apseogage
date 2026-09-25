@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class SeedSourceEvidenceCollector {
     private final SeedDatasets datasets;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private DemoSeedRouting demo;
     private final JdbcTemplate jdbc;
     public SeedSourceEvidenceCollector(SeedDatasets datasets,JdbcTemplate jdbc) {
         this.datasets=datasets;this.jdbc=jdbc;
@@ -38,6 +40,7 @@ public class SeedSourceEvidenceCollector {
                             String direction,Long amount,String version) {}
 
     private boolean verifiedAvailableHistory(SyncJobWriteEntity job,StageProgress progress) {
+        var datasets = demo == null ? this.datasets : demo.forBusiness(job.businessId(), this.datasets);
         var fixture=datasets.fixture();
         if(fixture.businessEvidence()==null || fixture.inputSchemaVersion()<2 || job.storeId()==null
             || job.rangeStartAt()==null || job.rangeEndAt()==null || progress.outcome()!=CollectionOutcome.PARTIAL
@@ -77,6 +80,7 @@ public class SeedSourceEvidenceCollector {
     }
 
     private void capture(SyncJobWriteEntity job,Instant completedAt,boolean verifiedLimitedHistory) {
+        var datasets = demo == null ? this.datasets : demo.forBusiness(job.businessId(), this.datasets);
         var document=datasets.fixture().businessEvidence();
         if(document==null || job.storeId()==null)return;
         jdbc.update("""

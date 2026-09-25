@@ -34,6 +34,8 @@ import org.springframework.stereotype.Component;
 public class ProviderAccountLocator {
 
 	private final List<FinancialAccountPort> ports;
+	@org.springframework.beans.factory.annotation.Autowired(required=false)
+	private com.ssafy.apseogage.financial.integration.domain.BusinessDemoPort demo;
 	private final ProviderCredentialResolver credentials;
 
 	public ProviderAccountLocator(List<FinancialAccountPort> ports, ProviderCredentialResolver credentials) {
@@ -56,6 +58,12 @@ public class ProviderAccountLocator {
 						"지원하지 않는 제공자입니다."));
 	}
 
+    public FinancialAccountPort portFor(long business, ProviderCode provider) {
+        if (provider == ProviderCode.MOCK && demo != null && demo.matches(business))
+            return demo.accounts(business);
+        return portFor(provider);
+    }
+
 	/**
 	 * 이 사업장·제공자의 자격증명.
 	 *
@@ -77,7 +85,7 @@ public class ProviderAccountLocator {
 	 * @throws BusinessException {@code 400} 미지원 provider · {@code 502} 제공자 장애
 	 */
 	public List<ResolvedProviderAccount> listAll(long businessId, ProviderCode provider) {
-		FinancialAccountPort port = portFor(provider);
+		FinancialAccountPort port = portFor(businessId, provider);
 		List<NormalizedAccount> fetched;
 		try {
 			fetched = port.fetchAccounts(businessId, credentialFor(businessId, provider));

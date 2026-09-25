@@ -111,3 +111,17 @@ it('requests the selected live recommendation without changing or saving placeme
  const card=screen.getByRole('button',{name:/광고 배치 1회차/});card.focus();await userEvent.keyboard('{ArrowRight}')
  expect(screen.getByRole('button',{name:/1년 매출이 가장 많아지게/})).toBeDisabled()
 })
+
+it('allows moving and saving scheduled cards before a calculated forecast exists', async () => {
+  const save = vi.fn()
+  renderPrototype(<prototypeWindow.SimPlace picked={['draft']} spans={{draft:[1,2]}}
+    plans={{draft:{starts:[1],len:2}}} live={{monthly:[],months:monthly.map(m=>m.month),previewReady:false,scheduleReady:true,
+      labels:{draft:'광고 초안'},locks:{},onSave:save}} />)
+  const card=screen.getByRole('button',{name:/광고 초안 배치 1회차/})
+  expect(card).toBeEnabled()
+  card.focus()
+  await userEvent.keyboard('{ArrowRight}')
+  await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({span:{draft:[2,3]}}))
+  expect(screen.queryByText('월별 금액 표 보기')).not.toBeInTheDocument()
+})

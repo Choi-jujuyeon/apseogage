@@ -64,7 +64,13 @@ public class RestBankConnectionClient {
         if(!n.isObject())throw unavailable();
         if(kind==Kind.ACCOUNTS){
             if(!n.path("accounts").isArray())throw unavailable();
-            var out=mapper.createObjectNode();var accounts=out.putArray("accounts");
+            var out=mapper.createObjectNode();
+            if(n.hasNonNull("seedVersion")) {
+                if(!"MOCK".equals(n.path("provider").asText()) || !"MOCK".equals(n.path("adapterMode").asText())
+                    || !text(n,"seedVersion").matches("[0-9]+\\.[0-9]+\\.[0-9]+")) throw unavailable();
+                out.put("provider","MOCK");out.put("adapterMode","MOCK");out.put("seedVersion",text(n,"seedVersion"));
+            }
+            var accounts=out.putArray("accounts");
             for(var a:n.path("accounts")){
                 text(a,"accountId");text(a,"bankName");masked(a);number(a,"balance");bool(a,"connected");
                 accounts.add(fields(a,"accountId bankName accountNumberMasked accountType balance connected"));

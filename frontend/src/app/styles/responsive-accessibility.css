@@ -114,6 +114,36 @@
   padding-top: 1px;
 }
 
+.simulation-period-header,
+.simulation-period-row {
+  display: grid !important;
+  grid-template-columns: minmax(160px, 1fr) 164px minmax(320px, 1.5fr) 168px;
+}
+.simulation-period-header > span,
+.simulation-period-row > span {
+  width: auto !important;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.schedule-year-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font: 10px/1.4 var(--font-num);
+}
+.schedule-overview-scroll { overflow-x: auto; width: 100%; scrollbar-width: thin; }
+.schedule-overview-grid { min-width: 600px; display: flex; flex-direction: column; gap: 10px; }
+.schedule-repair {
+  margin: 8px 8px 0 0;
+  padding: 8px 12px;
+  background: var(--white);
+  color: var(--text-title);
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.placement-year-grid { width: 100%; }
+[aria-label='1년 배치 스크롤'] { width: 100%; scrollbar-width: thin; }
+
 @media (max-width: 1100px) {
   .prototype-responsive .prototype-dashboard-columns {
     flex-direction: column;
@@ -142,10 +172,10 @@
     gap: 24px !important;
   }
   .prototype-responsive .simulation-period-row {
-    flex-wrap: wrap;
+    grid-template-columns: 164px minmax(300px, 1fr) 168px;
   }
   .prototype-responsive .simulation-period-row > span:first-child {
-    flex-basis: 100% !important;
+    grid-column: 1 / -1;
   }
   .prototype-responsive .simulation-period-header {
     display: none !important;
@@ -155,6 +185,14 @@
   }
 }
 @media (max-width: 800px) {
+  .prototype-responsive .simulation-period-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px !important;
+  }
+  .prototype-responsive .simulation-period-row > span {
+    border-left: 0 !important;
+    padding-left: 0 !important;
+  }
   .preview-balance-plot {
     min-width: 640px;
   }
