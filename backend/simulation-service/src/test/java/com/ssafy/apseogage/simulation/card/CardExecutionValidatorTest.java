@@ -12,7 +12,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 class CardExecutionValidatorTest {
     static final YearMonth BASE = YearMonth.of(2026, 9);
 
-    static CardSnapshot card() { return CardStorageServiceTest.input(); }
+    /** BR-047 — 카드는 한 번 실행한다. 저장 계층 공용 카드는 예전 반복 회차 두 개를 가진다. */
+    static CardSnapshot card() {
+        var input = CardStorageServiceTest.input();
+        return input.toBuilder().executionMonths(List.of(input.executionMonths().getFirst())).build();
+    }
     static CardSnapshot.ExecutionMonth month(int year, int month) {
         return new CardSnapshot.ExecutionMonth(YearMonth.of(year, month), "USER_SELECTED", true, null, null, 0, null);
     }
@@ -71,59 +75,49 @@ class CardExecutionValidatorTest {
         has(check(input), "INCOMPLETE_CARD_EXISTS", "executionMonths");
     }
 
-    @Test void repeatedStartsAndOverlappingRunsAreRejectedWithoutMovingLockedInput() {
-        var starts = List.of(month(2026, 10), month(2026, 11));
+    @Test void moreThanOneStartIsRejectedWithoutMovingLockedInput() {
+        // BR-047 — 예전 반복 회차(겹치든 아니든)는 후보로 다시 저장해야 한다.
+        var starts = List.of(month(2026, 10), month(2027, 3));
         var input = card().toBuilder().locked(true).runDurationMonths(2).executionMonths(starts).build();
-        has(check(input), "INVALID_EXECUTION_MONTHS", "executionMonths[1].month");
+        has(check(input), "INVALID_EXECUTION_MONTHS", "executionMonths");
         assertThat(input.executionMonths()).isEqualTo(starts);
         assertThat(input.locked()).isTrue();
         has(check(input.toBuilder().runDurationMonths(1).executionMonths(List.of(starts.getFirst(), starts.getFirst())).build()),
-                "INVALID_EXECUTION_MONTHS", "executionMonths[1].month");
+                "INVALID_EXECUTION_MONTHS", "executionMonths");
     }
 
-    @Test void adjacentAndNonContiguousRunsAcrossYearRemainValidInOriginalOrder() {
-        var input = card().toBuilder().runDurationMonths(2)
-                .executionMonths(List.of(month(2027, 1), month(2026, 10), month(2026, 12))).build();
-        // December-January and January-February overlap even when the input is unsorted.
-        has(check(input), "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
-        var valid = input.toBuilder().executionMonths(List.of(month(2027, 1), month(2026, 10))).build();
-        assertThat(check(valid)).isEmpty();
-        assertThat(valid.executionMonths()).extracting(CardSnapshot.ExecutionMonth::month)
-                .containsExactly(YearMonth.of(2027, 1), YearMonth.of(2026, 10));
-        assertThat(check(valid.toBuilder().executionMonths(List.of(month(2026, 10), month(2026, 12))).build())).isEmpty();
-    }
-
-    @Test void horizonIncludesExactlyTwelveMonthsAndChecksEntireRun() {
+    @Test void horizonChecksTheStartOnlyAndARunPastItIsNotAnError() {
         var last = card().toBuilder().executionMonths(List.of(month(2027, 8))).build();
         assertThat(check(last)).isEmpty();
-        has(check(last.toBuilder().runDurationMonths(2).build()), "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
+        // BR-047 — 8월 시작 3달은 9·10월이 기간 밖이지만 오류가 아니다. 그 달들은 계산하지 않는다.
+        assertThat(check(last.toBuilder().runDurationMonths(3).build())).isEmpty();
         has(check(last.toBuilder().executionMonths(List.of(month(2027, 9))).build()),
                 "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
         has(check(last.toBuilder().executionMonths(List.of(month(2026, 8))).build()),
                 "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
     }
 
-    @Test void firstExecutionAnchorUsesEarliestStartOnlyAndEffectMustFitHorizon() {
+    @Test void effectRunningPastHorizonIsNotAnErrorButEffectStartingPastItIs() {
         var effect = CardStorageServiceTest.butterfly().toBuilder().enabled(true).startOffsetMonth(1).durationMonths(3).build();
-        var input = card().toBuilder().executionMonths(List.of(month(2027, 8), month(2026, 10)))
-                .effects(List.of(CardStorageServiceTest.direct(), effect)).build();
-        assertThat(check(input)).isEmpty(); // Earliest October -> November-January once; not September-November 2027.
-        var tooLong = effect.toBuilder().durationMonths(11).build();
-        has(check(input.toBuilder().effects(List.of(tooLong)).build()), "INVALID_EXECUTION_MONTHS", "effects[0].durationMonths");
+        var input = card().toBuilder().effects(List.of(CardStorageServiceTest.direct(), effect)).build();
+        assertThat(check(input)).isEmpty();
+        var tooLong = effect.toBuilder().durationMonths(11).build(); // November + 11 runs past August.
+        assertThat(check(input.toBuilder().effects(List.of(tooLong)).build())).isEmpty();
+        var startsOutside = effect.toBuilder().startOffsetMonth(11).build(); // October + 11 = next September.
+        has(check(input.toBuilder().effects(List.of(startsOutside)).build()), "INVALID_EXECUTION_MONTHS", "effects[0].startOffsetMonths");
     }
 
     @ParameterizedTest @ValueSource(ints = {1, Integer.MAX_VALUE})
     void eachExecutionEffectOffsetCannotEscapeHorizonOrOverflow(int offset) {
         var effect = CardStorageServiceTest.direct().toBuilder().startOffsetMonth(offset).build();
-        var input = card().toBuilder().executionMonths(List.of(month(2026, 10), month(2027, 8)))
-                .effects(List.of(effect)).build();
+        var input = card().toBuilder().executionMonths(List.of(month(2027, 8))).effects(List.of(effect)).build();
         has(check(input), "INVALID_EXECUTION_MONTHS", "effects[0].startOffsetMonths");
     }
 
     @Test void automaticPlacementRequiresAllowedStartAndUserConfirmation() {
         var input = card().toBuilder().scheduleMode("AUTO_PLACED")
-                .allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2026, 10), null))).build();
-        has(check(input), "INVALID_EXECUTION_MONTHS", "executionMonths[1].month");
+                .allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2026, 11), null))).build();
+        has(check(input), "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
         var unconfirmed = new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 10), "AUTO_PLACED", false, null, null, 0, null);
         has(check(input.toBuilder().executionMonths(List.of(unconfirmed)).build()),
                 "INCOMPLETE_CARD_EXISTS", "executionMonths[0].confirmed");

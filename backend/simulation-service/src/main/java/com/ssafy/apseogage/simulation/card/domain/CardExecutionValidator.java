@@ -62,12 +62,12 @@ public final class CardExecutionValidator {
 
     private static List<Start> checkRuns(CardSnapshot card, YearMonth baseMonth, Set<Issue> issues) {
         var starts = new ArrayList<Start>();
-        var seen = new HashSet<YearMonth>();
         var allowed = new HashSet<YearMonth>();
         for (var month : card.allowedMonths()) if (month.month() != null) allowed.add(month.month());
         Integer duration = card.runDurationMonths();
-        boolean validDuration = duration != null && duration >= 1 && duration <= 12;
-        if (duration != null && !validDuration) issues.add(new Issue(INVALID_EXECUTION_MONTHS, "runDurationMonths"));
+        if (duration != null && (duration < 1 || duration > 12)) issues.add(new Issue(INVALID_EXECUTION_MONTHS, "runDurationMonths"));
+        // BR-047: one run per card. Legacy repeated runs must be re-saved as candidates.
+        if (card.executionMonths().size() > 1) issues.add(new Issue(INVALID_EXECUTION_MONTHS, "executionMonths"));
         for (int i = 0; i < card.executionMonths().size(); i++) {
             var month = card.executionMonths().get(i).month();
             String field = "executionMonths[" + i + "].month";
@@ -77,20 +77,12 @@ public final class CardExecutionValidator {
             }
             long offset = ChronoUnit.MONTHS.between(baseMonth, month);
             starts.add(new Start(offset, i));
-            if (!seen.add(month) || offset < 0 || offset >= 12
-                    || (validDuration && offset + duration > 12)
+            if (offset < 0 || offset >= 12
                     || ("AUTO_PLACED".equals(card.scheduleMode()) && !allowed.isEmpty() && !allowed.contains(month))) {
                 issues.add(new Issue(INVALID_EXECUTION_MONTHS, field));
             }
         }
         starts.sort(Comparator.comparingLong(Start::offset));
-        if (validDuration) {
-            for (int i = 1; i < starts.size(); i++) {
-                if (starts.get(i).offset() < starts.get(i - 1).offset() + duration) {
-                    issues.add(new Issue(INVALID_EXECUTION_MONTHS, "executionMonths[" + starts.get(i).index() + "].month"));
-                }
-            }
-        }
         return starts;
     }
 
@@ -101,11 +93,10 @@ public final class CardExecutionValidator {
         int count = "FIRST_EXECUTION".equals(effect.periodAnchor()) ? 1 : starts.size();
         for (int i = 0; i < count; i++) {
             // Long arithmetic avoids integer wraparound; no huge YearMonth.plusMonths or generated month lists.
+            // BR-047: a duration running past the window is not an error — those months are not calculated.
             long from = starts.get(i).offset() + offset;
             if (from < 0 || from >= 12) {
                 issues.add(new Issue(INVALID_EXECUTION_MONTHS, "effects[" + index + "].startOffsetMonths"));
-            } else if (from + duration > 12) {
-                issues.add(new Issue(INVALID_EXECUTION_MONTHS, "effects[" + index + "].durationMonths"));
             }
         }
     }

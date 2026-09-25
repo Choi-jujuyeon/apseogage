@@ -325,16 +325,16 @@ it('같은 카드의 회차 겹침은 조정 안내를 표시하고 CARD-09를 �
   expect(card09Bodies).toHaveLength(0)
 })
 
-it('기간 선택 단계에서 겹친 카드만 안내하고 기간을 고치면 안내가 사라진다', async () => {
+it('기간 선택 단계에서 겹치는 시작 달은 후보라 막지 않고 그대로 넘긴다 (BR-047)', async () => {
   const user = userEvent.setup()
+  const next = vi.fn()
   render(<prototypeWindow.SimWhen
     picked={['직원 채용', '광고비 집행']}
     plans={{ '직원 채용': { starts: [1], len: 3 }, '광고비 집행': { starts: [1, 2], len: 3 } }}
     autos={{}}
+    onNext={next}
   />)
-  expect(screen.getByRole('status')).toHaveTextContent('광고비 집행')
-  expect(screen.getByRole('status')).not.toHaveTextContent('직원 채용')
-  await user.click(screen.getByRole('button', { name: '광고비 집행 기간 줄이기' }))
-  await user.click(screen.getByRole('button', { name: '광고비 집행 기간 줄이기' }))
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByText(/같은 카드의 실행 기간이 겹쳐요/)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))
+  expect(next.mock.calls[0]?.[2]).toMatchObject({ '광고비 집행': { starts: [1, 2], len: 3 } })
 })

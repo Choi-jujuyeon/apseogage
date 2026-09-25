@@ -72,10 +72,41 @@ it('rejects display labels instead of silently selecting another policy', async 
   expect(() => operatingPolicyInput('지키기형', 30)).toThrow()
 })
 
-it('persists only explicit delegation and preserves repeated execution months and allowed range',()=>{
- const d={scenarioVersion:4,cards:[{cardId:'card_1',locked:false}],operatingPolicy:null}
- const r=timelineInput(d as never,['2026-09','2026-10','2026-11','2026-12'],{card_1:{starts:[0,2],len:1}}, {card_1:true},{card_1:[0,1,2,3]})
- expect(r.moves[0]).toMatchObject({scheduleMode:'AUTO_PLACED',executionMonths:['2026-09','2026-11'],allowedMonths:['2026-09','2026-10','2026-11','2026-12']})
- expect(()=>timelineInput(d as never,['2026-09','2026-10'],{card_1:{starts:[0],len:1}},{card_1:true},{card_1:[]})).toThrow()
- expect(()=>timelineInput({...d,cards:[{cardId:'card_1',locked:true}]} as never,['2026-09','2026-10'],{card_1:{starts:[0],len:1}},{card_1:true},{card_1:[1]})).toThrow()
+// BR-047 — 카드는 한 번 실행한다. 여러 시작 달은 후보, 맡기면 12개월 전부가 후보다.
+const d = { scenarioVersion: 4, cards: [{ cardId: 'card_1', locked: false }], operatingPolicy: null }
+const MONTHS = ['2026-09', '2026-10', '2026-11', '2026-12']
+
+it('sends several start months as candidates of a single run, even when their periods overlap', () => {
+  const r = timelineInput(d as never, MONTHS, { card_1: { starts: [2, 1], len: 3 } })
+  expect(r.moves[0]).toEqual({
+    cardId: 'card_1',
+    scheduleMode: 'AUTO_PLACED',
+    executionMonths: ['2026-10'],
+    allowedMonths: ['2026-10', '2026-11'],
+    runDurationMonths: 3,
+  })
+})
+
+it('delegation makes every month a candidate and needs no start month', () => {
+  const r = timelineInput(d as never, MONTHS, { card_1: { starts: [], len: 2 } }, { card_1: true })
+  expect(r.moves[0]).toMatchObject({
+    scheduleMode: 'AUTO_PLACED',
+    executionMonths: ['2026-09'],
+    allowedMonths: MONTHS,
+  })
+  const kept = timelineInput(d as never, MONTHS, { card_1: { starts: [2], len: 2 } }, { card_1: true })
+  expect(kept.moves[0]).toMatchObject({ executionMonths: ['2026-11'], allowedMonths: MONTHS })
+})
+
+it('accepts a run that continues past the year and still rejects missing or invalid input', () => {
+  const r = timelineInput(d as never, MONTHS, { card_1: { starts: [3], len: 3 } })
+  expect(r.moves[0]).toMatchObject({
+    scheduleMode: 'USER_SELECTED',
+    executionMonths: ['2026-12'],
+    allowedMonths: [],
+    runDurationMonths: 3,
+  })
+  expect(() => timelineInput(d as never, MONTHS, { card_1: { starts: [], len: 1 } })).toThrow()
+  expect(() => timelineInput(d as never, MONTHS, { card_1: { starts: [4], len: 1 } })).toThrow()
+  expect(() => timelineInput(d as never, MONTHS, { card_1: { starts: [0], len: 13 } })).toThrow()
 })

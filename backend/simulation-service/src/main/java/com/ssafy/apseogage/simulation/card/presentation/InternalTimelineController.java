@@ -66,7 +66,7 @@ public class InternalTimelineController {
 			@ApiResponse(responseCode = "400", description = "VALIDATION_ERROR — 실행 월이 YYYY-MM 형식이 아니거나 필수 값이 비었다"),
 			@ApiResponse(responseCode = "404", description = "매장 범위가 없는 호출이거나 다른 사업장의 시나리오. 존재 여부를 숨긴다 (NFR-007)"),
 			@ApiResponse(responseCode = "409", description = "버전 충돌 — expectedScenarioVersion 또는 source.twinVersion 이 현재와 다르다. 아무것도 저장되지 않았다"),
-			@ApiResponse(responseCode = "422", description = "잠긴 카드의 일정을 옮기려 했거나 같은 카드의 회차가 서로 겹친다")
+			@ApiResponse(responseCode = "422", description = "잠긴 카드의 일정을 옮기려 했거나 실행 월이 2개 이상이다")
 	})
 	public TimelineApprovalResponse approve(
 			@Parameter(description = "일정을 확정할 시나리오의 공개 식별자",

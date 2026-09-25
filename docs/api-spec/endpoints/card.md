@@ -216,7 +216,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | scheduleMode | USER_SELECTED 또는 AUTO_PLACED | enum | O |
 | executionMonths | 회차 시작 월 집합. 선택 단계는 []/INCOMPLETE, 실행 전에 1개 이상 | array<string> | O |
 | allowedMonths | 자동 배치가 사용할 수 있는 시작 월. 미정이면 INCOMPLETE | array<string> | O |
-| runDurationMonths | 실행 회차 길이 1~12, 선택 단계 미입력은 null | integer/null | O |
+| runDurationMonths | 한 번 실행이 이어지는 개월 수 1~12, 선택 단계 미입력은 null. 12개월 계산 기간 밖 부분은 계산하지 않는다(2026-09-25) | integer/null | O |
 | locked | 자동 이동 금지 여부 | boolean | X |
 
 ```json
@@ -313,7 +313,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | effects | 정규화된 효과 배열 | array |
 | scheduleMode | 실행 방식 | enum |
 | executionMonths | 확정 실행 월 | array<string> |
-| runDurationMonths | 한 회차 지속 개월 수, 미선택 초안은 null | integer/null |
+| runDurationMonths | 한 번 실행이 이어지는 개월 수, 미선택 초안은 null | integer/null |
 | allowedMonths | 자동 배치 허용 월 | array<string> |
 | missingFields | 누락 필드 | array<string> |
 | scenarioVersion | 증가한 버전 | integer |
@@ -402,7 +402,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
 | 409 | IDEMPOTENCY_KEY_REUSED | 같은 Idempotency-Key로 다른 본문이 접수됨 ([공통 규약](../common.md) §8.2) |
-| 422 | INVALID_EXECUTION_MONTHS | 확정 일정의 중복·허용 범위 위반. 일정 미선택 초안은 INCOMPLETE로 저장 |
+| 422 | INVALID_EXECUTION_MONTHS | 확정 일정의 실행 월 2개 이상·허용 범위 위반(카드는 한 번 실행, 여러 달은 `AUTO_PLACED`+`allowedMonths` 후보 — 2026-09-25). 일정 미선택 초안은 INCOMPLETE로 저장 |
 
 > **2026-09-15 · `422 CARD_LIMIT_EXCEEDED` 를 이 표에서 제거했다** (S15P21A308-300 Spec 결정 ⑨).
 > 시나리오당 카드 **개수** 상한을 정한 요구사항이 `docs/requirements/**`·`요구사항 정의서.md`·`기획서.md`
@@ -469,7 +469,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | locked | 자동 이동 금지 | boolean | X |
 | scheduleMode | USER_SELECTED 또는 AUTO_PLACED | enum | X |
 | executionMonths | 직접 선택한 비연속 실행 월 | array<string> | 조건부 |
-| runDurationMonths | 한 회차 지속 개월 수, 미선택 초안은 null | integer/null | X |
+| runDurationMonths | 한 번 실행이 이어지는 개월 수, 미선택 초안은 null | integer/null | X |
 | allowedMonths | 자동 배치 허용 월 | array<string> | 조건부 |
 
 ```json
@@ -576,7 +576,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
-| 422 | INVALID_EXECUTION_MONTHS | 회차 중복·기간 초과·실행 월 규칙 위반 |
+| 422 | INVALID_EXECUTION_MONTHS | 실행 월 2개 이상·실행 월 규칙 위반 (기간 초과는 오류가 아니다 — 2026-09-25) |
 | 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | LEGACY_CARD_RECONFIRMATION_REQUIRED | 구형 분모/기간 재확인 필요 |
 | 422 | CARD_LOCKED | 잠긴 카드를 자동 이동하려 함 |
@@ -1015,7 +1015,7 @@ monthly는 첫 월만 발췌한 예시이며 실제 응답은 12개월이다. �
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·시나리오 없음/권한 없음 |
 | 409 | VERSION_CONFLICT | Scenario/Twin이 요청 기준과 다름 |
 | 422 | INCOMPLETE_CARD_EXISTS | 금액·기간·켠 효과의 기준값 미확정, 또는 **실행 월 미선택**. 저장은 허용하고 접수에서 거부해 Job을 만들지 않는다 (BE-034) |
-| 422 | INVALID_EXECUTION_MONTHS | 실행 월 중복·형식 오류·회차 겹침, `AUTO_PLACED` 카드의 허용 월 밖 배치 (BE-034) |
+| 422 | INVALID_EXECUTION_MONTHS | 실행 월 2개 이상·형식 오류, `AUTO_PLACED` 카드의 허용 월 밖 배치 (BE-034, 2026-09-25 회차 겹침 삭제) |
 | 422 | CARD_LOCKED | 잠긴 카드를 이동하려 함 |
 | 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 동일 비용/기간 효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | NO_SEARCHABLE_VARIABLE | 모든 카드가 잠겨 탐색 변수 없음 |
@@ -1112,7 +1112,7 @@ AUTO_PLACED의 허용 월은 사용자 명시 선택이다. 반복 회차의 전
 | 요구사항 | FR-SCN-017, FR-SCN-019, FR-SCN-030 · BR-047 |
 | 인증 | Bearer Access Token |
 
-타임라인에서 여러 카드의 실행 월을 한 번에 변경한다. 회차 시작 월 집합과 runDurationMonths를 보존한다. FIRST_EXECUTION 나비효과는 첫 실행 월 이동에 따라 함께 이동하며 기간 초과 시 오류/재확인을 반환한다.
+타임라인에서 여러 카드의 실행 월을 한 번에 변경한다. 카드마다 시작 월 하나와 runDurationMonths를 보존한다(2026-09-25 — 여러 달은 `AUTO_PLACED` 후보로 보낸다). FIRST_EXECUTION 나비효과는 첫 실행 월 이동에 따라 함께 이동하며 기간 초과 시 오류/재확인을 반환한다.
 
 ### 1. Request
 
@@ -1127,7 +1127,7 @@ AUTO_PLACED의 허용 월은 사용자 명시 선택이다. 반복 회차의 전
 | moves | 사용자 승인한 카드별 실행 월. 정책만 변경할 때 빈 배열 허용 | array | O |
 | moves[].cardId | 카드 ID | string | O |
 | moves[].scheduleMode | USER_SELECTED 또는 AUTO_PLACED | enum | O |
-| moves[].runDurationMonths | 한 회차 길이 1~12. 기존 값과 함께 검증 | integer | O |
+| moves[].runDurationMonths | 한 번 실행이 이어지는 개월 수 1~12. 기존 값과 함께 검증 | integer | O |
 | moves[].executionMonths | 직접 선택 또는 확정된 실행 월 | array<string> | 조건부 |
 | moves[].allowedMonths | 자동 배치 허용 월 | array<string> | 조건부 |
 | expectedScenarioVersion | 현재 버전 | integer | O |
@@ -1216,7 +1216,7 @@ AUTO_PLACED의 허용 월은 사용자 명시 선택이다. 반복 회차의 전
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장·대상 리소스가 없거나 접근할 수 없음 |
 | 409 | VERSION_CONFLICT | If-Match 또는 기준 버전 충돌 |
 | 422 | CARD_LOCKED | 잠긴 카드 이동 |
-| 422 | INVALID_EXECUTION_MONTHS | 월 중복·형식·범위 오류 |
+| 422 | INVALID_EXECUTION_MONTHS | 실행 월 2개 이상·형식·범위 오류 |
 
 ### 4. 프런트 처리
 

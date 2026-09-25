@@ -242,21 +242,32 @@ class CardIdempotencyTest {
 	}
 
 	@Test
-	void durationOnlyPatchRejectsOverlapWithoutAdvancingVersion() {
+	void durationOnlyPatchRejectsLegacyRepeatedRunsWithoutAdvancingVersion() {
+		// BR-047 — 카드는 한 번 실행한다. 예전 반복 회차 카드는 기간만 바꿔 다시 저장할 수 없다.
 		var months = List.of(input().executionMonths().get(0),
 				new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 12), "USER_SELECTED", true, NOW, "chosen", 1, NOW));
-		var created = service.add(SCOPE, "scn_one", 1, input().toBuilder().executionMonths(months).build(), KEY, HASH);
+		var legacy = service.add(SCOPE, "scn_one", 1, input().toBuilder().executionMonths(months).build(), KEY, HASH);
 		var controller = new InternalCardController(service,
 				Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
 		var scope = new InternalContext(7, 77, 42L, "gateway-api");
 		var json = JsonMapper.builder().build();
-		assertThatThrownBy(() -> controller.patch("scn_one", created.cardId(), scope, "2",
-				json.readTree("{\"runDurationMonths\":3}")))
+		assertThatThrownBy(() -> controller.patch("scn_one", legacy.cardId(), scope, "2",
+				json.readTree("{\"runDurationMonths\":2}")))
 				.isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).errorCode()).isEqualTo(ErrorCode.INVALID_EXECUTION_MONTHS);
 		assertThat(service.read(SCOPE, "scn_one").scenarioVersion()).isEqualTo(2);
 		assertThat(service.read(SCOPE, "scn_one").cards().get(0).runDurationMonths()).isEqualTo(1);
-		controller.patch("scn_one", created.cardId(), scope, "2", json.readTree("{\"runDurationMonths\":2}"));
+	}
+
+	@Test
+	void durationOnlyPatchKeepsTheSingleStartEvenPastTheYear() {
+		var created = service.add(SCOPE, "scn_one", 1, input(), KEY, HASH);
+		var controller = new InternalCardController(service,
+				Clock.fixed(NOW.toInstant(), ZoneId.of("Asia/Seoul")));
+		var scope = new InternalContext(7, 77, 42L, "gateway-api");
+		var json = JsonMapper.builder().build();
+		controller.patch("scn_one", created.cardId(), scope, "2", json.readTree("{\"runDurationMonths\":12}"));
+		assertThat(service.read(SCOPE, "scn_one").cards().get(0).runDurationMonths()).isEqualTo(12);
 		assertThat(service.read(SCOPE, "scn_one").cards().get(0).executionMonths())
 				.isEqualTo(created.snapshot().cards().get(0).executionMonths());
 		var cleared = controller.patch("scn_one", created.cardId(), scope, "3", json.readTree("{\"runDurationMonths\":null}"));
