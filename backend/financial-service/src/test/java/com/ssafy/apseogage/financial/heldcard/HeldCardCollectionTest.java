@@ -18,6 +18,7 @@ class HeldCardCollectionTest {
     HeldCardEvidenceWriter.Fence fence;
     @BeforeEach void setup() {
         query=mock(HeldCardQueryService.class);writer=mock(HeldCardEvidenceWriter.class);
+        when(query.forBusiness(2L)).thenReturn(query);
         when(query.forSource(any())).thenReturn(query);
         fence=new HeldCardEvidenceWriter.Fence(1,2,3,4L,"worker",1,Instant.EPOCH,"biz",Instant.EPOCH,"C".repeat(43));
         when(writer.capture(1,"worker")).thenReturn(fence);
