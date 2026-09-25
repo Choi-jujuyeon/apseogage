@@ -2252,6 +2252,12 @@ export interface components {
             notice: string | null;
             /** Format: int64 */
             elapsedMs: number;
+            /** @description 가정 계산의 월말 잔액 그래프. 가정 계산 답변에만 있다 */
+            chart?: components["schemas"]["AiChatChart"] | components["schemas"]["AiNull"];
+            /** @description 답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다 */
+            actions?: components["schemas"]["AiChatAction"][];
+            /** @description 답변 아래 이동 버튼. 계획 결과가 근거면 그 결과로 간다. 경로는 화면이 만든다 — 서버는 종류와 공개 ID 만 준다. 없으면 빈 배열. */
+            links?: components["schemas"]["AiChatLink"][];
         };
         AiChatMetric: {
             code: string;
@@ -2310,10 +2316,50 @@ export interface components {
             /** Format: int64 */
             scenarioVersion: number | null;
         };
+        AiChatChart: {
+            /** @enum {string} */
+            kind: "MONTHLY_BALANCE";
+            /** @description 12개 YYYY-MM */
+            months: string[];
+            series: components["schemas"]["AiChatChartSeries"][];
+            /**
+             * Format: int64
+             * @description 최소 유지 잔액 선. 모르면 null
+             */
+            reserve: number | null;
+        };
+        AiChatChartSeries: {
+            /** @enum {string} */
+            key: "BASELINE" | "PLAN";
+            label: string;
+            /** @description months 와 같은 길이의 월말 잔액(원) */
+            values: number[];
+        };
         AiChatWarning: {
             code: string;
             capabilityCode: string | null;
             retryable: boolean;
+        };
+        AiChatAction: {
+            /** @enum {string} */
+            type: "OPEN_SIMULATION";
+            label: string;
+            payload: components["schemas"]["AiChatActionPayload"];
+        };
+        AiChatActionPayload: {
+            presetId: string | null;
+            title: string | null;
+            /** Format: int64 */
+            amount: number | null;
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
+        };
+        AiChatLink: {
+            /** @enum {string} */
+            type: "RESULT";
+            resultId: string;
+            label: string;
         };
         ImportRetryResponse: {
             jobId: string;
@@ -8433,6 +8479,8 @@ export interface operations {
         parameters: {
             query?: {
                 month?: string;
+                /** @description 요약 기간. 없으면 MONTH. YEAR 는 최근 1년(Twin 분석 기간) 요약이며 month 를 쓰지 않는다 */
+                period?: "MONTH" | "YEAR";
             };
             header?: never;
             path: {

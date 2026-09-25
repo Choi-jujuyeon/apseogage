@@ -193,7 +193,7 @@ class FlywayMigrationTest {
 	}
 
 	@Test
-	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (53개)")
+	@DisplayName("이 서비스 소유 테이블이 만들어졌다 (54개)")
 	void ownedTablesCreated() throws Exception {
 		try (Connection c = dataSource.getConnection();
 				Statement st = c.createStatement();
@@ -220,7 +220,7 @@ class FlywayMigrationTest {
 			// 새 Migration 이 테이블을 더하면 이 숫자를 함께 올린다. 그것이 이 가드의 역할이다.
 			assertThat(rs.getInt(1))
 					.as("테이블 수가 다르면 Migration 이 바뀌었거나 Hibernate 가 손댄 것이다")
-					.isEqualTo(53); // V39: baseline_source_document. V33: durable DS receipt. V28: six held-card tables; V31: recurring evidence; V32: anomaly policy audit.
+					.isEqualTo(54); // V42: diagnostics_summary_cache. V39: baseline_source_document. V33: durable DS receipt. V28: six held-card tables; V31: recurring evidence; V32: anomaly policy audit.
 		}
 	}
 

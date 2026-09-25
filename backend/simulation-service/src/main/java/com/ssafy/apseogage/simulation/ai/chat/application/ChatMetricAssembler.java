@@ -7,6 +7,7 @@ import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.SourceType;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
+import com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfAnswers;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
@@ -156,6 +157,29 @@ public class ChatMetricAssembler {
 				if (Boolean.TRUE.equals(result.payload().get("storeCountQuarterMismatch"))) {
 					limitations.add(QUARTER_MISMATCH);
 				}
+			} else if (result.toolCode() == ToolCode.WHAT_IF_SIMULATE) {
+				// 가정 계산. 규칙은 WhatIfAnswers 에 있다 (Spec 2026-09-26 §E). 계산하지 않은 결과는 수치가 없다.
+				WhatIfAnswers.Assembly whatIf = WhatIfAnswers.assemble(result.payload(), sourceId);
+				if (whatIf == null) {
+					sourceSeq--;
+					continue;
+				}
+				attribute(sourceIdsByMetric, whatIf.metrics(), sourceId, metrics);
+				timepoints.addAll(whatIf.timepoints());
+				sources.add(whatIf.source());
+				limitations.addAll(whatIf.limitations());
+			} else if (result.toolCode() == ToolCode.ALERT_READ) {
+				List<SummaryTimepoint> alertTimes = new ArrayList<>();
+				attribute(sourceIdsByMetric, alertMetrics(result.payload(), alertTimes),
+						sourceId, metrics);
+				if (alertTimes.isEmpty()) {
+					// 날짜를 읽을 수 있는 알림이 하나도 없다. 무엇이 언제 일어났는지 말할 수
+					// 없는 알림 목록은 근거가 되지 못한다.
+					sourceSeq--;
+					continue;
+				}
+				timepoints.addAll(alertTimes);
+				sources.add(AnswerSource.alerts(sourceId));
 			} else {
 				sourceSeq--;
 			}
@@ -178,6 +202,78 @@ public class ChatMetricAssembler {
 		return new Assembled(List.copyOf(metrics), List.copyOf(timepoints),
 				List.copyOf(sources), List.copyOf(limitations),
 				Map.copyOf(sourceIdsByMetric));
+	}
+
+	// -- 최근 알림 -----------------------------------------------------------
+
+	/**
+	 * {@code ALERT_READ} payload → 확정 수치와 시점 (Spec C2).
+	 *
+	 * <p>알림마다 번호를 붙인다({@code ALERT_1_…}). 같은 코드가 두 알림의 값을 가지면
+	 * 교차검증이 어느 알림과 대조해야 하는지 알 수 없다.
+	 *
+	 * <p>값은 전부 알림이 <b>생성될 때 고정된</b> 탐지 근거다 — Financial 이 판정하고
+	 * Notification 이 저장한 것을 옮길 뿐 여기서 다시 계산하지 않는다. 변화율만 비율(소수)을
+	 * 백분율로 옮긴다 — 단위 표기이지 새 판정이 아니다.
+	 *
+	 * <p>비교 기준 설명은 라벨에 싣는다. 모델이 "평소"가 무엇인지 말할 수 있어야
+	 * "어제 매출 왜 줄었어?" 에 답이 된다.
+	 *
+	 * @param timesOut 알림 날짜를 여기에 담는다. 날짜가 없는 알림은 수치도 만들지 않는다
+	 */
+	private static List<SummaryMetric> alertMetrics(
+			Map<String, Object> payload, List<SummaryTimepoint> timesOut) {
+
+		List<SummaryMetric> out = new ArrayList<>();
+		int seq = 0;
+		for (Map<String, Object> alert : rows(payload.get("alerts"))) {
+			LocalDate day = date(alert.get("createdAt"));
+			String title = text(alert.get("title"));
+			if (day == null || title == null) {
+				continue;
+			}
+			seq++;
+			String prefix = "ALERT_" + seq + "_";
+			timesOut.add(new SummaryTimepoint(prefix + "CREATED_AT", title + " — 알림 날짜", day));
+
+			String baseline = text(alert.get("baseline"));
+			Long before = amount(alert.get("previousValue"));
+			if (before != null) {
+				out.add(SummaryMetric.money(prefix + "PREVIOUS_VALUE",
+						title + " — 비교 기준" + (baseline == null ? "" : "(" + baseline + ")"),
+						before, day, day));
+			}
+			Long after = amount(alert.get("currentValue"));
+			if (after != null) {
+				out.add(SummaryMetric.money(prefix + "CURRENT_VALUE", title + " — 현재 값",
+						after, day, day));
+			}
+			java.math.BigDecimal rate = decimal(alert.get("changeRate"));
+			if (rate != null && rate.signum() != 0) {
+				// 크기만 값에 두고 방향은 라벨에 둔다. 사람은 "32% 줄었다" 라고 말하는데
+				// 추출기는 그것을 +32 로 읽는다 — 값에 부호를 두면 맞는 문장이 폐기된다.
+				out.add(SummaryMetric.percent(prefix + "CHANGE_RATE",
+						title + (rate.signum() < 0 ? " — 비교 기준보다 줄어든 비율" : " — 비교 기준보다 늘어난 비율"),
+						rate.abs().movePointRight(2).doubleValue(), day, day));
+			}
+		}
+		return out;
+	}
+
+	/** 알림의 {@code {label, amount}} 에서 금액만. 원 단위 정수다. */
+	@SuppressWarnings("unchecked")
+	private static Long amount(Object value) {
+		return value instanceof Map<?, ?> map ? number(((Map<String, Object>) map).get("amount")) : null;
+	}
+
+	private static java.math.BigDecimal decimal(Object value) {
+		if (value instanceof java.math.BigDecimal d) {
+			return d;
+		}
+		if (value instanceof Number n) {
+			return new java.math.BigDecimal(n.toString());
+		}
+		return null;
 	}
 
 	// -- 외부 상권 -----------------------------------------------------------
@@ -403,7 +499,11 @@ public class ChatMetricAssembler {
 
 		List<SummaryMetric> out = new ArrayList<>();
 
-		money(out, month, "sales", "SALES" + suffix, label + " 매출", from, to);
+		// SALES 는 SALES 로 분류된 <b>계좌 입금</b>이다 — 카드 정산이 며칠 늦게 들어오므로
+		// POS 매출과 달이 어긋난다. 이름이 "매출" 하나면 사장님이 POS 화면의 숫자와 다르다고
+		// 읽는다. 두 값을 섞지 않고 각자 이름을 붙인다 (BR-001, Spec C4).
+		money(out, month, "sales", "SALES" + suffix, label + " 매출(입금 기준)", from, to);
+		money(out, month, "posSales", "POS_SALES" + suffix, label + " 매출(POS 기준)", from, to);
 		money(out, month, "materialCost", "MATERIAL_COST" + suffix, label + " 재료비", from, to);
 		money(out, month, "laborCost", "LABOR_COST" + suffix, label + " 인건비", from, to);
 		money(out, month, "rent", "RENT" + suffix, label + " 임대료", from, to);
@@ -457,6 +557,91 @@ public class ChatMetricAssembler {
 			}
 		}
 
+		// 위험 판정은 글이다. 지표 모델은 숫자만 담으므로 판정 단어를 <b>라벨</b>에 싣고
+		// 값에는 순서만 둔다. 문장·화면은 라벨을 쓰고 이 숫자를 말하지 않는다 (Spec C1).
+		RiskVerdict verdict = RiskVerdict.of(text(payload.get("riskVerdict")));
+		if (verdict != null) {
+			out.add(SummaryMetric.count(PLAN_RISK_VERDICT,
+					"계획 위험 판정: " + verdict.label, verdict.level, from, to));
+		}
+
+		out.addAll(monthEndBalances(timeline));
+		return out;
+	}
+
+	/** 판정 지표 코드. 프런트·AI Service 가 이 코드로 값 대신 라벨을 보인다. */
+	public static final String PLAN_RISK_VERDICT = "PLAN_RISK_VERDICT";
+
+	/** 인용할 월말 잔액의 최대 달 수. 계획 결과가 12개월이라 그 이상은 필요 없다. */
+	private static final int MAX_MONTH_END_BALANCES = 12;
+
+	/**
+	 * 엔진이 저장한 판정({@code simulation_result.risk_verdict}) → 화면 표기.
+	 *
+	 * <p>표기는 결과 화면({@code shortfall.ts})과 같게 둔다. 챗봇만 다른 말을 하면
+	 * 같은 결과를 두 번 다르게 읽는다.
+	 */
+	private enum RiskVerdict {
+		SAFE("안전", 0),
+		RESERVE_BREACH("최소 유지 잔액 미달", 1),
+		CASH_GAP("잔액 부족", 2);
+
+		private final String label;
+		private final int level;
+
+		RiskVerdict(String label, int level) {
+			this.label = label;
+			this.level = level;
+		}
+
+		/** 모르는 값은 {@code null} — 추측해 판정을 만들지 않는다. */
+		static RiskVerdict of(String raw) {
+			for (RiskVerdict v : values()) {
+				if (v.name().equals(raw)) {
+					return v;
+				}
+			}
+			return null;
+		}
+	}
+
+	/**
+	 * 월별 월말 잔액과 <b>가장 빠듯한 달</b> (Spec C1).
+	 *
+	 * <p>"가장 빠듯한 달" 은 월말 잔액이 가장 작은 달이다. 계산이 아니라 엔진이 저장한
+	 * 값 중 하나를 고르는 것이고, 같으면 이른 달을 쓴다 — 먼저 오는 고비가 먼저다.
+	 *
+	 * <p>지표 기간을 <b>그 달</b>로 둔다. 문장이 "2027년 3월이 가장 빠듯해요" 라고 달을
+	 * 말하면 교차검증이 지표의 기간으로 그 달을 인정한다.
+	 */
+	private static List<SummaryMetric> monthEndBalances(List<Map<String, Object>> timeline) {
+		List<SummaryMetric> out = new ArrayList<>();
+		YearMonth tightestMonth = null;
+		long tightest = 0L;
+
+		for (Map<String, Object> row : timeline) {
+			LocalDate start = date(row.get("periodStart"));
+			Long closing = number(row.get("closingBalance"));
+			if (start == null || closing == null) {
+				continue;
+			}
+			YearMonth month = YearMonth.from(start);
+			if (out.size() < MAX_MONTH_END_BALANCES) {
+				out.add(SummaryMetric.money(
+						"PLAN_MONTH_END_BALANCE_" + month.toString().replace('-', '_'),
+						month + " 월말 잔액", closing, month.atDay(1), month.atEndOfMonth()));
+			}
+			if (tightestMonth == null || closing < tightest) {
+				tightestMonth = month;
+				tightest = closing;
+			}
+		}
+
+		if (tightestMonth != null) {
+			out.add(SummaryMetric.money("PLAN_TIGHTEST_MONTH_END_BALANCE",
+					"가장 빠듯한 달(" + tightestMonth + ") 월말 잔액", tightest,
+					tightestMonth.atDay(1), tightestMonth.atEndOfMonth()));
+		}
 		return out;
 	}
 

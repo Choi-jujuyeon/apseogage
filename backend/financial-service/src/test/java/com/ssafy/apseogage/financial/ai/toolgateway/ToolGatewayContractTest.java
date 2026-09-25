@@ -61,10 +61,12 @@ class ToolGatewayContractTest {
 		}
 
 		@Test
-		@DisplayName("CapabilityCode 3종과 sourceType 매핑")
+		@DisplayName("CapabilityCode 5종과 sourceType 매핑")
 		void capabilityCodeValues() {
 			assertThat(names(CapabilityCode.class)).containsExactlyInAnyOrder(
-					"PLAN_RESULT_READ", "STORE_FINANCIAL_READ", "COMMERCIAL_AREA_READ");
+					"PLAN_RESULT_READ", "STORE_FINANCIAL_READ", "COMMERCIAL_AREA_READ",
+					// Simulation 과 같은 복제다 (validate-ai-contract-parity). Financial 에는 이 둘을 쓰는 Tool 이 없다.
+					"ALERT_READ", "WHAT_IF_SIMULATION");
 
 			assertThat(CapabilityCode.PLAN_RESULT_READ.sourceType()).isEqualTo(SourceType.PLAN);
 			assertThat(CapabilityCode.STORE_FINANCIAL_READ.sourceType())

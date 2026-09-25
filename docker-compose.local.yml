@@ -425,6 +425,12 @@ services:
       # 주지 않으면 두 빈이 없어 모든 질문이 UNAVAILABLE 로 답한다.
       # api 프로파일을 가진 Server A 만 필요하다 — B 는 worker 전용이다.
       AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
+      # 챗봇 ALERT_READ(최근 알림) → NOTI-I01. 서울 상권 적재 키는 .env 에만 둔다.
+      NOTIFICATION_INTERNAL_BASE_URL: ${NOTIFICATION_INTERNAL_BASE_URL:-http://notification-service:8083}
+      SEOUL_OPEN_DATA_API_KEY: ${SEOUL_OPEN_DATA_API_KEY:-}
+    volumes:
+      # 서울시 상권 CSV 1회 적재용 (docs/runbooks/commercial-area-load.md). 읽기 전용.
+      - ${COMMERCIAL_AREA_CSV_HOST_DIRECTORY:-./infra/commercial-area}:/data/commercial-area:ro
     ports:
       - "${SIMULATION_PORT:-8082}:8082"
     depends_on:

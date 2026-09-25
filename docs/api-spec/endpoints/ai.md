@@ -1957,6 +1957,15 @@ GET .../simulation-results/{simulationResultId}
 | followUpQuestions | 후속 질문 | array&lt;string&gt; |
 | notice | 폐기 시 안내 문구. 정상이면 null | string |
 | elapsedMs | 서버 처리 시간. 응답 예산 관측용 | number |
+| chart | **선택.** 가정 계산의 월말 잔액 그래프. 가정 계산 답변이 아니면 null (아래 "말로 하는 시뮬레이션") | object \| null |
+| chart.kind | `MONTHLY_BALANCE` | enum |
+| chart.months | 12개 `YYYY-MM` | array&lt;string&gt; |
+| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획). `values`는 `months`와 같은 길이의 월말 잔액(원 정수) | array&lt;object&gt; |
+| chart.reserve | 최소 유지 잔액 선(원). 모르면 null | number \| null |
+| actions | **선택.** 답변 아래 버튼. 없으면 빈 배열 | array&lt;object&gt; |
+| actions[].type / label | `OPEN_SIMULATION` / 버튼 문구 | enum / string |
+| actions[].payload | 사장님이 말한 카드 초안 `{presetId, title, amount, startMonth, durationMonths}`. 모르는 값은 null | object |
+| links | (선택) 답변 아래 이동 버튼. 근거에 계획 결과가 있으면 `{type:"RESULT", resultId, label:"결과 자세히 보기"}`. 경로는 화면이 만든다(`/scenarios/result?resultId=`). 없으면 빈 배열 — Spec `2026-09-26-ai-chat-demo-upgrade` C3 | array&lt;object&gt; |
 
 ```json
 {
@@ -2053,6 +2062,54 @@ GET .../simulation-results/{simulationResultId}
 **LLM이 실패해도 답한다.** 같은 재료로 서버가 템플릿 문장을 만든다. 인사에 실패하는 챗봇은 고장 난 것으로 보인다.
 
 다만 LLM 단계만 실패·초과하고 예산이 남아 있으면 `200` + `answerStatus=UNAVAILABLE`로 **조회한 수치는 돌려준다** (`OQ-016`). 수치는 이미 손에 있으므로 버릴 이유가 없다.
+
+#### 말로 하는 시뮬레이션 — 가정 계산 (Spec `2026-09-26-ai-chat-demo-upgrade` §E)
+
+"12월에 알바 한 명 더 뽑으면?"처럼 아직 하지 않은 계획을 물으면 내부 Tool `WHAT_IF_SIMULATE`(공개 기능 코드 `WHAT_IF_SIMULATION`)가 답한다.
+
+| 단계 | 누가 | 무엇을 |
+| --- | --- | --- |
+| 카드 초안 | AI (`AI-I01` 파라미터) | 프리셋·제목·돈 흐름·금액·시작 달·기간으로 옮긴다. **말하지 않은 값은 넣지 않는다** |
+| 대조 | Backend | 금액·시작 달·기간이 **사장님 말(이번 질문과 앞선 질문)에 그대로 있는지** 확인하고 없으면 지운다 (FR-SIM-014) |
+| 계산 | Engine | 지금 Twin 하나로 "지금 그대로(카드 0장)"와 "이 계획" 12개월을 `CARD-08` 미리보기와 **같은 경로**로 계산한다. **아무 행도 저장하지 않는다** (FR-AI-020) |
+| 문장 | AI (`AI-I02`) | 2~3문장. 모든 금액·달을 교차검증하고 어긋나면 문장만 버린다. **`chart`는 남는다** |
+
+- **금액·시작 달을 모르면 되묻는다.** 서버가 만든 문장(`answerStatus=VERIFIED`, `metrics=[]`, `chart=null`)으로 빠진 항목만 묻는다. 금액을 짐작해 채우지 않는다. 백엔드 프리셋에는 기본 금액이 없으므로 "기본값 기준" 계산은 없다.
+- 기간을 말하지 않은 반복 카드는 **12개월 범위 끝까지** 계속된다고 보고 계산하고 그 사실을 `limitations`에 적는다.
+- 비율·일수로 계산하는 카드(가격 인상·정산 지연 등)는 챗봇에서 계산하지 않고 시뮬레이션 화면으로 안내한다. 시작 달이 기준 12개월 밖이면 계산 가능한 기간을 알려 준다. 확정 Twin이 없으면 "분석을 먼저 완료해 주세요".
+- 최소 유지 잔액은 그 Twin 버전의 기준 미래(`TWIN-05`)가 고정한 값이다. 없으면 비교하지 않고 `limitations`에 적는다.
+- `actions[OPEN_SIMULATION]`은 **화면 이동뿐이다.** 서버는 아무것도 만들지 않는다 — 사장님이 시뮬레이션에서 카드를 직접 넣고 저장한다.
+
+```json
+{
+  "answer": "12월에 알바를 뽑아도 가장 빠듯한 2027년 3월 월말 잔액이 24,300,000원으로 최소 유지 잔액 5,000,000원보다 여유가 있어요. 1년 뒤엔 지금보다 9,000,000원 적게 남아요.",
+  "answerStatus": "VERIFIED",
+  "metrics": [
+    { "code": "WHAT_IF_PLAN_MIN_BALANCE", "label": "이 계획대로면 가장 낮은 월말 잔액", "value": 24300000, "unit": "KRW",
+      "period": { "from": "2026-09-01", "to": "2027-08-31" }, "sourceIds": ["src_1"], "cited": true },
+    { "code": "WHAT_IF_ENDING_GAP", "label": "1년 뒤 지금 그대로보다 적게 남는 돈", "value": 9000000, "unit": "KRW",
+      "period": { "from": "2026-09-01", "to": "2027-08-31" }, "sourceIds": ["src_1"], "cited": true }
+  ],
+  "sources": [
+    { "sourceId": "src_1", "type": "STORE", "label": "지금 가게 흐름에 이 계획을 더한 가정 계산 (저장 안 함)",
+      "reference": { "resourceType": "FINANCIAL_TWIN", "referenceId": null, "version": 14 } }
+  ],
+  "limitations": ["챗봇의 가정 계산은 저장되지 않습니다. 계획으로 남기려면 시뮬레이션에서 직접 추가해 저장해 주세요."],
+  "chart": {
+    "kind": "MONTHLY_BALANCE",
+    "months": ["2026-09", "2026-10", "…", "2027-08"],
+    "series": [
+      { "key": "BASELINE", "label": "지금 그대로", "values": [31000000, 30800000, "…", 33300000] },
+      { "key": "PLAN", "label": "이 계획", "values": [31000000, 30800000, "…", 24300000] }
+    ],
+    "reserve": 5000000
+  },
+  "actions": [
+    { "type": "OPEN_SIMULATION", "label": "이 계획으로 시뮬레이션 열기",
+      "payload": { "presetId": "hire-part-timer", "title": "알바 채용", "amount": 1200000, "startMonth": "2026-12", "durationMonths": 9 } }
+  ]
+}
+```
 
 ### 4. 오류 계약
 
@@ -2587,13 +2644,20 @@ stale = (기준 계획이 있고) && (그 계획이 계산에 쓴 Twin 버전 < 
 | `STORE_FINANCIAL_READ` | Financial 미연동 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
 | `PLAN_RESULT_READ` | 계획 지정 또는 기준 계획 자동 선택됨 | `AVAILABLE` | `null` |
 | `PLAN_RESULT_READ` | 지정도 없고 고를 계획도 없음 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` |
-| `COMMERCIAL_AREA_READ` | Adapter 있음 (**현재 상태**) | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
+| `COMMERCIAL_AREA_READ` | Adapter 있음 + 사업장 상권 프로필·자료 있음 (**현재 상태**) | `UNAVAILABLE` | `EXTERNAL_SOURCE_CONSENT_REQUIRED` |
+| `COMMERCIAL_AREA_READ` | Adapter 있음 + 프로필 없음 또는 그 행정동·업종 자료 미적재 | `UNAVAILABLE` | `NO_DATA_AVAILABLE` (`externalSourcesAvailable=false`) |
 | `COMMERCIAL_AREA_READ` | Adapter 없음 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
+| `WHAT_IF_SIMULATION` | 가정 계산 Tool 있음 (**현재 상태**, Spec 2026-09-26 §E) | `AVAILABLE` (`asOf` = 내 가게 기준 시각) | `null` |
+| `WHAT_IF_SIMULATION` | Tool 없음 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
+| `ALERT_READ` | Notification 연동됨 (`NOTIFICATION_INTERNAL_BASE_URL`) | `AVAILABLE` | `null` |
+| `ALERT_READ` | Notification 미연동 | `UNAVAILABLE` | `CAPABILITY_NOT_INTEGRATED` |
 
 > [!NOTE]
 > `scenarioId` 미지정에 `NO_DATA_AVAILABLE`을 쓰는 것은 정확한 대응이 아니다. 여섯 값 중 "조회할 대상을 지정하지 않았다"에 해당하는 것이 없다. **가장 가까운 값을 쓰고 이 한계를 여기 적는다** (`OQ-026`).
 >
 > 외부 상권 Adapter는 `AI-010-2`(`S15P21A308-392`)에서 붙었다 — Spec `docs/specs/2026-09-16-commercial-area-external-source.md`. Tool 구현체가 항상 존재하므로 `COMMERCIAL_AREA_READ`의 `CAPABILITY_NOT_INTEGRATED`는 더 이상 정상 경로에서 나오지 않는다. **자료가 적재되지 않았거나 사업장의 기준 지역·업종이 설정되지 않은 상태는 `NO_DATA_AVAILABLE`이다** — 미연동과 구분한다. 사용자가 할 수 있는 행동이 다르기 때문이다(미연동은 기다려야 하고, 자료 없음은 기준을 설정하면 된다).
+>
+> **2026-09-26 (Spec `2026-09-26-ai-chat-demo-upgrade` D)** — `AI-14`는 이 사업장에 상권 자료가 실제로 있을 때만 `EXTERNAL_SOURCE_CONSENT_REQUIRED`(=`externalSourcesAvailable=true`)를 준다. 자료가 없으면 동의로 풀 수 없으므로 `NO_DATA_AVAILABLE`로 알리고 화면은 상권 탭에 "준비 중"을 표시한다. `ALERT_READ`(최근 알림, sourceType `STORE`)가 공개 기능 코드에 더해졌다 — 내부 Tool `ALERT_READ`가 Notification `NOTI-I01`(조회만)을 읽는다.
 >
 > `DATA_STALE`은 `AI-11`의 `warnings[]`에서 산출된다. 적재된 상권 자료의 기준 분기가 설정값(기본 3분기) 이상 오래되면 조회는 성공하되 경고와 `sources[].freshness=STALE`이 함께 나간다. 판정은 요청 문맥이 아니라 **조회 결과**로 하므로 `capabilities[].status`의 `DEGRADED`와는 경로가 다르다.
 >
@@ -2723,6 +2787,20 @@ stale = (기준 계획이 있고) && (그 계획이 계산에 쓴 Twin 버전 < 
 
 Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
 
+Query: `period` (선택, `MONTH` / `YEAR`, 기본 `MONTH`) — 2026-09-26 추가 (`OQ-065`, Spec `2026-09-26-ai-chat-demo-upgrade` §B).
+
+| period | 요약 범위 | 소비 화면 |
+| --- | --- | --- |
+| `MONTH` | `month` 의 한 달 (기존 동작) | `내 가게 진단` `[돈 흐름]` 탭, 선택한 달 아래 |
+| `YEAR` | 최신 확정 Twin 의 분석 기간 12개월. `month` 는 무시한다 | `[요약 리포트]` 탭 "최근 1년 현금흐름 요약" 아래 |
+
+`YEAR` 의 `metrics` 는 동결 진단(`TWIN-02` `diagnostic.analyzedMonths`)의 값을 옮긴 것이다 — 화면의 1년 합계와 같은 숫자다.
+코드: `YEAR_CASH_IN` · `YEAR_CASH_OUT` · `YEAR_NET_CASH_FLOW`(모든 달에 현금 근거가 있을 때만) ·
+`MONTHLY_AVERAGE_CASH_IN` · `MONTHLY_AVERAGE_CASH_OUT` · `MONTHLY_AVERAGE_NET_CASH_FLOW`(완결 월 창) ·
+`BEST_CASH_IN_MONTH` · `WORST_CASH_IN_MONTH` · `BEST_NET_CASH_FLOW_MONTH` · `WORST_NET_CASH_FLOW_MONTH`
+(자료가 온전한 달 2개 이상일 때, `period` 가 그 달) · `CURRENT_CASH_BALANCE`(잔액 근거가 온전할 때) · coverage 지표.
+응답의 `month` 는 분석 기간의 마지막 달이다. 응답 필드는 `MONTH` 와 같다.
+
 요청 본문 없음.
 
 ### 2. Response — 200 OK
@@ -2849,7 +2927,7 @@ Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
 
 | HTTP | code | 조건 |
 | --- | --- | --- |
-| 400 | VALIDATION_ERROR | `month` 형식 위반 또는 미래 월 |
+| 400 | VALIDATION_ERROR | `month` 형식 위반 또는 미래 월, `period` 가 `MONTH`·`YEAR` 가 아님 |
 | 401 | UNAUTHORIZED | 인증 실패 또는 Access Token 만료 |
 | 404 | RESOURCE_NOT_FOUND | 사업장·매장이 없거나 접근할 수 없음 |
 | 409 | TWIN_NOT_READY | 확정 Twin 이 없어 요약할 근거가 없음 |
@@ -2875,7 +2953,9 @@ Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
 
 ### 5. 프런트 처리
 
-- `내 가게 진단`의 `[요약 리포트]` 탭 진입 시 호출한다.
+- `내 가게 진단`의 `[요약 리포트]` 탭은 `period=YEAR`, `[돈 흐름]` 탭은 선택한 달로 `period=MONTH` 를 호출한다 (`OQ-065`).
+- 두 탭은 이미 Twin 수치를 그리므로 `VERIFIED` 이고 `basis.twinVersion` 이 화면의 Twin 버전과 같을 때만 `headline` + `body` 를 덧붙이고,
+  `DISCARDED`·`UNAVAILABLE`·오류면 아무것도 덧붙이지 않는다 (수치는 화면에 있다). 쿼리 키에 Twin 버전을 넣고 다시 조회하지 않는다.
 - `summaryStatus=VERIFIED` 이면 `headline` + `body` 를 표시한다.
 - `DISCARDED` · `UNAVAILABLE` 이면 `notice` 와 `metrics` 만 표시하고 **탭·차트·다른 탭 이동은 그대로 동작**해야 한다 (FR-AI-013).
 - `metrics` 는 API 가 준 값·단위만 렌더링하며 본문에서 숫자를 다시 파싱하지 않는다.
@@ -2889,6 +2969,9 @@ Query: `month` (선택, `YYYY-MM`). 없으면 최신 확정 월을 쓴다.
 - 요약 문장의 금액·비율·기간을 추출해 `metrics` 와 대조한다. 하나라도 없거나 다르면 **요약 전체를 폐기**하고 부분 수정하지 않는다.
 - 예측값을 요약에 넣지 않는다. 향후 전망은 `TWIN-05`(기준 미래)·`SIM-*` 영역이다.
 - 같은 `month` + 같은 `twinVersion` 이면 요약이 바뀌지 않아야 한다. 캐시 여부는 구현 판단이며 계약에 노출하지 않는다.
+  - 구현 (2026-09-26): Financial 이 `financial.diagnostics_summary_cache`(V42)에 (사업장, 매장, Twin 버전, `period`, `month`) 단위로
+    `VERIFIED`·`DISCARDED` 응답을 저장한다. `UNAVAILABLE` 은 저장하지 않는다. 새 Twin 버전은 새 키라 새로 만들고, 쓸 때 이전 버전 행을 지운다.
+    Redis 가 아닌 이유는 `NFR-019`(Redis 용도 제한)다. 캐시 장애는 미스로 처리한다.
 - 로그에 요약 본문과 프롬프트를 남기지 않는다. `requestId`·`twinVersion`·검증 결과·소요만 남긴다.
 
 ### 7. 검증 항목

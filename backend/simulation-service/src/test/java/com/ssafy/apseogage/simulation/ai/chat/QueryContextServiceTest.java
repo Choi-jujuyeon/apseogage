@@ -9,6 +9,7 @@ import com.ssafy.apseogage.simulation.ai.chat.application.TwinBasisPort;
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryCapability;
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryContext;
 import com.ssafy.apseogage.simulation.ai.chat.infrastructure.ChatScenarioResolver;
+import com.ssafy.apseogage.simulation.ai.commercialarea.application.CommercialAreaProfileService;
 import com.ssafy.apseogage.simulation.ai.toolgateway.application.ToolRegistry;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityCode;
@@ -97,8 +98,18 @@ class QueryContextServiceTest {
 	private static QueryContextService service(
 			ToolRegistry registry, ChatScenarioResolver scenarios, TwinBasisPort basis) {
 
+		return service(registry, scenarios, basis, true);
+	}
+
+	/** @param areaStats 이 사업장의 상권 프로필·자료가 적재돼 있는가 */
+	private static QueryContextService service(
+			ToolRegistry registry, ChatScenarioResolver scenarios, TwinBasisPort basis,
+			boolean areaStats) {
+
+		CommercialAreaProfileService area = Mockito.mock(CommercialAreaProfileService.class);
+		Mockito.when(area.hasStats(Mockito.anyLong())).thenReturn(areaStats);
 		return new QueryContextService(
-				new CapabilityResolver(registry), scenarios, Optional.ofNullable(basis));
+				new CapabilityResolver(registry), scenarios, Optional.ofNullable(basis), area);
 	}
 
 	private static ChatScenarioResolver.Resolved plan(long versionNo, Long baseTwinVersionId) {
@@ -349,6 +360,43 @@ class QueryContextServiceTest {
 			assertThat(context.externalSourcesAvailable())
 					.as("동의만 하면 쓸 수 있으므로 토글은 켤 수 있어야 한다")
 					.isTrue();
+		}
+
+		@Test
+		@DisplayName("상권 프로필·자료가 없는 사업장 → NO_DATA_AVAILABLE · 토글 비활성 (Spec 2026-09-26 D)")
+		void externalWithoutStatsIsNotOffered() {
+			QueryContext context = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ, ToolCode.COMMERCIAL_AREA_READ),
+					resolverReturning(null),
+					basisReturning(14L, null),
+					false)
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+
+			QueryCapability external = find(context, CapabilityCode.COMMERCIAL_AREA_READ);
+			assertThat(external.reasonCode()).isEqualTo(CapabilityReason.NO_DATA_AVAILABLE);
+			assertThat(context.externalSourcesAvailable())
+					.as("허용해도 답할 자료가 없으면 상권 탭을 켜지 않는다")
+					.isFalse();
+		}
+
+		@Test
+		@DisplayName("최근 알림 — Notification 연동이 있으면 AVAILABLE, 없으면 CAPABILITY_NOT_INTEGRATED")
+		void alertCapability() {
+			QueryContext without = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ),
+					resolverReturning(null),
+					basisReturning(14L, null))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+			QueryContext with = service(
+					registryWith(ToolCode.STORE_FINANCIAL_READ, ToolCode.ALERT_READ),
+					resolverReturning(null),
+					basisReturning(14L, null))
+					.describe(USER_ID, BUSINESS_ID, STORE_ID, null);
+
+			assertThat(find(without, CapabilityCode.ALERT_READ).reasonCode())
+					.isEqualTo(CapabilityReason.CAPABILITY_NOT_INTEGRATED);
+			assertThat(find(with, CapabilityCode.ALERT_READ).status())
+					.isEqualTo(CapabilityStatus.AVAILABLE);
 		}
 
 		@Test

@@ -2,6 +2,8 @@ package com.ssafy.apseogage.financial.ai.summary.presentation;
 
 import com.ssafy.apseogage.financial.ai.summary.application.DiagnosticsSummaryService;
 import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryPeriod;
+import com.ssafy.apseogage.financial.ai.summary.infrastructure.DiagnosticsSummaryCache;
 import com.ssafy.apseogage.financial.ai.summary.infrastructure.TwinVersionResolver;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityCode;
@@ -45,15 +47,18 @@ public class DiagnosticsSummaryController {
 
 	private final DiagnosticsSummaryService service;
 	private final TwinVersionResolver twinVersionResolver;
+	private final DiagnosticsSummaryCache cache;
 	private final Clock clock;
 
 	public DiagnosticsSummaryController(
 			DiagnosticsSummaryService service,
 			TwinVersionResolver twinVersionResolver,
+			DiagnosticsSummaryCache cache,
 			Clock clock) {
 
 		this.service = service;
 		this.twinVersionResolver = twinVersionResolver;
+		this.cache = cache;
 		this.clock = clock;
 	}
 
@@ -62,7 +67,8 @@ public class DiagnosticsSummaryController {
 	 *
 	 * @param month 선택. 없으면 현재 월을 쓴다. {@code TwinReadTool} 이 기준 시각보다
 	 *              뒤인 월을 {@code 400} 으로 거절하므로, 월초에 아직 집계가 없으면
-	 *              사용자가 이전 달을 지정해야 한다
+	 *              사용자가 이전 달을 지정해야 한다. {@code period=YEAR} 이면 쓰지 않는다
+	 * @param period 선택. {@code MONTH}(기본) · {@code YEAR} — 최근 1년(Twin 분석 기간) 요약 (OQ-065)
 	 * @throws BusinessException {@code UNAUTHORIZED} — 필수 헤더 누락 (Resolver 판정).
 	 *                           {@code RESOURCE_NOT_FOUND} — 경로와 헤더의 매장 불일치.
 	 *                           {@code TWIN_NOT_READY} — 확정 Twin 이 없다.
@@ -72,6 +78,7 @@ public class DiagnosticsSummaryController {
 	public DiagnosticsSummaryResponse summary(
 			@PathVariable long storeId,
 			@RequestParam(required = false) String month,
+			@RequestParam(required = false) String period,
 			InternalContext context) {
 
 		// 경로와 헤더가 다르면 404 다. 403 이 아니다 — 자원 존재를 알려주지 않는다.
@@ -79,7 +86,8 @@ public class DiagnosticsSummaryController {
 			throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND);
 		}
 
-		YearMonth target = parseMonth(month);
+		SummaryPeriod mode = parsePeriod(period);
+		YearMonth target = mode == SummaryPeriod.YEAR ? null : parseMonth(month);
 
 		// 기준 버전을 먼저 고정한다 (FR-AI-014). 이후 모든 조회가 같은 버전을 본다 —
 		// 조회 도중 새 버전이 확정돼도 응답의 숫자와 basis.twinVersion 이 어긋나지 않는다.
@@ -87,8 +95,31 @@ public class DiagnosticsSummaryController {
 				.latestVersionNo(context.businessId(), storeId)
 				.orElseThrow(() -> new BusinessException(ErrorCode.TWIN_NOT_READY));
 
-		DiagnosticsSummary summary = service.summarize(aiContext(context, storeId, twinVersion), target);
-		return DiagnosticsSummaryResponse.from(summary);
+		// 같은 버전·기간이면 같은 요약이다 (명세 §6). 달을 바꿀 때마다 LLM 을 다시 부르지 않는다.
+		var cached = cache.find(context.businessId(), storeId, twinVersion, mode, target);
+		if (cached.isPresent()) {
+			return cached.get();
+		}
+
+		AiRequestContext ai = aiContext(context, storeId, twinVersion);
+		DiagnosticsSummary summary = mode == SummaryPeriod.YEAR
+				? service.summarizeYear(ai)
+				: service.summarize(ai, target);
+		DiagnosticsSummaryResponse response = DiagnosticsSummaryResponse.from(summary);
+		cache.save(context.businessId(), storeId, twinVersion, mode, target, response);
+		return response;
+	}
+
+	/** 없으면 {@code MONTH}. 사용자 입력이므로 모르는 값은 {@code 400} 이다. */
+	private static SummaryPeriod parsePeriod(String period) {
+		if (period == null || period.isBlank()) {
+			return SummaryPeriod.MONTH;
+		}
+		try {
+			return SummaryPeriod.valueOf(period.trim());
+		} catch (IllegalArgumentException e) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR, "요약 기간을 확인해 주세요.");
+		}
 	}
 
 	/**

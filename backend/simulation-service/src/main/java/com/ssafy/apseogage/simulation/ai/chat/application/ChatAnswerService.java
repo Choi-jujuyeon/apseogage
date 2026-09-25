@@ -17,6 +17,7 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
+import com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfAnswers;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import java.time.Duration;
@@ -95,6 +96,9 @@ public class ChatAnswerService {
 	/** 금융 안전정책 판정 (FR-AI-009, FR-AI-011, FR-AI-012). */
 	private final SafetyPolicyGuard safetyGuard;
 
+	/** 말로 하는 시뮬레이션 (Spec 2026-09-26 §E). 규칙은 그쪽에 있고 여기는 부르기만 한다. */
+	private final WhatIfAnswers whatIf;
+
 	public ChatAnswerService(
 			Optional<AnswerPlanner> planner,
 			Optional<AnswerNarrator> narrator,
@@ -115,6 +119,7 @@ public class ChatAnswerService {
 		this.safetyGuard = safetyGuard;
 		this.conversational = conversational;
 		this.figureExtractor = figureExtractor;
+		this.whatIf = new WhatIfAnswers(figureExtractor);
 	}
 
 	/**
@@ -157,11 +162,20 @@ public class ChatAnswerService {
 			return conversational.compose(context, question, plan.intent());
 		}
 
+		// 1-2. 가정 계산의 금액·시작 월은 사장님이 말한 값만 남긴다 (FR-SIM-014).
+		plan = whatIf.screen(plan, question);
+
 		// 2. Tool 실행. 검증 실패(파라미터·기준 버전)는 여기서 예외로 올라간다.
 		List<ToolResult> results = execute(context, plan, budget);
 
 		// 2-1. 화면이 보고 있는 버전이 실제 최신과 같은지 확인한다.
 		confirmBasis(context, results);
+
+		// 2-2. 가정 계산에 빠진 값이 있으면 짐작하지 않고 되묻는다 (FR-AI-002).
+		Optional<ChatAnswer> clarification = whatIf.clarification(results, context.basis());
+		if (clarification.isPresent()) {
+			return clarification.get();
+		}
 
 		// 3. 수치 조립. 여기부터 AI 가 인용할 수 있는 값이 고정된다 (Spec 설계 4).
 		ChatMetricAssembler.Assembled assembled = assembler.assemble(results);
@@ -187,8 +201,9 @@ public class ChatAnswerService {
 
 		// 지표별 출처와 "답변이 실제로 인용한 지표" 를 덧붙인다 (S15P21A308-454).
 		// 폐기된 답변에도 metrics 는 남으므로 출처는 그때도 정확해야 한다.
-		return answer.withEvidence(
-				assembled.sourceIdsByMetric(), cited(answer.answer(), assembled.metrics()));
+		// 가정 계산의 그래프·버튼은 판정과 무관하게 붙는다 — 값이 전부 Engine 결과다.
+		return whatIf.attach(answer.withEvidence(
+				assembled.sourceIdsByMetric(), cited(answer.answer(), assembled.metrics())), results);
 	}
 
 	/**

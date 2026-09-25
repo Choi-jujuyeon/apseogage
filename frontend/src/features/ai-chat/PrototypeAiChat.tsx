@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { ChatAnswer, ChatContext } from './api'
 import { useAiChat } from './useAiChat'
+import { WhatIfChart } from './WhatIfChart'
+import { draftSummary, drawableChart } from './whatIf'
 
 const small: CSSProperties = {
   font: 'var(--fw-regular) 11px/1.6 var(--font-ui)',
@@ -23,6 +25,10 @@ const textButton: CSSProperties = {
 // 두 문구 모두 "연결이 준비되지 않았다" 였다. 그 선행 작업이 끝나(446·451)
 // 이제는 쓸 수 있으므로, 남은 것은 자료·계획이 실제로 없는 경우뿐이다.
 const externalNotice = '우리 동네 상권 자료를 지금은 쓸 수 없어 내 가게 자료로만 답합니다.'
+// 서버가 "이 사업장에는 상권 자료가 아직 없다" 고 알린 경우 (Spec 2026-09-26 D).
+// 허용해도 답할 자료가 없으므로 탭을 켜지 않고 준비 중이라고만 알린다.
+const areaPreparingNotice =
+  '상권 자료 준비 중이에요. 자료가 준비되면 우리 동네 같은 업종과 비교해 답해 드려요.'
 const planNotice = '저장한 계획이 아직 없습니다. 계획을 만들면 여기서 물어볼 수 있습니다.'
 const warningMessages: Record<string, string> = {
   NO_DATA_AVAILABLE: '질문에 필요한 자료 일부가 없습니다.',
@@ -68,6 +74,8 @@ export function sourceLink(
       return { href: '/scenarios/result', label: '계획 결과에서 보기', external: false }
     case 'SCENARIO':
       return { href: '/scenarios/saved', label: '저장한 계획에서 보기', external: false }
+    case 'ALERT':
+      return { href: '/alerts', label: '알림에서 보기', external: false }
     default:
       // 모르는 자원 종류에 아무 데나 보내지 않는다. 엉뚱한 화면으로 보내는 것보다
       // 링크가 없는 편이 낫다.
@@ -96,7 +104,18 @@ export function externalEvidence(source: ChatAnswer['sources'][number]): string 
   return parts.length ? parts.join(' · ') : null
 }
 
+/**
+ * 결과 화면 이동 주소 (`Spec 2026-09-26 C3`). 서버는 종류와 공개 ID 만 주고 경로는 여기서 만든다.
+ * 대시보드의 "계산 결과 자세히 보기" 와 같은 주소다.
+ */
+function resultLinkHref(link: NonNullable<ChatAnswer['links']>[number]): string | null {
+  if (link.type !== 'RESULT' || !link.resultId) return null
+  return `/scenarios/result?resultId=${encodeURIComponent(link.resultId)}`
+}
+
 function metricValue(metric: ChatAnswer['metrics'][number]) {
+  // 위험 판정은 글이다. 값은 순서 번호라 보여 주면 "2개" 가 된다 — 판정 단어는 라벨에 있다.
+  if (metric.code === 'PLAN_RISK_VERDICT') return metric.label.replace(/^계획 위험 판정:\s*/, '')
   if (!Number.isFinite(metric.value)) return '제공되지 않음'
   const units = { KRW: '원', PERCENT: '%', COUNT: '개', DAYS: '일' }
   return `${metric.value.toLocaleString('ko-KR', { maximumFractionDigits: 10 })}${units[metric.unit] ?? ''}`
@@ -318,6 +337,39 @@ function Answer({
           카드로 떠서 무엇이 답이고 무엇이 곁다리인지 알 수 없다.
           인용 표시가 하나도 없으면(폐기된 답변 등) 예전처럼 전부 보인다. */}
       {response.metrics?.length > 0 && <MetricTable metrics={response.metrics} sources={sources} />}
+      {/* 가정 계산 그래프 (Spec 2026-09-26 §E). 문장이 폐기돼도 Engine 값이라 그대로 그린다. */}
+      {drawableChart(response.chart) && <WhatIfChart chart={response.chart} />}
+      {(response.actions ?? [])
+        .filter((action) => action.type === 'OPEN_SIMULATION')
+        .map((action, index) => (
+          <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {/* 화면 이동뿐이다. 챗봇은 카드를 저장하지 않는다 — 사장님이 시뮬레이션에서 직접 넣는다 (FR-AI-020). */}
+            <button
+              type="button"
+              onClick={() => {
+                window.location.hash = 'sim-pick'
+              }}
+              style={{ ...textButton, alignSelf: 'flex-start', color: 'var(--brand)' }}
+            >
+              {action.label}
+            </button>
+            <span style={small}>
+              {draftSummary(action)} — 시뮬레이션에서 이 카드를 골라 넣고 저장해 주세요. 챗봇은 저장하지 않아요.
+            </span>
+          </div>
+        ))}
+      {(response.links ?? []).map((link) => {
+        const href = resultLinkHref(link)
+        return href ? (
+          <a
+            key={`${link.type}-${link.resultId}`}
+            href={href}
+            style={{ ...textButton, alignSelf: 'flex-start', textDecoration: 'none' }}
+          >
+            {link.label || '결과 자세히 보기'} ›
+          </a>
+        ) : null
+      })}
       <span style={small}>
         질문 기준 · {dateTime(context.basis.asOf)}
         {/* 계획은 사용자가 지목하지 않아도 AI-14 가 기준 계획을 고른다. 어느 계획인지
@@ -423,6 +475,12 @@ export function PrototypeAiChat() {
       `${year === thisYear ? '' : `${year}년 `}${Number(month)}월 `,
     ),
   )
+  const areaReady = !!chat.context?.externalSourcesAvailable
+  const areaNotice =
+    chat.context?.capabilities?.find((c) => c.code === 'COMMERCIAL_AREA_READ')?.reasonCode ===
+    'NO_DATA_AVAILABLE'
+      ? areaPreparingNotice
+      : externalNotice
   const categories =
     page === 0
       ? [
@@ -466,18 +524,14 @@ export function PrototypeAiChat() {
           {
             title: '상권 진단',
             icon: 'store',
-            question: chat.context?.externalSourcesAvailable
-              ? '우리 동네 같은 업종 상권은 어때?'
-              : undefined,
-            note: externalNotice,
+            question: areaReady ? '우리 동네 같은 업종 상권은 어때?' : undefined,
+            note: areaNotice,
           },
           {
             title: '동네 평균과 비교',
             icon: 'money',
-            question: chat.context?.externalSourcesAvailable
-              ? '우리 가게 매출이 같은 동네 같은 업종 평균보다 높아?'
-              : undefined,
-            note: externalNotice,
+            question: areaReady ? '우리 가게 매출이 같은 동네 같은 업종 평균보다 높아?' : undefined,
+            note: areaNotice,
           },
         ]
   const disabled = !chat.ready || chat.pending
@@ -547,15 +601,16 @@ export function PrototypeAiChat() {
                 }}
               >
                 {title}
+                {index === 1 && chat.context && !areaReady ? ' · 준비 중' : ''}
               </button>
             ))}
           </div>
           <span style={small}>
             {page === 0
               ? '조회 가능한 가게 자료에 따라 추천 질문이 달라집니다.'
-              : chat.context?.externalSourcesAvailable
+              : areaReady
                 ? '서울 상권 자료로 우리 동네 같은 업종과 비교해 답합니다.'
-                : externalNotice}
+                : areaNotice}
           </span>
           <div
             key={page}

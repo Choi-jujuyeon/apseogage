@@ -32,13 +32,21 @@ export const summarySchema = z.object({
   verification: z.object({ checkedFigures: count, mismatchCount: count }),
 })
 
+/** AI-15 `period`. YEAR 는 요약 리포트의 최근 1년 요약이고 month 를 쓰지 않는다 (OQ-065). */
+export type SummaryPeriod = 'MONTH' | 'YEAR'
+
 export async function loadDiagnosticSummary(
   scope: ReadScope,
   signal: AbortSignal,
   month?: string,
+  period?: SummaryPeriod,
 ): Promise<DiagnosticSummaryResponse> {
   const path = `/businesses/${encodeURIComponent(scope.businessId)}/stores/${encodeURIComponent(scope.storeId)}/diagnostics/summary`
-  const suffix = month ? `?month=${encodeURIComponent(month)}` : ''
+  const query = [
+    month ? `month=${encodeURIComponent(month)}` : '',
+    period ? `period=${period}` : '',
+  ].filter(Boolean)
+  const suffix = query.length ? `?${query.join('&')}` : ''
   const summary = summarySchema.parse(
     await apiFetch<DiagnosticSummaryResponse>(path + suffix, { signal }),
   )

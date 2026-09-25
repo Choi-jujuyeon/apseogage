@@ -6,8 +6,10 @@ import { TwinDiagnosticFlow, TwinDiagnosticSummary } from './TwinDiagnostics'
 import { TwinReport } from './TwinReport'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
 vi.mock('./useTwin', () => ({ useTwin: vi.fn() }))
-vi.mock('@/features/diagnostic-summary/DiagnosticSummary', () => ({
-  DiagnosticSummary: ({ month }: { month?: string }) => <div>월별 설명 {month}</div>,
+vi.mock('@/features/diagnostic-summary/TwinAiSummary', () => ({
+  TwinAiSummary: ({ period, month }: { period: string; month?: string }) => (
+    <div>AI 요약 자리 {period} {month}</div>
+  ),
 }))
 afterEach(cleanup)
 it('does not claim completed months are absent when only legacy category evidence is missing', () => {
@@ -49,16 +51,20 @@ it('uses the observed period total instead of the current month in the annual re
   expect(screen.getByText('1,900원')).toBeVisible()
   expect(screen.getByText('600원')).toBeVisible()
   expect(screen.getByText('1,300원')).toBeVisible()
-  expect(screen.queryByText(/월별 설명|가정 확인·수정|계산 상태·자료 범위/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/가정 확인·수정|계산 상태·자료 범위/)).not.toBeInTheDocument()
+  // 요약 리포트에는 최근 1년 AI 요약을 붙인다 (OQ-065).
+  expect(screen.getByText('AI 요약 자리 YEAR')).toBeInTheDocument()
 })
 it('titles the selected month detail without an AI or static summary heading and removes the forecast toolbar', () => {
   state()
   render(<QueryClientProvider client={new QueryClient()}><TwinDiagnosticFlow /></QueryClientProvider>)
-  // 돈 흐름 탭은 AI 요약(DiagnosticSummary)도, 정적 "N월 현금흐름 요약" 제목도 두지 않는다 (S15P21A308-492).
+  // 돈 흐름 탭은 정적 "N월 현금흐름 요약" 제목을 두지 않고, 선택한 달의 AI 요약만 붙인다 (S15P21A308-493).
   // 이번 달(9월)은 프로토타입처럼 관측 그래프·고정비 카드 없이 "앞으로 30일" 만 둔다.
   expect(screen.getByText('앞으로 30일, 통장에 남는 돈')).toBeVisible()
-  expect(screen.queryByText(/상세 거래 내역|현금흐름 요약|분석 요약|월별 설명/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/상세 거래 내역|현금흐름 요약|분석 요약/)).not.toBeInTheDocument()
+  expect(screen.getByText('AI 요약 자리 MONTH 2026-09')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '2026-08 선택' }))
+  expect(screen.getByText('AI 요약 자리 MONTH 2026-08')).toBeInTheDocument()
   expect(screen.getByText('8월 상세 거래 내역')).toBeVisible()
   expect(screen.queryByText('앞으로 30일, 통장에 남는 돈')).not.toBeInTheDocument()
   expect(screen.queryByText(/현금흐름 요약|분석 요약/)).not.toBeInTheDocument()

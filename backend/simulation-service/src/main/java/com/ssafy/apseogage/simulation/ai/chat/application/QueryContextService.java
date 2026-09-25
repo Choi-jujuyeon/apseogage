@@ -4,6 +4,9 @@ import com.ssafy.apseogage.simulation.ai.chat.domain.QueryBasis;
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryCapability;
 import com.ssafy.apseogage.simulation.ai.chat.domain.QueryContext;
 import com.ssafy.apseogage.simulation.ai.chat.infrastructure.ChatScenarioResolver;
+import com.ssafy.apseogage.simulation.ai.commercialarea.application.CommercialAreaProfileService;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityCode;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityReason;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import java.util.List;
@@ -41,17 +44,20 @@ public class QueryContextService {
 	private final CapabilityResolver capabilityResolver;
 	private final ChatScenarioResolver scenarioResolver;
 	private final TwinBasisPort twinBasis;
+	private final CommercialAreaProfileService commercialArea;
 
 	public QueryContextService(
 			CapabilityResolver capabilityResolver,
 			ChatScenarioResolver scenarioResolver,
-			Optional<TwinBasisPort> twinBasis) {
+			Optional<TwinBasisPort> twinBasis,
+			CommercialAreaProfileService commercialArea) {
 
 		// Optional 로 받는다. Financial 주소가 없으면 빈이 없다 — 그때는 기준 버전을
 		// 만들 수 없으므로 503 이다. 기동 자체는 되어야 한다 (다른 API 가 살아 있다).
 		this.capabilityResolver = capabilityResolver;
 		this.scenarioResolver = scenarioResolver;
 		this.twinBasis = twinBasis.orElse(null);
+		this.commercialArea = commercialArea;
 	}
 
 	/**
@@ -108,11 +114,12 @@ public class QueryContextService {
 
 		// 3. 기능 판정. AI-14 는 요청 단위 외부 자료 동의를 받지 않는다 —
 		//    실제 허용은 AI-11 의 allowExternalSources 로 전달된다 (FR-AI-017).
-		List<QueryCapability> capabilities = capabilityResolver.describe(
-				scenario != null,
-				false,
-				fetched.asOf(),
-				scenario == null ? null : scenario.createdAt());
+		List<QueryCapability> capabilities = withoutEmptyCommercialArea(businessId,
+				capabilityResolver.describe(
+						scenario != null,
+						false,
+						fetched.asOf(),
+						scenario == null ? null : scenario.createdAt()));
 
 		QueryContext context = new QueryContext(
 				scenario == null
@@ -132,5 +139,30 @@ public class QueryContextService {
 				context.suggestedQuestions().size());
 
 		return context;
+	}
+
+	/**
+	 * 상권 자료가 없는 사업장에는 상권 기능을 "자료 없음" 으로 알린다 (Spec 2026-09-26 D).
+	 *
+	 * <p>판정기는 사업장을 모르므로 동의만 보고 {@code EXTERNAL_SOURCE_CONSENT_REQUIRED} 를
+	 * 준다. 그대로 두면 화면이 "허용하면 쓸 수 있다" 로 읽고 상권 탭을 켠다 — 그런데 이
+	 * 사업장은 프로필이 없거나 그 동네 자료가 적재되지 않아 허용해도 답이 없다.
+	 * 동의로 풀 수 없는 사유이므로 동의보다 앞선다.
+	 */
+	private List<QueryCapability> withoutEmptyCommercialArea(
+			long businessId, List<QueryCapability> capabilities) {
+
+		boolean offered = capabilities.stream().anyMatch(c ->
+				c.code() == CapabilityCode.COMMERCIAL_AREA_READ
+						&& c.reasonCode() == CapabilityReason.EXTERNAL_SOURCE_CONSENT_REQUIRED);
+		if (!offered || commercialArea.hasStats(businessId)) {
+			return capabilities;
+		}
+		return capabilities.stream()
+				.map(c -> c.code() == CapabilityCode.COMMERCIAL_AREA_READ
+						? QueryCapability.unavailable(
+								CapabilityCode.COMMERCIAL_AREA_READ, CapabilityReason.NO_DATA_AVAILABLE)
+						: c)
+				.toList();
 	}
 }

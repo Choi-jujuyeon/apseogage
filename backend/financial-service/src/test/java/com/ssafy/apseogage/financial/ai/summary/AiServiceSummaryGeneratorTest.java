@@ -122,6 +122,20 @@ class AiServiceSummaryGeneratorTest {
 		}
 
 		@Test
+		@DisplayName("1년 요약은 DIAGNOSTICS_YEAR_SUMMARY 로 부른다 — 재생성도 같다")
+		void yearPurpose() {
+			AiServiceSummaryGenerator generator = respondWith(200,
+					"{\"headline\":\"x\",\"body\":[],\"limitations\":[],\"followUpQuestions\":[]}");
+			SafeContext month = context();
+			SafeContext year = new SafeContext(month.month(), month.metrics(), 3, 0, 45, "HIGH",
+					List.of(), false, com.ssafy.apseogage.financial.ai.summary.domain.SummaryPeriod.YEAR);
+
+			generator.generate(year.retryWith(List.of("YEAR_CASH_IN")));
+
+			assertThat(lastBody.get()).contains("\"purpose\":\"DIAGNOSTICS_YEAR_SUMMARY\"");
+		}
+
+		@Test
 		@DisplayName("Safe Context 밖의 것을 보내지 않는다 (NFR-034)")
 		void sendsNothingElse() {
 			AiServiceSummaryGenerator generator = respondWith(200,

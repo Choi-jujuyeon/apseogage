@@ -93,6 +93,13 @@ public class CapabilityResolver {
 						CapabilityCode.STORE_FINANCIAL_READ,
 						CapabilityReason.CAPABILITY_NOT_INTEGRATED));
 
+		// ── 최근 알림 ─────────────────────────────────────────────
+		// NOTI-I01 연동 여부다. Notification 주소가 없으면 구현체 빈이 없다.
+		out.add(registry.lookup(ToolCode.ALERT_READ).isPresent()
+				? QueryCapability.available(CapabilityCode.ALERT_READ, null)
+				: QueryCapability.unavailable(
+						CapabilityCode.ALERT_READ, CapabilityReason.CAPABILITY_NOT_INTEGRATED));
+
 		// ── 외부 상권 ─────────────────────────────────────────────
 		// 동의가 먼저다. 동의하지 않은 사용자에게 "아직 연동되지 않았습니다" 라고 답하면
 		// 동의만 하면 쓸 수 있다는 오해를 준다 (Spec 설계 7).
@@ -109,6 +116,14 @@ public class CapabilityResolver {
 			// 외부 자료의 기준 시각은 제공 기관이 정한다. 조회 전에는 알 수 없다 (BR-045).
 			out.add(QueryCapability.available(CapabilityCode.COMMERCIAL_AREA_READ, null));
 		}
+
+		// ── 가정 계산 ─────────────────────────────────────────────
+		// 지금 Twin 위에서 계산하므로 기준 시각은 내 가게 금융 데이터와 같다 (Spec 2026-09-26 §E).
+		out.add(registry.lookup(ToolCode.WHAT_IF_SIMULATE).isPresent()
+				? QueryCapability.available(CapabilityCode.WHAT_IF_SIMULATION, twinAsOf)
+				: QueryCapability.unavailable(
+						CapabilityCode.WHAT_IF_SIMULATION,
+						CapabilityReason.CAPABILITY_NOT_INTEGRATED));
 
 		return List.copyOf(out);
 	}

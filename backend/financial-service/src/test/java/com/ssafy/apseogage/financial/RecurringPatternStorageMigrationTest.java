@@ -93,7 +93,7 @@ class RecurringPatternStorageMigrationTest {
 						+ " 컬럼 하나씩이라 셋 다 테이블을 더하지 않는다; V23도 표시 열·인덱스만 추가."
 						+ " V22 승인 입력 2개와 V24 수동 대사 이력 1개, V25 멱등 영수증 1개,"
 						+ " V26 예정 생성 영수증 1개와 V27 사업장별 금융망 식별자 1개는 테이블을 더한다)")
-				.isEqualTo("53"); // V39: baseline_source_document. V33: durable DS receipt. V28: held-card; V31: recurring evidence; V32: anomaly policy audit.
+				.isEqualTo("54"); // V42: diagnostics_summary_cache. V39: baseline_source_document. V33: durable DS receipt. V28: held-card; V31: recurring evidence; V32: anomaly policy audit.
 		assertThat(scalar("SELECT count(*) FROM information_schema.tables"
 				+ " WHERE table_schema IN ('core','simulation','notification')"))
 				.as("다른 서비스 스키마를 건드리지 않는다 (CLAUDE.md 6)")

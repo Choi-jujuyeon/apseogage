@@ -32,8 +32,8 @@ public enum ToolCode {
 
 	/** 요청에 지정된 계획의 계산 결과와 월별 흐름을 읽는다. */
 	SIMULATION_RESULT_READ(CapabilityCode.PLAN_RESULT_READ, List.of(),
-			"계획의 계산 결과: 최저 잔액·최대 부족액·안전마진·기말 잔액과 "
-					+ "자금 부족·회복 시점, 월별 현금 흐름"),
+			"계획의 계산 결과: 위험 판정·최저 잔액·최대 부족액·안전마진·기말 잔액과 "
+					+ "자금 부족·회복 시점, 월별 월말 잔액과 가장 빠듯한 달"),
 
 	/**
 	 * 현재 사업장의 집계된 매출·비용·순현금흐름·정산을 읽는다.
@@ -44,13 +44,35 @@ public enum ToolCode {
 	STORE_FINANCIAL_READ(CapabilityCode.STORE_FINANCIAL_READ, List.of(
 			new Param("from", ParamRule.ISO_LOCAL_DATE, true),
 			new Param("to", ParamRule.ISO_LOCAL_DATE, true)),
-			"내 가게의 확정 실적: 월별 매출·재료비·인건비·임대료·현금 유입/유출·"
-					+ "순현금흐름·재료비 비중과 현재 현금 잔액. 기간은 최대 12개월"),
+			"내 가게의 확정 실적: 월별 매출(POS 기준·입금 기준)·재료비·인건비·임대료·"
+					+ "현금 유입/유출·순현금흐름·재료비 비중과 현재 현금 잔액. 기간은 최대 12개월"),
+
+	/**
+	 * 현재 사업장의 최근 알림을 읽는다 — Notification 의 {@code NOTI-I01} (Spec C2).
+	 *
+	 * <p>파라미터가 없다. 범위(누구의 알림인가)는 요청 문맥이고, 몇 건을 볼지는 서버가
+	 * 정한다 — "왜 줄었어?" 에 답하려면 최근 것이면 충분하다.
+	 */
+	ALERT_READ(CapabilityCode.ALERT_READ, List.of(),
+			"내 가게의 최근 알림: 매출 감소·큰 지출·재료비 비중 상승·정산 지연·계획 위험 변화 등의 "
+					+ "종류·날짜와 평소(비교 기준) 대비 변화. '왜 줄었어?', '최근 알림' 질문에 쓴다"),
 
 	/** 허용된 외부 상권 지표를 읽는다. */
 	COMMERCIAL_AREA_READ(CapabilityCode.COMMERCIAL_AREA_READ, List.of(
 			new Param("metric", ParamRule.NON_BLANK, true)),
-			"같은 업종·지역의 외부 상권 지표");
+			"같은 업종·지역의 외부 상권 지표"),
+
+	/**
+	 * 카드 초안 한 장을 지금 Twin 에 얹어 12개월을 계산한다 (Spec 2026-09-26 §E).
+	 *
+	 * <p><b>쓰기 Tool 이 아니다.</b> 결과를 저장하지 않고 응답에만 싣는다 (FR-AI-020). 파라미터는
+	 * AI 가 사장님 말을 옮긴 초안이며, 금액·시작 월은 실행 전에 {@code WhatIfDraftGuard} 가 질문
+	 * 원문과 대조한다. 전부 선택이다 — 빠지면 계산 대신 되묻는다.
+	 */
+	WHAT_IF_SIMULATE(CapabilityCode.WHAT_IF_SIMULATION,
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.PARAMETERS.stream()
+					.map(name -> new Param(name, ParamRule.NON_BLANK, false)).toList(),
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.DESCRIPTION);
 
 	private final CapabilityCode capability;
 	private final List<Param> parameters;

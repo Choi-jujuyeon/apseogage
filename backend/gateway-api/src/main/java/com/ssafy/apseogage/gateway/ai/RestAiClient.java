@@ -139,9 +139,16 @@ public class RestAiClient {
 	}
 
 	/** {@code AI-15} 내 가게 진단 요약. <b>Financial 이 소유한다.</b> */
-	public JsonNode diagnosticsSummary(Scope scope, String month) {
+	public JsonNode diagnosticsSummary(Scope scope, String month, String period) {
+		StringBuilder query = new StringBuilder();
+		if (month != null) {
+			query.append("month=").append(encode(month));
+		}
+		if (period != null) {
+			query.append(query.isEmpty() ? "" : "&").append("period=").append(encode(period));
+		}
 		String path = "/internal/stores/" + scope.storeId() + "/diagnostics/summary"
-				+ (month == null ? "" : "?month=" + encode(month));
+				+ (query.isEmpty() ? "" : "?" + query);
 		return exchange(financial, scope, HttpMethod.GET, path, null, DIAGNOSTICS_ERRORS);
 	}
 

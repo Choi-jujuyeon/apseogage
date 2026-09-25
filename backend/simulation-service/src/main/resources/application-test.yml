@@ -42,3 +42,7 @@ apseogage:
     # 그 Tool 을 실행하면 FAILED 결과가 된다. 그 Tool 의 동작은
     # StoreFinancialReadToolTest 가 내장 HttpServer 로 덮는다.
     base-url: http://financial-stub.invalid
+  notification:
+    # financial 과 같은 이유다. 값이 있어야 AlertReadTool(ALERT_READ) 빈이 등록되어 Allowlist 의
+    # 모든 Tool 에 구현체가 붙는다. 실제 호출 동작은 AlertReadToolTest 가 내장 HttpServer 로 덮는다.
+    base-url: http://notification-stub.invalid

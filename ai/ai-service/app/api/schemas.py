@@ -15,6 +15,8 @@ MetricUnit = Literal["KRW", "PERCENT", "COUNT", "DAYS"]
 
 Purpose = Literal[
     "DIAGNOSTICS_SUMMARY",
+    # 요약 리포트 탭의 최근 1년 요약 (OQ-065). 검증은 DIAGNOSTICS_SUMMARY 와 같다.
+    "DIAGNOSTICS_YEAR_SUMMARY",
     "CHAT_ANSWER",
     # 근거 데이터 없이 답하는 두 용도 (S15P21A308-453). 숫자를 쓰지 않는 것이
     # 이 종류의 정의다 — 소비자가 숫자·날짜가 있으면 폐기한다.

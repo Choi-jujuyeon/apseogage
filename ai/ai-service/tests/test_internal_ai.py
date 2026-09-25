@@ -648,6 +648,44 @@ class TestToolPlans:
         # 대화 내용이 오류 본문으로 되돌아오지 않는다 (FR-AI-021, NFR-034).
         assert "q10" not in res.text
 
+    def test_what_if_question_is_planned_as_a_card_draft(self):
+        """가정 질문은 WHAT_IF_SIMULATE 로, 사장님이 말한 값만 초안으로 옮긴다 (Spec 2026-09-26 §E).
+
+        계산은 서버가 한다. 이 경로는 초안을 그대로 돌려줄 뿐이고, 말하지 않은 금액을 넣지 말라는
+        지시가 프롬프트에 있어야 한다 — 서버 가드가 한 번 더 거르지만 첫 방어선이다.
+        """
+        fake = use(FakeLlm({
+            "toolCalls": [{
+                "code": "WHAT_IF_SIMULATE",
+                "parameters": [
+                    {"name": "presetId", "value": "hire-part-timer"},
+                    {"name": "startMonth", "value": "2026-12"},
+                ],
+                "reason": "12월 알바 채용 가정 계산",
+            }],
+            "answerableWithoutTools": False,
+            "outOfScope": False,
+            "intent": "DATA",
+        }))
+        request = dict(TOOL_PLAN_REQUEST, question="12월에 알바 한 명 더 뽑으면?", availableTools=[{
+            "code": "WHAT_IF_SIMULATE",
+            "description": "가정 계산(저장하지 않음). 프리셋: hire-part-timer(알바 채용·매달 나가는 돈)",
+            "parameters": [
+                {"name": "presetId", "type": "string", "required": False},
+                {"name": "amount", "type": "string", "required": False},
+                {"name": "startMonth", "type": "string", "required": False},
+            ],
+        }])
+        res = client.post("/internal/ai/tool-plans", json=request)
+
+        assert res.status_code == 200
+        call = res.json()["toolCalls"][0]
+        assert call["code"] == "WHAT_IF_SIMULATE"
+        assert {"name": "startMonth", "value": "2026-12"} in call["parameters"]
+        assert "hire-part-timer" in fake.last_user
+        assert "WHAT_IF_SIMULATE" in fake.last_system
+        assert "말하지 않았으면 amount를 넣지 마십시오" in fake.last_system
+
 
 # ─────────────────────────────────────────────────────────────
 # AI-I03 구조화 변환

@@ -56,6 +56,19 @@ class AiOpenApiContractTest {
 				.contains("answer", "answerStatus", "metrics", "sources", "basis", "warnings");
 		assertThat(response.path("additionalProperties").asBoolean(true)).isFalse();
 		assertThat(response.toString()).doesNotContain("isArray", "isBigDecimal", "missingNode");
+
+		// 가정 계산의 그래프·버튼 (Spec 2026-09-26 §E). 선택 필드라 기존 응답 모양은 그대로다.
+		assertThat(response.path("properties").toString()).contains("chart", "actions");
+		assertThat(response.path("required").toString()).doesNotContain("chart", "actions");
+		JsonNode chart = spec.at("/components/schemas/AiChatChart");
+		assertThat(chart.path("required").toString()).contains("kind", "months", "series", "reserve");
+		assertThat(chart.path("additionalProperties").asBoolean(true)).isFalse();
+		assertThat(spec.at("/components/schemas/AiChatChartSeries/properties").toString())
+				.contains("key", "label", "values");
+		assertThat(spec.at("/components/schemas/AiChatAction/properties/type").toString())
+				.contains("OPEN_SIMULATION");
+		assertThat(spec.at("/components/schemas/AiChatActionPayload/properties").toString())
+				.contains("presetId", "title", "amount", "startMonth", "durationMonths");
 	}
 
 	@Test
@@ -66,6 +79,9 @@ class AiOpenApiContractTest {
 				"resultId", "explanationStatus", "why", "verification");
 		assertProperties(response("/diagnostics/summary", "get"),
 				"month", "summaryStatus", "metrics", "coverage", "verification");
+		// OQ-065: 요약 기간. 프런트 타입이 두 값만 받도록 enum 으로 공개한다.
+		assertThat(operation("/diagnostics/summary", "get").path("parameters").toString())
+				.contains("\"period\"", "MONTH", "YEAR");
 	}
 
 	private JsonNode operation(String path, String method) {

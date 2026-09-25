@@ -159,6 +159,28 @@ class AlertOperationsTest {
             mvc.perform(context(get(ALERTS),invalid,31)).andExpect(status().isUnauthorized());
         mvc.perform(context(get(ALERTS),7,31).header("X-User-Id","8")).andExpect(status().isUnauthorized());
     }
+    /** Spec 2026-09-26 C2 — the chatbot reads alerts through NOTI-I01 but can never change them. */
+    @Test void simulationCallerMayOnlyReadAlerts() throws Exception {
+        String id=posted();
+        mvc.perform(context(get(ALERTS).param("size","5").param("sort","createdAt,desc"),7,31).header("X-Internal-Caller","simulation"))
+            .andExpect(status().isUnauthorized()); // two caller headers are still rejected
+        mvc.perform(simulation(get(ALERTS).param("size","5").param("sort","createdAt,desc"),7,31))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].alertId").value(id));
+        mvc.perform(simulation(get(ALERTS+"/"+id),7,31)).andExpect(status().isOk());
+        mvc.perform(simulation(get(ALERTS+"/"+id),8,31)).andExpect(status().isNotFound());
+        mvc.perform(simulation(patch(ALERTS+"/"+id),7,31).contentType(MediaType.APPLICATION_JSON).content("{\"read\":true}"))
+            .andExpect(status().isUnauthorized());
+        mvc.perform(simulation(post(ALERTS+"/read-all"),7,31)).andExpect(status().isUnauthorized());
+        mvc.perform(simulation(get(PREF),7,31)).andExpect(status().isUnauthorized());
+        mvc.perform(context(get(ALERTS),7,31)).andExpect(jsonPath("$.unreadCount").value(1));
+        mvc.perform(get(ALERTS).header("X-User-Id",7).header("X-Business-Id",31)
+            .header("X-Internal-Caller","financial").header("X-Request-Id",UUID.randomUUID()))
+            .andExpect(status().isUnauthorized());
+    }
+    MockHttpServletRequestBuilder simulation(MockHttpServletRequestBuilder r, long user, long business) {
+        return r.header("X-User-Id", user).header("X-Business-Id", business)
+            .header("X-Internal-Caller", "simulation").header("X-Request-Id", UUID.randomUUID());
+    }
     @Test void eventCreatesOnlyConsentingRecipientAndRetainsSourceDetail() throws Exception {
         processor.process(risk(1));
         mvc.perform(context(get(ALERTS),7,31)).andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(0));

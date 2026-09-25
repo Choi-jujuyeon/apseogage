@@ -5,6 +5,7 @@ import com.ssafy.apseogage.financial.ai.summary.application.SummaryGenerator;
 import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.SafeContext;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryPeriod;
 import com.ssafy.apseogage.financial.common.web.RequestIdFilter;
 import java.time.Duration;
 import java.util.List;
@@ -59,6 +60,9 @@ public class AiServiceSummaryGenerator implements SummaryGenerator {
 	private static final Duration RETRY_TIMEOUT = Duration.ofSeconds(8);
 
 	private static final String PURPOSE = "DIAGNOSTICS_SUMMARY";
+
+	/** 요약 리포트의 최근 1년 요약 (OQ-065). 문장 지시만 다르고 검증은 같다. */
+	private static final String YEAR_PURPOSE = "DIAGNOSTICS_YEAR_SUMMARY";
 
 	private final RestClient restClient;
 	private final RestClient retryClient;
@@ -118,7 +122,7 @@ public class AiServiceSummaryGenerator implements SummaryGenerator {
 	 */
 	private static Map<String, Object> request(SafeContext context) {
 		Map<String, Object> body = new java.util.LinkedHashMap<>();
-		body.put("purpose", PURPOSE);
+		body.put("purpose", context.period() == SummaryPeriod.YEAR ? YEAR_PURPOSE : PURPOSE);
 		body.put("metrics",
 				context.metrics().stream().map(AiServiceSummaryGenerator::metric).toList());
 		body.put("coverage", Map.of(

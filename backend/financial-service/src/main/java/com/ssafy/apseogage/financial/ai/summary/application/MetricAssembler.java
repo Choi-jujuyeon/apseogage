@@ -32,6 +32,9 @@ public class MetricAssembler {
 	 * 비율이 정의되지 않으며, 0으로 채우면 근거 없는 수치가 요약에 들어간다 (FR-AI-022).
 	 */
 	public List<SummaryMetric> assemble(Map<String, Object> payload) {
+		if ("YEAR".equals(payload.get("period"))) {
+			return assembleYear(payload);
+		}
 		YearMonth month = YearMonth.parse((String) payload.get("month"));
 		LocalDate from = month.atDay(1);
 		LocalDate to = month.atEndOfMonth();
@@ -64,6 +67,66 @@ public class MetricAssembler {
 		}
 
 		return List.copyOf(metrics);
+	}
+
+	/**
+	 * 최근 1년 요약의 지표 (OQ-065).
+	 *
+	 * <p>값은 전부 {@code TwinReadTool} 이 동결 진단에서 옮긴 것이다. 여기서 더하거나 나누지 않는다.
+	 *
+	 * <p><b>기간이 지표마다 다르다.</b> 합계는 분석 기간 12개월, 월평균은 완결 월 창,
+	 * 최고·최저 달은 그 달이다. 교차검증기는 달만 적은 언급을 지표 기간과 대조하므로
+	 * ("3월에 가장 많이 들어왔습니다"), 최고·최저 달 지표의 기간이 그 달이어야 한다.
+	 */
+	private static List<SummaryMetric> assembleYear(Map<String, Object> payload) {
+		YearMonth first = YearMonth.parse((String) payload.get("fromMonth"));
+		YearMonth last = YearMonth.parse((String) payload.get("month"));
+		LocalDate from = first.atDay(1);
+		LocalDate to = last.atEndOfMonth();
+
+		List<SummaryMetric> metrics = new ArrayList<>();
+		money(payload, "yearCashIn", "YEAR_CASH_IN", "최근 1년 현금 유입 합계", from, to, metrics);
+		money(payload, "yearCashOut", "YEAR_CASH_OUT", "최근 1년 현금 유출 합계", from, to, metrics);
+		money(payload, "yearNetCashFlow", "YEAR_NET_CASH_FLOW", "최근 1년 순현금흐름 합계", from, to, metrics);
+
+		if (payload.get("averageFromMonth") instanceof String a && payload.get("averageToMonth") instanceof String b) {
+			LocalDate avgFrom = YearMonth.parse(a).atDay(1);
+			LocalDate avgTo = YearMonth.parse(b).atEndOfMonth();
+			money(payload, "monthlyAverageCashIn", "MONTHLY_AVERAGE_CASH_IN", "최근 1년 월평균 현금 유입", avgFrom, avgTo, metrics);
+			money(payload, "monthlyAverageCashOut", "MONTHLY_AVERAGE_CASH_OUT", "최근 1년 월평균 현금 유출", avgFrom, avgTo, metrics);
+			money(payload, "monthlyAverageNetCashFlow", "MONTHLY_AVERAGE_NET_CASH_FLOW", "최근 1년 월평균 순현금흐름", avgFrom, avgTo, metrics);
+		}
+
+		monthMoney(payload, "bestCashIn", "BEST_CASH_IN_MONTH", "현금 유입이 가장 많은 달", metrics);
+		monthMoney(payload, "worstCashIn", "WORST_CASH_IN_MONTH", "현금 유입이 가장 적은 달", metrics);
+		monthMoney(payload, "bestNetCashFlow", "BEST_NET_CASH_FLOW_MONTH", "순현금흐름이 가장 좋은 달", metrics);
+		monthMoney(payload, "worstNetCashFlow", "WORST_NET_CASH_FLOW_MONTH", "순현금흐름이 가장 나쁜 달", metrics);
+
+		money(payload, "currentCashBalance", "CURRENT_CASH_BALANCE", "현재 현금 잔액", from, to, metrics);
+		count(payload, "unclassifiedTransactionCount",
+				"UNCLASSIFIED_TRANSACTION_COUNT", "미분류 거래", from, to, metrics);
+		count(payload, "unmatchedSettlementCount",
+				"UNMATCHED_SETTLEMENT_COUNT", "미대사 정산", from, to, metrics);
+		Object days = payload.get("dataCoverageDays");
+		if (days instanceof Number n) {
+			metrics.add(SummaryMetric.days("DATA_COVERAGE_DAYS", "데이터 보유 일수", n.longValue(), from, to));
+		}
+		return List.copyOf(metrics);
+	}
+
+	/**
+	 * 특정 달의 금액. 라벨에 달을 적는다 — 프롬프트는 지표 기간을 보여주지 않으므로
+	 * 라벨이 없으면 모델이 어느 달인지 알 수 없다.
+	 */
+	private static void monthMoney(
+			Map<String, Object> payload, String key, String code, String label, List<SummaryMetric> sink) {
+
+		if (payload.get(key) instanceof Number n && payload.get(key + "Month") instanceof String m) {
+			YearMonth month = YearMonth.parse(m);
+			sink.add(SummaryMetric.money(code,
+					"%s(%d년 %d월)".formatted(label, month.getYear(), month.getMonthValue()),
+					n.longValue(), month.atDay(1), month.atEndOfMonth()));
+		}
 	}
 
 	private static void money(

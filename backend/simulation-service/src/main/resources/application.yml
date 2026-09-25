@@ -143,6 +143,11 @@ apseogage:
   # 미설정을 곧 미연동으로 떨어뜨리는 편이 빠르고 정확하다.
   ai:
     base-url: ${AI_INTERNAL_BASE_URL:}
+  # Notification 의 주소. 챗봇 ALERT_READ 가 NOTI-I01(최근 알림)을 읽는다 (Spec 2026-09-26 C2).
+  # 값이 비면 AlertReadTool 빈이 없고 그 기능만 CAPABILITY_NOT_INTEGRATED 다.
+  # ai 와 같은 이유로 기본 주소를 채우지 않는다 — 뜨지 않은 서비스를 매 질문 기다리지 않는다.
+  notification:
+    base-url: ${NOTIFICATION_INTERNAL_BASE_URL:}
   # AI-010-2 외부 상권 근거 (Spec 2026-09-16-commercial-area-external-source).
   #
   # seoul-api-key 는 적재 경로(SeoulCommercialAreaLoader)에서만 쓴다. 챗봇 조회 경로는
@@ -156,6 +161,9 @@ apseogage:
     # 자료를 오래됐다고 볼 기준. 서울시 자료는 분기 갱신인데 공개가 2~3분기 지연되므로
     # 1~2 로 잡으면 정상 자료가 항상 STALE 이 되어 경고가 의미를 잃는다.
     stale-after-quarters: ${COMMERCIAL_AREA_STALE_AFTER_QUARTERS:3}
+    # OpenAPI 가 막혔을 때 쓰는 서울시 CSV 두 개(점포·추정매출)를 읽을 디렉터리.
+    # 요청은 경로를 받지 않는다 — 이 디렉터리의 고정 파일명만 읽는다 (runbook commercial-area-load).
+    csv-dir: ${COMMERCIAL_AREA_CSV_DIR:/data/commercial-area}
   # 자동 배치 탐색 용량 (Spec 2026-09-18-optimization-search-capacity §3).
   # n-max 하나가 축소 여부를 가른다 — 접수 상한·목표치로 나눠 둘 이유가 없다.
   #   N <= n-max            → AI 를 부르지 않고 바로 완전탐색

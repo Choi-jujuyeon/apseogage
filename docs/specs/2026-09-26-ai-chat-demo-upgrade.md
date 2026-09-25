@@ -96,6 +96,13 @@ Event Contract 변경 여부:
 ## DB 영향
 
 - 요약 캐시 저장소 (Redis 또는 financial 스키마 테이블 — 구현 시 결정, 새 테이블이면 Flyway 번호 전 브랜치 확인).
+  - **결정 (A·B 구현, 2026-09-26): financial 스키마 테이블 `financial.diagnostics_summary_cache` — Financial V42.**
+    Redis 가 아닌 이유: `NFR-019` 가 Redis 용도를 Session·인가·Token·멱등성·단기 Job·Dedup 으로 제한하고
+    `redis-cache` Skill 도 목록 밖 용도를 막는다. 인스턴스 메모리 캐시는 인스턴스마다 LLM 을 다시 불러 쓰지 않는다.
+  - 키: (business_id, store_id, twin_version_no, period, summary_month — YEAR 는 NULL), `UNIQUE NULLS NOT DISTINCT`.
+    값: AI-15 응답 JSON. `VERIFIED`·`DISCARDED` 만 저장, `UNAVAILABLE` 은 저장하지 않는다.
+  - 만료 시각 대신 Twin 버전이 무효화한다 — 쓸 때 같은 매장의 이전 버전 행을 지운다. 캐시이므로 비워도 업무 데이터 손실이 없다.
+  - V42 는 2026-09-26 기준 원격·로컬 전 브랜치의 최대 번호(V41) 다음이다.
 - 상권 테이블(V24)에 데이터 적재, 시연 사업장 프로필 1행.
 
 ## Event 영향
