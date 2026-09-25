@@ -102,7 +102,7 @@ it('renders two cards with signed sums and the original row wording', () => {
       ]}
     />,
   )
-  const out = screen.getByRole('region', { name: '앞으로 나갈 돈' })
+  const out = screen.getByRole('region', { name: '이번 달 나갈 돈' })
   expect(within(out).getByText('-2,880,000원')).toBeInTheDocument()
   expect(within(out).queryByText(/건$/)).not.toBeInTheDocument()
   expect(within(out).getByText('8.15')).toBeInTheDocument()
@@ -113,7 +113,7 @@ it('renders two cards with signed sums and the original row wording', () => {
   expect(within(out).getByText('-2,500,000원')).toBeInTheDocument()
   expect(within(out).getByRole('button', { name: /예정 추가/ })).toBeEnabled()
 
-  const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
+  const incoming = screen.getByRole('region', { name: '들어올 돈' })
   expect(within(incoming).getByText('+2,080,000원')).toBeInTheDocument()
   expect(within(incoming).getByText('+1,680,000원')).toBeInTheDocument()
   expect(within(incoming).getAllByText('정산 확인 필요')).toHaveLength(2)
@@ -209,7 +209,7 @@ it('fills the outgoing card with recurring estimates, includes them in the sum, 
       assumptions={null}
     />,
   )
-  const out = screen.getByRole('region', { name: '앞으로 나갈 돈' })
+  const out = screen.getByRole('region', { name: '이번 달 나갈 돈' })
   const outItems = within(out).getAllByRole('listitem')
   expect(outItems).toHaveLength(2)
   expect(outItems[0]).toHaveTextContent('9.30')
@@ -222,7 +222,7 @@ it('fills the outgoing card with recurring estimates, includes them in the sum, 
   expect(within(out).getByText('-2,180,000원')).toBeInTheDocument()
   expect(within(out).getByText('반복 예상 1건 포함')).toBeInTheDocument()
 
-  const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
+  const incoming = screen.getByRole('region', { name: '들어올 돈' })
   expect(within(incoming).getAllByRole('listitem')).toHaveLength(1)
   expect(within(incoming).getByText('배달 매출 정산')).toBeInTheDocument()
   expect(within(incoming).queryByText(/반복/)).not.toBeInTheDocument()

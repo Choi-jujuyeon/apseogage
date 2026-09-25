@@ -23,6 +23,13 @@ function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
   return <TwinNotice state={state} />
 }
 
+const FORECAST_WIDTH = 1180
+const FORECAST_HEIGHT = 176
+/* 최저점 라벨이 잘리지 않도록 svg 위에 비워 두는 높이(px). 관측 그래프(ObservedCashChart)와 같다. */
+const FORECAST_LABEL_ROOM = 26
+
+/* 프로토타입의 "앞으로 30일, 통장에 남는 돈" 그래프. 최저점 위 빨간 라벨과 아래 날짜 눈금(9.25 · 10.5 …)만
+   두고, 기간·최저 잔액 문장과 일별 상세 표는 뺐다 (S15P21A308-492). 일별 수치는 여전히 점의 title 로 볼 수 있다. */
 function DailyForecast({ baseline }: { baseline: Baseline }) {
   const rows = baseline.daily!
   const reserve = baseline.minimumReserveAmount
@@ -30,88 +37,104 @@ function DailyForecast({ baseline }: { baseline: Baseline }) {
   const low = Math.min(...values, reserve ?? Infinity)
   const high = Math.max(...values, reserve ?? -Infinity)
   const padding = Math.max(1, (high - low) * 0.1)
-  const y = (value: number) => 176 - ((value - low + padding) / (high - low + 2 * padding)) * 176
-  const x = (index: number) => 6 + index * (1168 / Math.max(1, rows.length - 1))
+  const y = (value: number) =>
+    FORECAST_HEIGHT - ((value - low + padding) / (high - low + 2 * padding)) * FORECAST_HEIGHT
+  const x = (index: number) => 6 + index * ((FORECAST_WIDTH - 12) / Math.max(1, rows.length - 1))
   const points = rows.map((r, i) => `${x(i)},${y(r.endingBalance)}`).join(' ')
+  const lowest = rows.reduce((a, b) => (b.endingBalance < a.endingBalance ? b : a))
+  const lowestIndex = rows.indexOf(lowest)
+  const shortDay = (date: string) => `${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}`
+  const dayLabel = (date: string) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`
+  // 프로토타입의 8.1 · 8.10 · 8.20 · 8.30 처럼 처음·⅓·⅔·끝 네 날짜를 눈금으로 둔다.
+  const ticks = [...new Set([0, 1, 2, 3].map((k) => Math.round(((rows.length - 1) * k) / 3)))]
   return (
-    <div className={styles.section}>
-      <p className={styles.note}>예상 잔액 · 최소 유지 잔액 {money(reserve)}</p>
-      <svg
-        viewBox="0 0 1180 176"
-        width="100%"
-        height="176"
-        preserveAspectRatio="none"
-        role="img"
-        aria-label="향후 30일 예상 잔액과 최소 유지 잔액"
-        style={{ overflow: 'visible' }}
-      >
+    <div className={styles.forecast}>
+      <div className={styles.chartLegend}>
+        <span>
+          <i />
+          예상 잔액
+        </span>
         {reserve != null && (
-          <>
+          <span>
+            <i className={styles.reserveSwatch} />
+            지키고 싶은 {manwon(reserve)}
+          </span>
+        )}
+      </div>
+      <div className={styles.chartCanvas} style={{ paddingTop: FORECAST_LABEL_ROOM }}>
+        <svg
+          viewBox={`0 0 ${FORECAST_WIDTH} ${FORECAST_HEIGHT}`}
+          width="100%"
+          height={FORECAST_HEIGHT}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="향후 30일 예상 잔액과 최소 유지 잔액"
+          style={{ overflow: 'visible' }}
+        >
+          {reserve != null && (
             <rect
               x="0"
               y={y(reserve)}
-              width="1180"
-              height={Math.max(0, 176 - y(reserve))}
+              width={FORECAST_WIDTH}
+              height={Math.max(0, FORECAST_HEIGHT - y(reserve))}
               fill="#FDF1F0"
             />
-          </>
-        )}
-        <polygon points={`6,176 ${points} 1174,176`} fill="var(--ivory-100)" />
-        {reserve != null && (
-          <line
-            x1="0"
-            x2="1180"
-            y1={y(reserve)}
-            y2={y(reserve)}
-            stroke="#D92D20"
-            strokeDasharray="5 4"
+          )}
+          {/* 기준선은 프로토타입처럼 면 아래에 둔다. 잔액이 기준선 위에 있는 동안은 면에 가려 양 끝만
+              살짝 보이고, 기준선 아래로 내려간 구간에서만 선이 드러난다. */}
+          {reserve != null && (
+            <line
+              x1="0"
+              x2={FORECAST_WIDTH}
+              y1={y(reserve)}
+              y2={y(reserve)}
+              stroke="#D92D20"
+              strokeDasharray="5 4"
+            />
+          )}
+          <polygon
+            points={`6,${FORECAST_HEIGHT} ${points} ${FORECAST_WIDTH - 6},${FORECAST_HEIGHT}`}
+            fill="var(--ivory-100)"
           />
-        )}
-        <polyline points={points} fill="none" stroke="var(--ink-900)" strokeWidth="2" />
-        {rows.map((row, i) => (
-          <circle key={row.date} cx={x(i)} cy={y(row.endingBalance)} r="2.4" fill="var(--ink-900)">
-            <title>
-              {row.date}: {money(row.endingBalance)}
-            </title>
-          </circle>
+          <polyline points={points} fill="none" stroke="var(--ink-900)" strokeWidth="2" />
+          {rows.map((row, i) => (
+            <circle
+              key={row.date}
+              cx={x(i)}
+              cy={y(row.endingBalance)}
+              r={i === lowestIndex ? 5 : 2.4}
+              fill={i === lowestIndex ? 'var(--brand)' : 'var(--ink-900)'}
+              stroke={i === lowestIndex ? 'var(--white)' : 'none'}
+              strokeWidth="1.6"
+            >
+              <title>
+                {row.date}: {money(row.endingBalance)}
+              </title>
+            </circle>
+          ))}
+        </svg>
+        <span
+          className={styles.lowestLabel}
+          data-testid="forecast-lowest-label"
+          style={{
+            left: `clamp(64px, ${((x(lowestIndex) / FORECAST_WIDTH) * 100).toFixed(2)}%, calc(100% - 64px))`,
+            top: FORECAST_LABEL_ROOM + y(lowest.endingBalance) - 10,
+          }}
+        >
+          <span>
+            <small>가장 적게 남는 날</small>
+            <b>
+              {dayLabel(lowest.date)} · {manwon(lowest.endingBalance)}
+            </b>
+          </span>
+          <i aria-hidden="true" />
+        </span>
+      </div>
+      <div className={styles.axisTicks} aria-hidden="true">
+        {ticks.map((index) => (
+          <span key={index}>{shortDay(rows[index]!.date)}</span>
         ))}
-      </svg>
-      <p className={styles.note}>
-        {rows[0]?.date} ~ {rows.at(-1)?.date}
-      </p>
-      {baseline.dailyRisk && (
-        <p className={styles.note}>
-          일별 최저 잔액 {money(baseline.dailyRisk.minimumBalance)} (
-          {baseline.dailyRisk.minimumBalanceAt}) · 최초 목표 미달{' '}
-          {baseline.dailyRisk.firstReserveBreachAt ?? '해당 없음'} · 최초 현금 부족{' '}
-          {baseline.dailyRisk.firstCashGapAt ?? '해당 없음'}
-        </p>
-      )}
-      <details>
-        <summary>일별 상세 수치</summary>
-        <div className={styles.scroll}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>날짜</th>
-                <th>예상 유입</th>
-                <th>예상 유출</th>
-                <th>예상 잔액</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.date}>
-                  <td>{row.date}</td>
-                  <td>{money(row.cashIn)}</td>
-                  <td>{money(row.cashOut)}</td>
-                  <td>{money(row.endingBalance)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      </div>
     </div>
   )
 }
@@ -296,9 +319,9 @@ export function TwinDiagnosticFlow({
           {isCurrent
             ? d?.availableCash != null
               ? `통장 잔액에서 남은 고정비 ${money(d?.remainingFixedCost)}와 세금 준비금 ${money(d?.taxReserve)}을 뺀 금액이에요.`
-              // "지금 마음 편히 쓸 수 있는 돈" = 잔액 − 남은 고정비 − 세금 준비금. 그 셋 중 빠진 것이 있으면
-              // 계산할 수 없어 잔액을 그대로 보여 주고, 무엇이 빠져서 그런지와 이 숫자의 뜻을 적는다.
-              : `${
+              : // "지금 마음 편히 쓸 수 있는 돈" = 잔액 − 남은 고정비 − 세금 준비금. 그 셋 중 빠진 것이 있으면
+                // 계산할 수 없어 잔액을 그대로 보여 주고, 무엇이 빠져서 그런지와 이 숫자의 뜻을 적는다.
+                `${
                   missing.length
                     ? `${missing.join('·')}을 아직 확인하지 않아 "지금 쓸 수 있는 돈" 은 계산하지 못했어요.`
                     : '쓸 수 있는 돈을 계산할 자료가 아직 부족해요.'
@@ -340,36 +363,43 @@ export function TwinDiagnosticFlow({
           ],
         ]}
       />
-      <TwinSection
-        title={`${monthLabel(month.month)} 상세 거래 내역`}
-        note="선택한 달의 실제 거래를 날짜별로 모았어요."
-      >
-        {costs.isError ? (
-          <p role="alert" className={styles.note}>
-            거래 흐름을 불러오지 못했어요.{' '}
-            <button className={styles.retry} onClick={() => void costs.refetch()}>
-              다시 불러오기
-            </button>
-          </p>
-        ) : costs.data ? (
-          costs.data.transactionCount > 0 ? (
-            <ObservedCashChart key={month.month} month={month.month} rows={costs.data.daily} />
+      {/* 프로토타입처럼 이번 달은 "앞으로 30일" 예상과 나갈 돈·들어올 돈 카드만 두고, 관측 그래프와
+          고정비·정산 입금 카드는 지난 달에만 보인다 (S15P21A308-492). */}
+      {!isCurrent && (
+        <TwinSection
+          title={`${monthLabel(month.month)} 상세 거래 내역`}
+          note="선택한 달의 실제 거래를 날짜별로 모았어요."
+        >
+          {costs.isError ? (
+            <p role="alert" className={styles.note}>
+              거래 흐름을 불러오지 못했어요.{' '}
+              <button className={styles.retry} onClick={() => void costs.refetch()}>
+                다시 불러오기
+              </button>
+            </p>
+          ) : costs.data ? (
+            costs.data.transactionCount > 0 ? (
+              <ObservedCashChart key={month.month} month={month.month} rows={costs.data.daily} />
+            ) : (
+              <p className={styles.note}>선택한 달에 관측된 거래가 없어요.</p>
+            )
           ) : (
-            <p className={styles.note}>선택한 달에 관측된 거래가 없어요.</p>
-          )
-        ) : (
-          <p role="status" className={styles.note}>
-            선택한 달의 거래 흐름을 불러오고 있어요.
-          </p>
-        )}
-      </TwinSection>
-      {costs.data && <MonthTransactionCards month={month.month} items={costs.data.items} />}
+            <p role="status" className={styles.note}>
+              선택한 달의 거래 흐름을 불러오고 있어요.
+            </p>
+          )}
+        </TwinSection>
+      )}
+      {!isCurrent && costs.data && (
+        <MonthTransactionCards month={month.month} items={costs.data.items} />
+      )}
       {isCurrent && (
         <TwinSection
           title="앞으로 30일, 통장에 남는 돈"
           note={
+            // 프로토타입 문구의 앞 문장만 쓴다. 뒤의 "N월 D일에 가장 적게 남아요" 는 그래프 위 빨간 라벨과 겹친다.
             daily
-              ? '같은 동결 입력으로 계산한 일별 예상이에요. 하루 안의 거래 순서나 최저 잔액을 보장하지 않아요.'
+              ? '지금까지의 흐름대로 흘러가면 이렇게 돼요.'
               : pending
                 ? '확인한 조건으로 예상 잔액을 계산하고 있어요.'
                 : '운영비와 입금 조건을 확인하면 30일 흐름을 볼 수 있어요.'

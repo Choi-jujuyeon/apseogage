@@ -336,11 +336,11 @@ describe('public partial Twin', () => {
     expect(screen.getByText('-1만원')).toBeInTheDocument()
     expect(screen.getByText('9월 남은 돈')).toBeInTheDocument()
     expect(screen.getByText('199만원')).toBeInTheDocument()
-    // 프로토타입의 "N월 고정비 · N월 정산 입금" 카드. 동결 거래를 분류로 골라 건수·합계를 적는다 (S15P21A308-492).
-    expect(screen.getByRole('region', { name: '9월 고정비' })).toHaveTextContent('큰 지출 1건')
-    expect(screen.getByRole('region', { name: '9월 고정비' })).toHaveTextContent('-10,000원')
-    expect(screen.getByRole('region', { name: '9월 정산 입금' })).toHaveTextContent('입금 1건')
-    expect(screen.getByRole('region', { name: '9월 정산 입금' })).toHaveTextContent('+2,000,000원')
+    // 이번 달(9월)은 프로토타입처럼 관측 그래프와 "N월 고정비 · N월 정산 입금" 카드를 두지 않고
+    // "앞으로 30일" 예상과 나갈 돈·들어올 돈 카드만 둔다 (S15P21A308-492).
+    expect(screen.queryByText('9월 상세 거래 내역')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /9월 고정비|9월 정산 입금/ })).not.toBeInTheDocument()
+    expect(screen.getByText('앞으로 30일, 통장에 남는 돈')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /2026-09 선택/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText(/^계좌 관측/)).not.toBeInTheDocument()
     // 쓸 수 있는 돈을 못 계산한 이유(세금 준비금 미확인)를 그대로 적는다.
@@ -352,21 +352,21 @@ describe('public partial Twin', () => {
     // 내보내지도, 별도 안내 줄을 붙이지도 않는다 — 잔액·거래의 계좌 범위가 다를 수 있다.
     expect(screen.queryByText(/시작 잔액|이전부터 있던 잔액/)).not.toBeInTheDocument()
     // 카드 합계와 행 금액 둘 다 부호를 붙여 표시된다. 기준일(9.16) 이전 미정산 행은 목록에 없다.
-    const incoming = screen.getByRole('region', { name: '앞으로 들어올 돈' })
+    const incoming = screen.getByRole('region', { name: '들어올 돈' })
     expect(within(incoming).getAllByText('+54,321원')).toHaveLength(2)
     expect(screen.queryByText(/98,765원/)).not.toBeInTheDocument()
     expect(within(incoming).getByText('9.16')).toBeInTheDocument()
     expect(within(incoming).getByText('오늘')).toBeInTheDocument()
     expect(within(incoming).getByText('매출')).toBeInTheDocument()
     expect(within(incoming).queryByText(/예정 금액|정산 확인/)).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '앞으로 나갈 돈' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: '이번 달 나갈 돈' })).toHaveTextContent(
       '현재 등록된 지급 예정이 없어요.',
     )
     expect(screen.queryByText('지금 마음 편히 쓸 수 있는 돈')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '예상 준비하기' }))
     expect(screen.getByRole('dialog', { name: '기본 예상 가정 확인' })).toBeInTheDocument()
   })
-  it('paints the minimum reserve reference line above the opaque daily area', async () => {
+  it('paints the minimum reserve reference line beneath the daily area like the prototype', async () => {
     const previous = route
     route = (url, init) =>
       url.includes('/baseline?')
@@ -386,9 +386,22 @@ describe('public partial Twin', () => {
     const chart = await screen.findByRole('img', { name: '향후 30일 예상 잔액과 최소 유지 잔액' })
     const area = chart.querySelector('polygon')!
     const reserveLine = chart.querySelector('line')!
-    expect(area.compareDocumentPosition(reserveLine) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    // 프로토타입은 기준선을 면 아래에 그려 잔액이 기준선 위인 동안은 양 끝만 보인다 (S15P21A308-492).
+    expect(reserveLine.compareDocumentPosition(area) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     expect(reserveLine.getAttribute('y1')).toBe(reserveLine.getAttribute('y2'))
     expect(reserveLine).toHaveAttribute('stroke', '#D92D20')
+    // 프로토타입처럼 최저점 위 빨간 라벨과 아래 날짜 눈금만 두고, 기간·최저 잔액 문장과 상세 표는 뺐다 (S15P21A308-492).
+    const label = screen.getByTestId('forecast-lowest-label')
+    expect(label).toHaveTextContent('가장 적게 남는 날')
+    expect(screen.getByText('지금까지의 흐름대로 흘러가면 이렇게 돼요.')).toBeVisible()
+    expect(screen.queryByText(/같은 동결 입력으로 계산한 일별 예상/)).not.toBeInTheDocument()
+    expect(label).toHaveTextContent('9월 16일 · 1만원')
+    expect(screen.getByText('지키고 싶은 2,222원')).toBeVisible()
+    for (const tick of ['9.16', '9.26', '10.5', '10.15']) expect(screen.getByText(tick)).toBeInTheDocument()
+    expect(screen.queryByText('2026-09-16 ~ 2026-10-15')).not.toBeInTheDocument()
+    expect(screen.queryByText(/일별 최저 잔액|최초 목표 미달|최초 현금 부족/)).not.toBeInTheDocument()
+    expect(screen.queryByText('일별 상세 수치')).not.toBeInTheDocument()
+    expect(screen.queryByText(/최소 유지 잔액 2,222원/)).not.toBeInTheDocument()
   })
   it.each(['initial', 'poll', 'retry'] as const)(
     'reconciles completion between the two GETs during %s without forcing readiness',
@@ -1146,8 +1159,10 @@ describe('public partial Twin', () => {
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
     // 돈 흐름 탭은 AI 요약을 부르지 않는다 (S15P21A308-492). 달을 바꿀 때마다 LLM 요약을 새로
     // 만들면서 본문은 쓰지 않아 로딩 문구만 깜빡였다. 대체했던 정적 제목도 이후 뺐다.
-    expect(await screen.findByText('9월 상세 거래 내역')).toBeVisible()
-    expect(screen.queryByText(/9월 현금흐름 요약|2026년 9월 분석 요약/)).not.toBeInTheDocument()
+    expect(await screen.findByText('앞으로 30일, 통장에 남는 돈')).toBeVisible()
+    expect(
+      screen.queryByText(/9월 상세 거래 내역|9월 현금흐름 요약|2026년 9월 분석 요약/),
+    ).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
     expect(screen.queryByText('서버가 확인한 이전 월 진단')).not.toBeInTheDocument()
     expect(screen.queryByText('8월 확정 자료의 설명이에요.')).not.toBeInTheDocument()
