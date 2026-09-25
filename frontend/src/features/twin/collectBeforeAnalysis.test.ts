@@ -72,6 +72,17 @@ it('stops after cancellation without submitting another collection', async () =>
 })
 
 it('rejects a job belonging to another collection source',async()=>{vi.mocked(heldCardApi.syncJob).mockResolvedValue({requestedJobId:'bank',sources:[{dataSourceId:'other',status:'SUCCEEDED',partial:false}]} as never);await expect(collectBeforeAnalysis('biz','request',new AbortController().signal,()=>{})).rejects.toThrow(/대상/)});
+it('does not collect imported seed settlement sources', async () => {
+  vi.mocked(dataSourceApi.list).mockResolvedValue({
+    sources: [
+      { ...source('bank'), adapterMode: 'MOCK', seedVersion: '2.2.20260925' },
+      { ...source('settlement'), type: 'DELIVERY_SETTLEMENT', adapterMode: 'MOCK', seedVersion: '2.2.20260925' },
+      { ...source('loan'), type: 'LOAN', adapterMode: 'MOCK', seedVersion: '2.2.20260925' },
+    ],
+  } as never)
+  await collectBeforeAnalysis('biz', 'kinds', new AbortController().signal, () => {})
+  expect(vi.mocked(dataSourceApi.sync).mock.calls.map((call) => call[1])).toEqual(['bank', 'loan'])
+})
 it('skips uploaded files and disconnected sources',async()=>{vi.mocked(dataSourceApi.list).mockResolvedValue({sources:[{...source('file'),adapterMode:'FILE'},{...source('old'),status:'DISCONNECTED'}]} as never);await collectBeforeAnalysis('biz','request',new AbortController().signal,()=>{});expect(dataSourceApi.sync).not.toHaveBeenCalled()});
 it('retains an uncertain intake key and uses a new key only after terminal failure',async()=>{vi.mocked(dataSourceApi.sync).mockRejectedValueOnce(new Error('uncertain'));const run=()=>collectBeforeAnalysis('biz','retry',new AbortController().signal,()=>{});await expect(run()).rejects.toThrow('uncertain');const first=vi.mocked(dataSourceApi.sync).mock.calls[0]![3];vi.mocked(heldCardApi.syncJob).mockResolvedValueOnce({requestedJobId:'bank',sources:[{dataSourceId:'bank',status:'FAILED',partial:false}]} as never);await expect(run()).rejects.toThrow(/실패/);expect(vi.mocked(dataSourceApi.sync).mock.calls[1]![3]).toBe(first);await run();expect(vi.mocked(dataSourceApi.sync).mock.calls[2]![3]).not.toBe(first)});
 
