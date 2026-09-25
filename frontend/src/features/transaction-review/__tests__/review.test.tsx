@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -406,4 +406,43 @@ it('reads the list again after an uncertain write without claiming the merchant 
     category: 'PAYROLL',
     applyScope: 'THIS_ONLY',
   })
+})
+
+it('shows POS payment methods in Korean instead of server codes (Spec 2026-09-26 §2)', async () => {
+  const pos = (eventId: string, code: string) => ({
+    ...row,
+    eventId,
+    eventType: 'POS_SALE',
+    direction: 'IN',
+    category: 'SALES',
+    counterparty: null,
+    memo: null,
+    description: `POS 매출 ${code}`,
+    sourceType: 'POS',
+  })
+  const rows = [
+    pos('cfe_cash', 'CASH'),
+    pos('cfe_card', 'CARD'),
+    pos('cfe_easy', 'EASY_PAY'),
+    pos('cfe_delivery', 'DELIVERY_APP'),
+    pos('cfe_other', 'OTHER'),
+    pos('cfe_new', 'NEW_CODE'),
+  ]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) =>
+      Response.json(
+        String(input).includes('classification-rules')
+          ? rules()
+          : { ...list(), content: rows, page: { ...list().page, totalElements: rows.length } },
+      ),
+    ),
+  )
+  mount()
+  const incoming = await screen.findByRole('region', { name: '들어오는 돈' })
+  for (const label of ['현금', '카드', '간편결제', '배달앱', '기타'])
+    expect(await within(incoming).findByText(`POS 매출 ${label}`)).toBeInTheDocument()
+  // 모르는 코드는 지어내지 않고 그대로 둔다.
+  expect(within(incoming).getByText('POS 매출 NEW_CODE')).toBeInTheDocument()
+  expect(screen.queryByText(/POS 매출 (CASH|CARD|EASY_PAY|DELIVERY_APP|OTHER)$/)).not.toBeInTheDocument()
 })

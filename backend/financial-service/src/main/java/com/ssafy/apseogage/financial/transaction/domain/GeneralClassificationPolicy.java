@@ -13,7 +13,7 @@ public final class GeneralClassificationPolicy {
         Map.entry("인터넷", "FIXED_OPEX"), Map.entry("구독", "FIXED_OPEX"), Map.entry("정기결제", "FIXED_OPEX"),
         Map.entry("멤버십", "FIXED_OPEX"), Map.entry("월 이용료", "FIXED_OPEX"),
         Map.entry("식자재", "MATERIAL_COST"), Map.entry("원재료", "MATERIAL_COST"),
-        Map.entry("광고비", "VARIABLE_OPEX"), Map.entry("수수료", "VARIABLE_OPEX"), Map.entry("이자", "FINANCE_COST"),
+        Map.entry("광고비", "VARIABLE_OPEX"), Map.entry("소모품", "VARIABLE_OPEX"), Map.entry("수수료", "VARIABLE_OPEX"), Map.entry("이자", "FINANCE_COST"),
         Map.entry("세금", "TAX_ETC"), Map.entry("부가세", "TAX_ETC"), Map.entry("장비", "FACILITY"), Map.entry("기계", "FACILITY"),
         // 2026-09-21: 운영 적요가 실제로 쓰는 말이다. 전기요금·수도·가스와 같은 계열이라 같은 분류다.
         Map.entry("공과금", "FIXED_OPEX"), Map.entry("고정비", "FIXED_OPEX"),

@@ -5,7 +5,7 @@ import { useSession } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
 import { transactionReviewApi } from './api'
 import { ClassifyDialog } from './ClassifyDialog'
-import { categoryLabels, transactionCategories } from './model'
+import { categoryLabels, readablePosSale, transactionCategories } from './model'
 import type { ListFilters, Scope, Transaction } from './model'
 import './transaction-review.css'
 
@@ -36,7 +36,7 @@ const shortDate = (value: string | null) =>
 /* 거래처가 비어도 제공자 적요는 대부분 있다 (TX-01). 이름을 지어내지 않고
    counterparty -> description -> memo 순으로 있는 것을 쓴다. */
 const counterpartyOf = (row: Transaction) =>
-  row.counterparty ?? row.description ?? row.memo ?? '거래처 정보 없음'
+  readablePosSale(row.counterparty ?? row.description ?? row.memo ?? '거래처 정보 없음')
 const won = (value: number) => value.toLocaleString('ko-KR')
 const signedWon = (direction: 'IN' | 'OUT', amount: number) =>
   `${direction === 'IN' ? '+' : '-'}${won(amount)}원`

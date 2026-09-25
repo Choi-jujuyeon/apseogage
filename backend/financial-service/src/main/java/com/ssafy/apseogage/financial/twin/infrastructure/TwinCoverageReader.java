@@ -16,6 +16,11 @@ import org.springframework.stereotype.Component;
  * {@code settlement_expectation} 중 확정된 MATCHED만 제외한다 (SET-01·02).
  * PENDING·UNMATCHED·DELAYED·AMOUNT_MISMATCH는 모두 미확정이다.
  * 0은 해당 범위에 미확정 정산이 없다는 뜻이며, 정산 원자료가 모두 확보됐다는 뜻은 아니다.
+ *
+ * <h2>{@code unclassified_transaction_count} 에서 빼는 것</h2>
+ * 정산 파일({@code SETTLEMENT_FILE})의 {@code SETTLEMENT}·{@code EXPECTED} 행은 분류할 거래가 아니라
+ * 입금 예정이다 (2026-09-26 demo-realism-polish §1). 계좌(BANK)의 정산 입금은 그대로 센다.
+ * {@code TransactionListReader} 와 같은 조건이다.
  */
 @Component
 public class TwinCoverageReader {
@@ -48,7 +53,9 @@ public class TwinCoverageReader {
 			    WHERE e.business_id = :businessId
 			      AND (CAST(:storeId AS BIGINT) IS NULL OR e.store_id = :storeId OR e.store_id IS NULL)
 			      AND e.is_excluded = FALSE
-			      AND e.classification_source = 'UNCLASSIFIED')                AS unclassified,
+			      AND e.classification_source = 'UNCLASSIFIED'
+			      AND NOT (e.source_type = 'SETTLEMENT_FILE' AND e.event_type = 'SETTLEMENT'
+			               AND e.flow_status = 'EXPECTED'))                    AS unclassified,
 			  (SELECT COUNT(*) FROM financial.settlement_expectation s
 			    WHERE s.business_id = :businessId
 			      AND (CAST(:storeId AS BIGINT) IS NULL OR s.store_id = :storeId OR s.store_id IS NULL)

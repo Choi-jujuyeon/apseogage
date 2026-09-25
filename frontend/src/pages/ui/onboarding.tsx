@@ -1385,8 +1385,8 @@ const LFASSET = A;
 
   const CONNECT_STEPS = [
     {
-      key: 'code', group: 'POS', q: '토스 POS 연결 방법을 확인해 보세요',
-      help: '실제 연결에서는 앞서가게가 안내한 서비스 코드를 매장 POS의 설정 → 기타설정 → 서비스 연동 → [서비스 코드로 연결]에 입력해요. 아래 코드는 화면을 살펴보기 위한 예시예요.',
+      key: 'code', group: 'POS', q: '토스 POS를 연결해 주세요',
+      help: '매장 POS의 설정 → 기타설정 → 서비스 연동에서 [서비스 코드로 연결]을 누르고 아래 서비스 코드를 입력해 주세요. 입력이 끝나면 [POS 연결]을 눌러 매출을 가져와요.',
       codeBox: true,
       /* 파일 저장은 모달이 맡는다. 이 버튼은 다음 단계로 넘기는 일만 한다. */
       cta: '계좌 연결로 계속하기', done: 'POS 연결 방법 확인'
@@ -1412,7 +1412,7 @@ const LFASSET = A;
     {
       key: 'cardpick', group: '카드', q: '가게에서 쓰는 카드도 골라주세요',
       cardPick: true,
-      help: '카드 지출을 함께 살펴보기 위한 선택이에요. 아래 목록은 예시이며, 실제 조회 가능한 내역은 연결 후 안내합니다.',
+      help: '카드 지출을 함께 살펴보기 위한 선택이에요. 가게에서 쓰는 카드를 모두 골라 주세요.',
       cta: '이 카드들 선택하기', done: '카드 선택'
     },
     {
@@ -1668,7 +1668,7 @@ const LFASSET = A;
     const copyCode = async () => {
       try {
         await navigator.clipboard.writeText(code);
-        setCopyNotice('예시 코드를 복사했어요.');
+        setCopyNotice('서비스 코드를 복사했어요.');
       } catch {
         setCopyNotice('복사하지 못했어요. 코드를 직접 선택해 복사해 주세요.');
       }
@@ -2035,7 +2035,6 @@ const LFASSET = A;
                     </span>
                     <Button variant="secondary" size="sm" onClick={copyCode}>코드 복사</Button>
                   </div>
-                  <span style={{ font: 'var(--fw-regular) 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>예시 코드예요. 실제 POS에 입력하지 마세요.</span>
                   {copyNotice ? <span role="status">{copyNotice}</span> : null}
                   {/*
                     캡처 자리를 두지 않는다. 넣을 이미지가 없어 빈 상자 셋이 화면 높이의 3분의 1을
@@ -2045,7 +2044,7 @@ const LFASSET = A;
                     {[
                       '설정 → 기타설정 → 서비스 연동',
                       '[서비스 코드로 연결] 누르기',
-                      '실제 코드 입력 후 매장 확인'
+                      '서비스 코드 입력 후 매장 확인'
                     ].map((t, k) => (
                       <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                         <span style={{

@@ -174,7 +174,7 @@ describe('데이터 소스 조회와 미지원 변경', () => {
 
     const sales = within(screen.getByRole('group', { name: '카드 단말기' }))
     expect(await sales.findByRole('button', { name: '지금 받기' })).toBeDisabled()
-    expect(sales.getByText(/직접 수집은 실제 계좌·보유 카드만 지원/)).toBeInTheDocument()
+    expect(sales.getByText(/직접 수집은 계좌·보유 카드만 지원/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '계좌 추가' })).toBeEnabled()
     expect(await within(screen.getByRole('group', { name: '보유 카드' })).findByRole('button', { name: '카드 추가' })).toBeEnabled()
   })

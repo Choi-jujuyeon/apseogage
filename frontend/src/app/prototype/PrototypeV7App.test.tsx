@@ -158,7 +158,12 @@ describe('PrototypeV7App design interactions (readiness fixture; live HTTP gates
 
     expect(screen.getByText('설정 → 기타설정 → 서비스 연동')).toBeInTheDocument()
     expect(screen.getByText('[서비스 코드로 연결] 누르기')).toBeInTheDocument()
-    expect(screen.getByText('실제 코드 입력 후 매장 확인')).toBeInTheDocument()
+    expect(screen.getByText('서비스 코드 입력 후 매장 확인')).toBeInTheDocument()
+    // 실제 연동 안내처럼 읽힌다. 서비스 코드와 복사 버튼은 남는다 (Spec 2026-09-26 §7).
+    expect(screen.getByText('토스 POS를 연결해 주세요')).toBeInTheDocument()
+    expect(screen.getByText('ASG-4821-K9')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '코드 복사' })).toBeInTheDocument()
+    expect(screen.queryByText(/예시|실제 POS|실제 코드|실제 연결에서는/)).not.toBeInTheDocument()
     // 빈 상자 셋이 화면 높이의 3분의 1을 먹고 스크롤을 만들었다 (S15P21A308-466).
     expect(document.querySelectorAll('image-slot')).toHaveLength(0)
   })

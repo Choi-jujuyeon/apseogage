@@ -31,6 +31,19 @@ export const categoryLabels: Record<TransactionCategory, string> = {
   OWNER_WITHDRAWAL: '사장님 출금',
   UNKNOWN: '미분류',
 }
+/* 서버는 POS 매출 적요를 `POS 매출 {결제수단 코드}` 로 만든다 (PosSaleNormalizer).
+   코드만 한국어로 바꾼다. 모르는 코드는 그대로 둔다. */
+const posPaymentMethods: Record<string, string> = {
+  CARD: '카드',
+  CASH: '현금',
+  EASY_PAY: '간편결제',
+  DELIVERY_APP: '배달앱',
+  OTHER: '기타',
+}
+export const readablePosSale = (text: string) =>
+  text.replace(/^POS 매출 ([A-Z_]+)$/, (whole, code: string) =>
+    posPaymentMethods[code] ? `POS 매출 ${posPaymentMethods[code]}` : whole,
+  )
 export type Scope = { businessId: string; storeId: string; contextKey: string }
 export type ListFilters = {
   eventId?: string

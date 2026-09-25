@@ -24,7 +24,7 @@ MENU = (('김치찌개', 9000), ('된장찌개', 9000), ('제육볶음', 10500),
         ('돈까스', 11000), ('비빔밥', 9500), ('불고기정식', 12500))
 EMPLOYEES = (('주방장', '이정훈', 3200000), ('홀 매니저', '김하늘', 2400000), ('파트타임', '최민지', 1300000))
 CARD_NAMES = {'materials': '신한 사업자카드', 'operations': 'KB국민 비즈니스카드'}
-CARD_BILLS = {'materials': '신한카드 대금(식자재)', 'operations': 'KB국민카드 대금'}
+CARD_BILLS = {'materials': '신한카드 대금(식자재)', 'operations': 'KB국민카드 대금(소모품)'}
 
 
 def days(start=START, end=END):

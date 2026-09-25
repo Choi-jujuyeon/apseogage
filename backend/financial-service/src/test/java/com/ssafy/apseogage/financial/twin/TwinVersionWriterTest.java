@@ -228,6 +228,26 @@ class TwinVersionWriterTest {
 	}
 
 	@Test
+	@DisplayName("미분류 건수에 정산 파일의 입금 예정 행을 세지 않는다 — 계좌 미분류는 센다")
+	void unclassifiedCountSkipsSettlementFileExpectation() {
+		insertAccount(BUSINESS, null, 500_000L, "VERIFIED");
+		insertEvent(BUSINESS, 97_500L, "OBSERVED", false);
+		jdbc.update("""
+			INSERT INTO financial.cash_flow_event
+			(business_id,store_id,event_type,direction,amount,flow_status,expected_at,source_type,
+			 affects_cash_balance,is_excluded,is_one_time,category,classification_source,user_confirmed,
+			 review_status,public_id,created_at,updated_at)
+			VALUES (?,NULL,'SETTLEMENT','IN',97500,'EXPECTED',now(),'SETTLEMENT_FILE',true,false,false,
+			 'UNKNOWN','UNCLASSIFIED',false,'NEEDS_REVIEW',?,now(),now())
+			""", BUSINESS, PublicId.generate(PublicId.Prefix.CASH_FLOW_EVENT).value());
+
+		assertThat(coverage.read(TwinScope.shared(BUSINESS)).unclassifiedCount()).isEqualTo(1);
+		var created = writer.create(TwinScope.shared(BUSINESS), "INITIAL_SYNC");
+		assertThat(jdbc.queryForObject("SELECT unclassified_transaction_count FROM financial.financial_twin_version"
+				+ " WHERE twin_version_id=?", Integer.class, created.twinVersionId())).isEqualTo(1);
+	}
+
+	@Test
 	void unsuccessfulMatchingPreservesCountAndExistingVersion() {
 		var expectation = insertSettlement(BUSINESS, STORE, "PENDING");
 		var scope = new TwinScope(BUSINESS, STORE);
