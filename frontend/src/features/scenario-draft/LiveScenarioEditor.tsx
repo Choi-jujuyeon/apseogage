@@ -2,6 +2,7 @@ import { PlanDialog } from '@/features/simulation-history/PlanDialog'
 import { useRecommendations } from './useRecommendations'
 import { storedEffectBands } from '@/features/card-effect/storedEffects'
 import { LiveCardEffects } from '@/features/card-effect/LiveCardEffects'
+import { readRippleBasis } from '@/features/card-effect/rippleBasis'
 import { SimulationExecution } from '@/features/job-status/SimulationExecution'
 import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
@@ -454,6 +455,7 @@ function ScopedEditor({
           months={months}
           scope={scope}
           twinVersion={effectEditor.twinVersion}
+          basis={readRippleBasis(selectedBaseline)}
           busy={state.busy}
           onClose={() => setEffectEditor(null)}
           onReload={() => {
