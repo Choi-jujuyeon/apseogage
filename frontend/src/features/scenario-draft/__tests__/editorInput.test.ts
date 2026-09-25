@@ -46,22 +46,30 @@ it('uses exact confirmed dated months and preserves operating policy during time
     timelineInput(draft as never, ['10월'], { card_1: { starts: [0], len: 1 } }),
   ).toThrow()
 })
-it('uses the canonical persisted operating policy and preserves existing policy metadata', async () => {
+it('uses the V8 shared-ratio policy for both profiles (FR-SCN-027 · BR-046)', async () => {
   const { operatingPolicyInput } = await import('../editorInput')
-  expect(operatingPolicyInput(null, 'KEEP_RESERVE', 30)).toEqual({
+  expect(operatingPolicyInput('KEEP_RESERVE', 30)).toEqual({
     profileType: 'KEEP_RESERVE',
     reserveRatio: 0.3,
-    basis: 'BASELINE_REVENUE',
-    targetMetric: 'MONTH_END_CASH_BALANCE',
-    policyVersion: 'V6_20260908',
+    basis: 'BASELINE_NET_CASHFLOW',
+    targetMetric: 'MONTH_NET_CASHFLOW',
+    policyVersion: 'V8_20260924',
   })
-  expect(operatingPolicyInput(null, 'MAX_REVENUE', 30).reserveRatio).toBeNull()
-  expect(() => operatingPolicyInput(null, 'KEEP_RESERVE', 95)).toThrow()
+  // V8 은 최고 매출형도 비율을 받는다 — null 을 남기지 않는다.
+  expect(operatingPolicyInput('MAX_REVENUE', 30)).toEqual({
+    profileType: 'MAX_REVENUE',
+    reserveRatio: 0.3,
+    basis: 'BASELINE_NET_CASHFLOW',
+    targetMetric: 'MONTH_NET_CASHFLOW',
+    policyVersion: 'V8_20260924',
+  })
+  expect(() => operatingPolicyInput('KEEP_RESERVE', 95)).toThrow()
+  expect(() => operatingPolicyInput('MAX_REVENUE', 95)).toThrow()
 })
 
 it('rejects display labels instead of silently selecting another policy', async () => {
   const { operatingPolicyInput } = await import('../editorInput')
-  expect(() => operatingPolicyInput(null, '지키기형', 30)).toThrow()
+  expect(() => operatingPolicyInput('지키기형', 30)).toThrow()
 })
 
 it('persists only explicit delegation and preserves repeated execution months and allowed range',()=>{

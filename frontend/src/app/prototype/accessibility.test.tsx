@@ -57,6 +57,8 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
   })
 
   it('유형 비율을 키보드로 바꾸고 한계값에서 감소를 막는다', async () => {
+    // V8_20260924 — 비율은 유형 카드 밖 공통 영역에 있다. 조절기는 선택된 유형을
+    // 바꾸지 않는다 (Spec 2026-09-25 §구현 범위 1).
     window.location.hash = 'sim-type'
     const user = userEvent.setup()
     renderPrototype()
@@ -65,11 +67,6 @@ describe('S15P21A308-358 / FE-018-1 핵심 흐름 접근성', () => {
     await user.keyboard('{Enter}{Enter}{Enter}{Enter}')
     expect(decrease).toBeDisabled()
     expect(screen.getByRole('button', { name: '지키기형' })).toHaveAttribute('aria-pressed', 'true')
-    const info = screen.getByRole('button', { name: '이 금액은 어떻게 나왔나요?' })
-    await user.click(info)
-    expect(screen.getByRole('dialog', { name: '이 금액은 어떻게 나왔나요?' })).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    expect(info).toHaveFocus()
   })
 
   it('나비효과 비율을 연속 입력해도 같은 버튼에 포커스를 유지한다', async () => {

@@ -55,22 +55,22 @@ describe('계약 비율은 확인한 것만이다 (BR-046 · prototype-v6 §oper
     expect(reserveRatio(confirmProfile(DEFAULT_OPERATING_POLICY, 'KEEP_RESERVE'))).toBe(0.3)
   })
 
-  it('최고 매출형으로 진행해도 비율은 확인되지 않는다', () => {
+  it('최고 매출형으로 진행해도 비율이 확인된다 (V8 — FR-SCN-027)', () => {
     expect(confirmProfile(DEFAULT_OPERATING_POLICY, 'MAX_REVENUE').reserveRatioConfirmed).toBe(
-      false,
+      true,
     )
   })
 
-  it('최고 매출형의 비율은 null 이다 — 0.30 을 남겨두지 않는다', () => {
+  it('최고 매출형도 확인한 비율을 갖는다 — null 을 남기지 않는다 (V8)', () => {
     const chosen = confirmProfile(policy({ reserveRatioConfirmed: true }), 'MAX_REVENUE')
-    expect(reserveRatio(chosen)).toBeNull()
-    // 표기 퍼센트는 남는다 — 되돌아왔을 때 복원할 값이다.
+    expect(reserveRatio(chosen)).toBe(0.3)
     expect(reservePercent(chosen)).toBe(30)
   })
 
-  it('최고 매출형에 갔다 돌아오면 확인한 비율이 복원된다', () => {
+  it('최고 매출형에 갔다 돌아와도 같은 비율이 남는다 — 두 유형이 값 하나를 공유한다', () => {
     const kept = confirmProfile(DEFAULT_OPERATING_POLICY, 'KEEP_RESERVE', 45)
     const away = confirmProfile(kept, 'MAX_REVENUE')
+    expect(reserveRatio(away)).toBe(0.45)
     expect(reserveRatio(confirmProfile(away, 'KEEP_RESERVE'))).toBe(0.45)
   })
 

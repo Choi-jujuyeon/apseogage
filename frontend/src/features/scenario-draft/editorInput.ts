@@ -96,21 +96,20 @@ export function timelineInput(draft: EditorScenario, months: string[], plans: Da
     moves,
   }
 }
-export function operatingPolicyInput(
-  current: EditorScenario['operatingPolicy'],
-  type: string,
-  percent: number,
-) {
+/**
+ * V8_20260924 — 유보 비율은 두 유형 모두 확인받는다 (FR-SCN-027 · BR-046).
+ * `current` 는 더 이상 펼치지 않는다 — 예전 V6·V7 초안도 이 화면에서 다시 저장하면
+ * 사용자가 비율을 다시 확인한 것이므로 V8 로 올라간다 (Spec 2026-09-25 §핵심 설계 3).
+ */
+export function operatingPolicyInput(type: string, percent: number) {
   if (type !== 'MAX_REVENUE' && type !== 'KEEP_RESERVE') throw Error('운영 유형을 확인해 주세요.')
-  if (type !== 'MAX_REVENUE' && (!Number.isFinite(percent) || percent < 10 || percent > 70))
+  if (!Number.isFinite(percent) || percent < 10 || percent > 70)
     throw Error('남겨둘 비율을 확인해 주세요.')
   return {
-    ...(current ?? {
-      basis: 'BASELINE_REVENUE',
-      targetMetric: 'MONTH_END_CASH_BALANCE',
-      policyVersion: 'V6_20260908',
-    }),
+    basis: 'BASELINE_NET_CASHFLOW' as const,
+    targetMetric: 'MONTH_NET_CASHFLOW' as const,
+    policyVersion: 'V8_20260924' as const,
     profileType: type === 'MAX_REVENUE' ? ('MAX_REVENUE' as const) : ('KEEP_RESERVE' as const),
-    reserveRatio: type === 'MAX_REVENUE' ? null : percent / 100,
+    reserveRatio: percent / 100,
   }
 }

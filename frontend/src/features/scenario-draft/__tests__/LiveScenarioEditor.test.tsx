@@ -342,12 +342,13 @@ it.each(['KEEP_RESERVE', 'MAX_REVENUE'])(
       await userEvent.click(await screen.findByRole('button', { name: '최고 매출형' }))
     await userEvent.click(await screen.findByRole('button', { name: /카드 배치하러 가기/ }))
     await waitFor(() => expect(screen.getByRole('button', { name: /결과 보기/ })).toBeEnabled())
+    // V8 — 두 유형 모두 확인한 비율을 보낸다 (FR-SCN-027 · BR-046).
     expect(writes[0]?.body.operatingPolicy).toEqual({
       profileType,
-      reserveRatio: profileType === 'KEEP_RESERVE' ? 0.3 : null,
-      basis: 'BASELINE_REVENUE',
-      targetMetric: 'MONTH_END_CASH_BALANCE',
-      policyVersion: 'V6_20260908',
+      reserveRatio: 0.3,
+      basis: 'BASELINE_NET_CASHFLOW',
+      targetMetric: 'MONTH_NET_CASHFLOW',
+      policyVersion: 'V8_20260924',
     })
     expect(screen.getAllByText('1.2').length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))

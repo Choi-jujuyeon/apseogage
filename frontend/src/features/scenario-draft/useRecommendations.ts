@@ -52,7 +52,7 @@ export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
   const request = async (type: string) => {
     if (active.current) return
     const percent = (draft.operatingPolicy?.reserveRatio ?? 0.3) * 100
-    const policy = operatingPolicyInput(draft.operatingPolicy, type, percent)
+    const policy = operatingPolicyInput(type, percent)
     const controller = new AbortController()
     active.current = controller
     const fingerprint = identity + JSON.stringify(policy)
