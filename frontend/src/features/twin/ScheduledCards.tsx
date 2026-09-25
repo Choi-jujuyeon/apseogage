@@ -16,7 +16,7 @@ import {
 } from './scheduledView'
 import styles from './twin.module.css'
 
-/** 앞으로 나갈 돈 · 앞으로 들어올 돈 카드 두 장. 행 규칙은 scheduledView.ts 주석 참고. */
+/** 이번 달 나갈 돈 · 들어올 돈 카드 두 장(프로토타입 제목). 행 규칙은 scheduledView.ts 주석 참고. */
 export function ScheduledCards({
   rows,
   recurringOutflows,
@@ -41,13 +41,13 @@ export function ScheduledCards({
   return (
     <div className={styles.scheduleCards}>
       <ScheduledCard
-        title="앞으로 나갈 돈"
+        title="이번 달 나갈 돈"
         direction="OUT"
         rows={outgoing}
         baseDate={baseDate}
         action={<TwinMoreLink onClick={onPlanned}>＋ 예정 추가</TwinMoreLink>}
       />
-      <ScheduledCard title="앞으로 들어올 돈" direction="IN" rows={incoming} baseDate={baseDate} />
+      <ScheduledCard title="들어올 돈" direction="IN" rows={incoming} baseDate={baseDate} />
     </div>
   )
 }
