@@ -96,6 +96,31 @@ public class FinancialContextReader {
 			 ORDER BY 1
 			""";
 
+	/**
+	 * 기간 안의 POS 매출을 월별로 모은다 (Spec 2026-09-26 C4).
+	 *
+	 * <p>{@link #MONTHLY_SQL} 은 {@code affects_cash_balance = TRUE} 만 보므로 POS 매출이
+	 * 빠진다 — 그것이 맞다. POS 매출은 매출 발생 정보이고 현금은 정산 입금으로 들어온다
+	 * (BR-001). 두 값을 한 필드에 더하면 같은 매출을 두 번 센다. 그래서 따로 모아
+	 * {@code posSales} 로만 내보낸다.
+	 *
+	 * <p>같은 Twin 버전의 행만 본다 — 입금 매출과 기준 시점이 어긋나지 않는다.
+	 */
+	private static final String POS_MONTHLY_SQL = """
+			SELECT to_char(
+			         date_trunc('month', cf.occurred_at AT TIME ZONE 'Asia/Seoul'),
+			         'YYYY-MM')                     AS month,
+			       SUM(cf.amount)                   AS total
+			  FROM financial.financial_twin_cash_flow cf
+			 WHERE cf.twin_version_id = :twinVersionId
+			   AND cf.event_type      = 'POS_SALE'
+			   AND cf.affects_cash_balance = FALSE
+			   AND cf.flow_status     = 'OBSERVED'
+			   AND cf.occurred_at    >= :from
+			   AND cf.occurred_at    <  :to
+			 GROUP BY 1
+			""";
+
 	private final JdbcClient jdbcClient;
 
 	public FinancialContextReader(JdbcClient jdbcClient) {
@@ -158,6 +183,19 @@ public class FinancialContextReader {
 			byMonth.computeIfAbsent(row.month(), m -> new Accumulator()).add(row);
 		}
 
+		// POS 만 있고 계좌 흐름이 없는 달은 만들지 않는다. 만들면 그 달의 현금 유입·유출이
+		// 0원으로 확정 수치가 된다 — 계좌 자료가 없는 것이지 0원이 아니다.
+		jdbcClient.sql(POS_MONTHLY_SQL)
+				.param("twinVersionId", twinVersionId)
+				.param("from", start)
+				.param("to", endExclusive)
+				.query((org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+					Accumulator acc = byMonth.get(rs.getString("month"));
+					if (acc != null) {
+						acc.posSales = rs.getLong("total");
+					}
+				});
+
 		List<FinancialContext.Monthly> out = new ArrayList<>();
 		byMonth.forEach((month, acc) -> out.add(acc.toMonthly(month)));
 		return List.copyOf(out);
@@ -203,6 +241,8 @@ public class FinancialContextReader {
 		private boolean sawLaborCost;
 		private long rent;
 		private boolean sawRent;
+		/** POS 매출. POS 행이 없는 달은 {@code null} — 0원 매출로 읽히지 않게 한다. */
+		private Long posSales;
 
 		void add(Row row) {
 			if ("IN".equals(row.direction())) {
@@ -253,7 +293,8 @@ public class FinancialContextReader {
 					// 채우면 근거 없는 수치가 답변에 들어간다.
 					!sawSales || sales == 0
 							? null
-							: Math.round(materialCost * 1000.0 / sales) / 10.0);
+							: Math.round(materialCost * 1000.0 / sales) / 10.0,
+					posSales);
 		}
 	}
 

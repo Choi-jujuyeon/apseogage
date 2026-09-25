@@ -3,6 +3,8 @@ package com.ssafy.apseogage.simulation.ai.chat.domain;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
+import com.ssafy.apseogage.simulation.ai.whatif.domain.AnswerAction;
+import com.ssafy.apseogage.simulation.ai.whatif.domain.BalanceChart;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +32,9 @@ import java.util.Set;
  *                          처럼 틀린 출처가 붙었다 ({@code FR-AI-018})
  * @param citedMetricCodes  답변 문장이 <b>실제로 인용한</b> 지표 코드. 화면이 이것을
  *                          먼저 보이고 나머지를 접는다
+ * @param chart             가정 계산의 월말 잔액 그래프 (Spec 2026-09-26 §E). 없으면 {@code null}.
+ *                          <b>문장이 폐기돼도 남는다</b> — 값이 전부 Engine 결과다
+ * @param actions           답변 아래 버튼. 화면 이동뿐이다 (FR-AI-020)
  */
 public record ChatAnswer(
 		AnswerStatus status,
@@ -42,10 +47,22 @@ public record ChatAnswer(
 		List<String> followUpQuestions,
 		String notice,
 		Map<String, List<String>> metricSources,
-		Set<String> citedMetricCodes) {
+		Set<String> citedMetricCodes,
+		BalanceChart chart,
+		List<AnswerAction> actions) {
+
+	/** 그래프·버튼이 없는 답변. 기존 팩터리가 쓴다. */
+	public ChatAnswer(AnswerStatus status, String answer, List<SummaryMetric> metrics,
+			List<AnswerSource> sources, ToolBasis basis, List<ToolResult.Warning> warnings,
+			List<String> limitations, List<String> followUpQuestions, String notice,
+			Map<String, List<String>> metricSources, Set<String> citedMetricCodes) {
+		this(status, answer, metrics, sources, basis, warnings, limitations, followUpQuestions, notice,
+				metricSources, citedMetricCodes, null, List.of());
+	}
 
 	public ChatAnswer {
 		Objects.requireNonNull(status, "status");
+		actions = List.copyOf(Objects.requireNonNullElse(actions, List.of()));
 		metricSources = Map.copyOf(Objects.requireNonNullElse(metricSources, Map.of()));
 		citedMetricCodes = Set.copyOf(Objects.requireNonNullElse(citedMetricCodes, Set.of()));
 		metrics = List.copyOf(Objects.requireNonNullElse(metrics, List.of()));
@@ -77,7 +94,7 @@ public record ChatAnswer(
 		merged.addAll(limitations);
 		return new ChatAnswer(status, answer, metrics, sources, basis,
 				warnings, List.copyOf(merged), followUpQuestions, notice,
-				metricSources, citedMetricCodes);
+				metricSources, citedMetricCodes, chart, actions);
 	}
 
 	/**
@@ -90,7 +107,17 @@ public record ChatAnswer(
 			Map<String, List<String>> sourcesByMetric, Set<String> cited) {
 
 		return new ChatAnswer(status, answer, metrics, sources, basis,
-				warnings, limitations, followUpQuestions, notice, sourcesByMetric, cited);
+				warnings, limitations, followUpQuestions, notice, sourcesByMetric, cited, chart, actions);
+	}
+
+	/**
+	 * 가정 계산의 그래프와 버튼을 붙인다 (Spec 2026-09-26 §E).
+	 *
+	 * <p>판정과 무관하게 붙인다 — 문장이 폐기돼도 그래프는 Engine 값이라 그대로 보여 준다.
+	 */
+	public ChatAnswer withWhatIf(BalanceChart balanceChart, List<AnswerAction> buttons) {
+		return new ChatAnswer(status, answer, metrics, sources, basis, warnings, limitations,
+				followUpQuestions, notice, metricSources, citedMetricCodes, balanceChart, buttons);
 	}
 
 	/** 검증을 통과한 답변. */

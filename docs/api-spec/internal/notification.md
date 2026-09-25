@@ -37,7 +37,7 @@
 | `X-User-Id` | O | Auth로 확인한 양수 64비트 정수 |
 | `X-Business-Id` | O | Auth로 확인한 선택 사업장의 양수 64비트 정수 |
 | `X-Request-Id` | O | Gateway가 검증/발급한 UUID |
-| `X-Internal-Caller` | O | 정확히 `gateway` |
+| `X-Internal-Caller` | O | `gateway`. **예외 하나** — `simulation` 은 `NOTI-I01`(`GET /internal/alerts`, `GET /internal/alerts/{alertId}`)만 부를 수 있다 (2026-09-26, 아래 절) |
 | `Content-Type` | body가 있는 요청 | `application/json` |
 
 사업장 전체 알림이므로 `X-Store-Id`는 범위를 결정하지 않는다. JWT·쿠키·공유키를 전달하지 않는다.
@@ -323,3 +323,19 @@ Gateway는 각 enum·단위 조합·JSON 토큰을 검사하며 잘못된 내부
 잘못된 설정 값은 수신하지 않는다. Cooldown은 사용자/사업장/매장/유형/scopeKey별 24시간이다.
 자세한 원천 계약은 Event Contract의 BE-045 ANOMALY_DETECTED 절을 따른다. 이는 계약·로컬 구현
 범위이며 공유 배포·브라우저 픽셀 인수 완료를 뜻하지 않는다.
+
+## 2026-09-26 · 챗봇 최근 알림 조회 (NOTI-I01 소비자 추가)
+
+Spec `docs/specs/2026-09-26-ai-chat-demo-upgrade.md` C2. 챗봇의 읽기 전용 Tool `ALERT_READ`
+(Simulation)가 "어제 매출 왜 줄었어?" 에 답하려고 최근 알림을 읽는다. `notification` 스키마를
+직접 조회하지 않는다 (CLAUDE.md §6).
+
+| 항목 | 값 |
+|---|---|
+| 호출자 | Simulation (`X-Internal-Caller: simulation`) |
+| 허용 | `GET /internal/alerts?size=5&sort=createdAt,desc`, `GET /internal/alerts/{alertId}` (비교 기준 `detector.baselineWindow` 확인용, 최근 3건까지) |
+| 거절 (`401`) | `PATCH`/`POST read-all`/Preference 전부 — 챗봇은 읽음 상태·설정을 바꾸지 않는다 (FR-AI-020) |
+| 범위 | 다른 호출과 같다. `X-User-Id`·`X-Business-Id` 는 Gateway 가 검증해 Simulation 에 넘긴 요청 문맥이고, 같은 수신자 범위가 적용된다 |
+
+응답 모양은 바뀌지 않는다. Simulation 은 `type`·`severity`·`title`·`createdAt`·`previousValue.amount`·
+`currentValue.amount`·`changeRate`·`detector.baselineWindow` 만 옮기고 `body`·`causeEventIds`·`dedupKey` 는 버린다.

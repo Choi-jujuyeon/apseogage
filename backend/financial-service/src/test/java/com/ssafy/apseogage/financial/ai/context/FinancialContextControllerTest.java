@@ -98,7 +98,7 @@ class FinancialContextControllerTest {
 				8_700_000L,
 				List.of(new FinancialContext.Monthly("2026-08",
 						40_000_000L, 38_760_000L, 1_240_000L,
-						32_400_000L, 8_262_000L, 5_400_000L, 2_200_000L, 25.5)),
+						32_400_000L, 8_262_000L, 5_400_000L, 2_200_000L, 25.5, 33_100_000L)),
 				3, 0);
 	}
 
@@ -121,6 +121,7 @@ class FinancialContextControllerTest {
 					.andExpect(jsonPath("$.monthly[0].month").value("2026-08"))
 					.andExpect(jsonPath("$.monthly[0].netCashFlow").value(1240000))
 					.andExpect(jsonPath("$.monthly[0].materialCostRatio").value(25.5))
+					.andExpect(jsonPath("$.monthly[0].posSales").value(33100000))
 					.andExpect(jsonPath("$.currentCashBalance").value(8700000))
 					.andExpect(jsonPath("$.coverage.unclassifiedTransactionCount").value(3));
 		}

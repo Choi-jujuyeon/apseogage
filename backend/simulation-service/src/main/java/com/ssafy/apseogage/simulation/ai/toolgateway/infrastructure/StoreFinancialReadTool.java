@@ -175,6 +175,8 @@ public class StoreFinancialReadTool implements ReadOnlyTool {
 		row.put("cashOut", m.cashOut());
 		row.put("netCashFlow", m.netCashFlow());
 		row.put("sales", m.sales());
+		// POS 매출. 입금(sales)과 다른 축이다 — 합치지 않는다 (BR-001, Spec 2026-09-26 C4).
+		row.put("posSales", m.posSales());
 		row.put("materialCost", m.materialCost());
 		row.put("laborCost", m.laborCost());
 		row.put("rent", m.rent());
@@ -245,7 +247,9 @@ public class StoreFinancialReadTool implements ReadOnlyTool {
 			Long materialCost,
 			Long laborCost,
 			Long rent,
-			Double materialCostRatio) {
+			Double materialCostRatio,
+			/** POS 매출 합계. POS 자료가 없는 달은 {@code null} 이다. */
+			Long posSales) {
 	}
 
 	private record Coverage(int unclassifiedTransactionCount, int unmatchedSettlementCount) {

@@ -53,6 +53,8 @@ public record FinancialContextResponse(
 	 * @param rent              `RENT` event_type 이 없으면 {@code null}
 	 * @param materialCostRatio 재료비 비중. <b>매출이 없거나 0이면 {@code null}</b> — 억지로 0을
 	 *                          채우면 근거 없는 수치가 답변에 들어간다
+	 * @param posSales          POS 매출 합계. {@code sales}(계좌 입금 기준)와 합치지 않는다 (BR-001).
+	 *                          POS 자료가 없는 달은 {@code null}
 	 */
 	public record Monthly(
 			String month,
@@ -63,7 +65,8 @@ public record FinancialContextResponse(
 			Long materialCost,
 			Long laborCost,
 			Long rent,
-			Double materialCostRatio) {
+			Double materialCostRatio,
+			Long posSales) {
 	}
 
 	/**
@@ -83,7 +86,7 @@ public record FinancialContextResponse(
 				c.monthly().stream()
 						.map(m -> new Monthly(m.month(), m.cashIn(), m.cashOut(), m.netCashFlow(),
 								m.sales(), m.materialCost(), m.laborCost(), m.rent(),
-								m.materialCostRatio()))
+								m.materialCostRatio(), m.posSales()))
 						.toList(),
 				c.currentCashBalance(),
 				new Coverage(c.unclassifiedCount(), c.unmatchedCount()));

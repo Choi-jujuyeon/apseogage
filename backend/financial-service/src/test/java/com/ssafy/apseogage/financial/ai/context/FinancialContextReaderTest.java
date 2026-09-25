@@ -155,6 +155,43 @@ class FinancialContextReaderTest {
 	}
 
 	@Nested
+	@DisplayName("POS 매출은 입금 매출과 다른 축이다 (BR-001, Spec 2026-09-26 C4)")
+	class PosSales {
+
+		@Test
+		@DisplayName("잔액에 영향 없는 POS_SALE 합계가 posSales 로 따로 나온다 — sales·cashIn 에 섞이지 않는다")
+		void posSalesSeparateFromDeposits() {
+			flow("IN", "SALES", "BANK_TRANSACTION", 30_000_000L, kst(8, 15, 12));
+			flow("IN", "SALES", "POS_SALE", 20_000_000L, "OBSERVED", false, kst(8, 10, 0));
+			flow("IN", "SALES", "POS_SALE", 13_100_000L, "OBSERVED", false, kst(8, 11, 0));
+			// 예정 POS 는 실적이 아니다.
+			flow("IN", "SALES", "POS_SALE", 99_000_000L, "EXPECTED", false, kst(8, 29, 0));
+
+			FinancialContext.Monthly m = august(read());
+
+			assertThat(m.posSales()).isEqualTo(33_100_000L);
+			assertThat(m.sales()).isEqualTo(30_000_000L);
+			assertThat(m.cashIn()).isEqualTo(30_000_000L);
+		}
+
+		@Test
+		@DisplayName("POS 자료가 없으면 null 이다 — 0원 매출로 읽히지 않는다")
+		void noPosIsNull() {
+			flow("IN", "SALES", "BANK_TRANSACTION", 30_000_000L, kst(8, 15, 12));
+
+			assertThat(august(read()).posSales()).isNull();
+		}
+
+		@Test
+		@DisplayName("계좌 흐름이 없는 달은 POS 만으로 만들지 않는다 — 현금 유입 0원이 확정 수치가 된다")
+		void posOnlyMonthNotCreated() {
+			flow("IN", "SALES", "POS_SALE", 20_000_000L, "OBSERVED", false, kst(7, 10, 0));
+
+			assertThat(read().monthly()).isEmpty();
+		}
+	}
+
+	@Nested
 	@DisplayName("확정 실적만 집계한다 (FR-NORM-002)")
 	class ObservedOnly {
 

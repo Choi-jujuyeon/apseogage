@@ -251,3 +251,8 @@ Thumbs.db:encryptable
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# ------------------------------------------------------------
+# 서울시 상권 CSV (docs/runbooks/commercial-area-load.md) — 공개 원자료지만 수백 MB 다
+# ------------------------------------------------------------
+infra/commercial-area/

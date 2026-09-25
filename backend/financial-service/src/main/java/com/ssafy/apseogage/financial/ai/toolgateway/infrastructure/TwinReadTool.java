@@ -5,12 +5,17 @@ import com.ssafy.apseogage.financial.ai.toolgateway.domain.ReadOnlyTool;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput;
+import com.ssafy.apseogage.financial.twin.domain.BaselineProjection;
+import com.ssafy.apseogage.financial.twin.infrastructure.TwinBaselineRepository;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.ToLongFunction;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -109,8 +114,12 @@ public class TwinReadTool implements ReadOnlyTool {
 
 	private final JdbcClient jdbcClient;
 
-	public TwinReadTool(JdbcClient jdbcClient) {
+	/** 최근 1년 요약의 근거 — 요약 리포트 화면이 그리는 동결 진단 그 자체다. */
+	private final TwinBaselineRepository baselines;
+
+	public TwinReadTool(JdbcClient jdbcClient, TwinBaselineRepository baselines) {
 		this.jdbcClient = jdbcClient;
+		this.baselines = baselines;
 	}
 
 	@Override
@@ -120,7 +129,8 @@ public class TwinReadTool implements ReadOnlyTool {
 
 	@Override
 	public Map<String, Object> read(AiRequestContext context, Map<String, String> params) {
-		YearMonth month = YearMonth.parse(params.get("month"));
+		boolean year = "YEAR".equals(params.get("period"));
+		YearMonth month = year ? null : YearMonth.parse(params.get("month"));
 
 		Optional<VersionRow> found = jdbcClient.sql(VERSION_SQL)
 				.param("businessId", context.businessId())
@@ -146,9 +156,105 @@ public class TwinReadTool implements ReadOnlyTool {
 		}
 
 		VersionRow version = found.get();
+		if (year) {
+			// 동결 진단이 없는 버전(Baseline 이전)은 1년 요약의 근거가 없다 → TWIN_NOT_READY.
+			return baselines.find(version.twinVersionId())
+					.map(BaselineProjection::diagnostic)
+					.filter(d -> d != null && !d.analyzedMonths().isEmpty())
+					.map(d -> yearAggregate(version, d))
+					.orElse(Map.of());
+		}
 		rejectFutureMonth(month, version.asOfAt());
 
 		return aggregate(version, month);
+	}
+
+	/**
+	 * 최근 1년(분석 기간 12개월) 집계 (OQ-065).
+	 *
+	 * <p><b>새로 계산하지 않는다.</b> 요약 리포트 화면이 보여주는 동결 진단
+	 * ({@code diagnostic.analyzedMonths})의 값을 그대로 옮기고, 합계는 화면과 같은 방식
+	 * (월별 합)으로만 낸다. 요약의 숫자와 화면의 숫자가 같아야 한다 (FR-AI-022).
+	 *
+	 * <ul>
+	 *   <li>합계 — 화면처럼 <b>모든 달에 현금 근거가 있을 때만</b> 낸다. 한 달이라도 모르면
+	 *       화면이 합계를 비워 두는데 요약만 말하면 안 된다
+	 *   <li>월평균 — 동결 진단의 {@code monthlyAverage*}(완결 월 창)를 그대로 쓴다
+	 *   <li>최고·최저 달 — 자료가 온전한({@code AVAILABLE}) 달 중에서만, 2개월 이상일 때만 고른다.
+	 *       진행 중인 이번 달이 늘 "가장 적은 달" 이 되면 거짓 비교다
+	 *   <li>잔액 — 화면처럼 잔액 근거가 온전할 때만
+	 * </ul>
+	 */
+	private static Map<String, Object> yearAggregate(VersionRow version, BaselineProjection.Diagnostic d) {
+		List<BaselineProjection.ActualMonth> months = d.analyzedMonths();
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("period", "YEAR");
+		payload.put("fromMonth", months.getFirst().month());
+		payload.put("month", months.getLast().month());
+
+		if (months.stream().allMatch(TwinReadTool::hasCashEvidence)) {
+			long in = 0L;
+			long out = 0L;
+			for (BaselineProjection.ActualMonth m : months) {
+				in = Math.addExact(in, m.cashIn());
+				out = Math.addExact(out, m.cashOut());
+			}
+			payload.put("yearCashIn", in);
+			payload.put("yearCashOut", out);
+			payload.put("yearNetCashFlow", Math.subtractExact(in, out));
+		}
+
+		List<BaselineProjection.ActualMonth> window = d.completedComparisonMonths();
+		if (!window.isEmpty()) {
+			payload.put("averageFromMonth", window.getFirst().month());
+			payload.put("averageToMonth", window.getLast().month());
+			payload.put("monthlyAverageCashIn", d.monthlyAverageCashIn());
+			payload.put("monthlyAverageCashOut", d.monthlyAverageCashOut());
+			payload.put("monthlyAverageNetCashFlow", d.monthlyAverageNetCashFlow());
+		}
+
+		List<BaselineProjection.ActualMonth> complete = months.stream()
+				.filter(m -> m.dataStatus() == BaselineInput.Coverage.AVAILABLE)
+				.toList();
+		if (complete.size() >= 2) {
+			pick(payload, "bestCashIn", complete, BaselineProjection.ActualMonth::cashIn, true);
+			pick(payload, "worstCashIn", complete, BaselineProjection.ActualMonth::cashIn, false);
+			pick(payload, "bestNetCashFlow", complete, BaselineProjection.ActualMonth::netCashFlow, true);
+			pick(payload, "worstNetCashFlow", complete, BaselineProjection.ActualMonth::netCashFlow, false);
+		}
+
+		payload.put("currentCashBalance",
+				d.cashBalanceCoverage() == BaselineInput.Coverage.AVAILABLE ? d.currentCashBalance() : null);
+		payload.put("twinVersion", version.versionNo());
+		payload.put("asOf", kst(version.asOfAt()));
+		payload.put("sourceSyncedAt", kst(version.sourceSyncedAt()));
+		payload.put("confidenceLevel", version.confidenceLevel());
+		payload.put("dataCoverageDays", version.dataCoverageDays());
+		payload.put("unclassifiedTransactionCount", version.unclassifiedCount());
+		payload.put("unmatchedSettlementCount", version.unmatchedCount());
+		return payload;
+	}
+
+	/** 가장 큰(작은) 달. 같으면 앞선 달이다 — 같은 Twin 에서 답이 흔들리지 않는다. */
+	private static void pick(
+			Map<String, Object> payload, String key, List<BaselineProjection.ActualMonth> months,
+			ToLongFunction<BaselineProjection.ActualMonth> value, boolean highest) {
+
+		BaselineProjection.ActualMonth chosen = months.getFirst();
+		for (BaselineProjection.ActualMonth m : months) {
+			long v = value.applyAsLong(m);
+			long c = value.applyAsLong(chosen);
+			if (highest ? v > c : v < c) {
+				chosen = m;
+			}
+		}
+		payload.put(key, value.applyAsLong(chosen));
+		payload.put(key + "Month", chosen.month());
+	}
+
+	/** 화면({@code TwinViewService})과 같은 기준 — 근거 없는 달은 0원이 아니라 모름이다. */
+	private static boolean hasCashEvidence(BaselineProjection.ActualMonth m) {
+		return m.dataStatus() == BaselineInput.Coverage.AVAILABLE || m.cashIn() != 0 || m.cashOut() != 0;
 	}
 
 	/**

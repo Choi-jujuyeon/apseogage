@@ -462,6 +462,7 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 | monthly[].cashIn / cashOut / netCashFlow | 확정 실적 (`OBSERVED`만) | number |
 | monthly[].sales / materialCost / laborCost / rent | 주요 항목. 산출 기준은 아래 표. **그 분류의 거래가 기간 안에 한 건도 없으면 `null`** | number \| null |
 | monthly[].materialCostRatio | 재료비 비중. 매출이 없거나 0이면 `null` | number \| null |
+| monthly[].posSales | POS 매출 합계 (2026-09-26 추가, Spec `2026-09-26-ai-chat-demo-upgrade` C4). `sales`(계좌 입금 기준)와 **다른 축**이며 더하지 않는다 (BR-001). POS 자료가 없는 달은 `null`. 계좌 흐름이 없는 달은 POS 만으로 만들지 않는다 | number \| null |
 
 > **`0`과 `null`은 다르다** (`S15P21A308-447`). `0`은 "분류된 거래가 있고 합이 0"이고, `null`은 "그 분류의 거래를 한 건도 보지 못했다"이다.
 >
@@ -502,6 +503,7 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 | `materialCost` | `category = 'MATERIAL_COST'` | |
 | `laborCost` | `category = 'PAYROLL'` | 분류 체계에 `LABOR_COST`는 없다 |
 | `rent` | `event_type = 'RENT'` | 분류 체계에 `RENT`는 없다. **`FIXED_OPEX`의 부분집합이다** |
+| `posSales` | `event_type = 'POS_SALE'` · `affects_cash_balance = FALSE` · `OBSERVED` | 같은 Twin 버전의 POS 일매출 합. 현금 유입(`cashIn`)에 들어가지 않는다 |
 
 > [!WARNING]
 > `rent`는 `fixedOpex`에 이미 포함된 금액이므로 **주요 항목을 더해서 총비용을 만들면 임대료가 두 번 세어진다.** 소비자는 합계가 필요하면 `cashOut`을 쓴다. 확정 수치를 그대로만 인용하는 규칙(`FR-AI-010`)이 이 오류를 막는다.
@@ -565,13 +567,17 @@ GET /internal/stores/{storeId}/financial-context?from={ISO_DATE}&to={ISO_DATE}
 ### 1. Request
 
 ```
-GET /internal/stores/{storeId}/diagnostics/summary?month={YYYY-MM}
+GET /internal/stores/{storeId}/diagnostics/summary?month={YYYY-MM}&period={MONTH|YEAR}
 ```
 
 | 항목 | 필수 | 내용 |
 |---|---|---|
 | `storeId` | O | 매장 ID. **`X-Store-Id` 와 일치해야 한다** |
-| `month` | | `YYYY-MM`. 없으면 현재 월 (KST) |
+| `month` | | `YYYY-MM`. 없으면 현재 월 (KST). `period=YEAR` 이면 쓰지 않는다 |
+| `period` | | `MONTH`(기본) / `YEAR` — 최근 1년(Twin 분석 기간) 요약 (2026-09-26, `OQ-065`). 다른 값은 `400` |
+
+응답은 (사업장, 매장, Twin 버전, `period`, `month`) 단위로 `financial.diagnostics_summary_cache`(V42)에 캐시한다.
+`UNAVAILABLE` 은 담지 않는다. 상세는 공개 계약 `AI-15` §6.
 
 헤더: `X-User-Id`·`X-Business-Id`·`X-Store-Id`·`X-Request-Id`·`X-Internal-Caller` (§13.2)
 

@@ -39,6 +39,7 @@
 | [`SIM-I06`](#sim-i06-동결-기본-예상-조회) | 카드 없는 기본 예상 계산 상태·결과 | Gateway | `REVIEW` · 2026-09-17 사용자 승인 구현 |
 | [`SIM-I07`](#sim-i07-동결-기본-예상-재시도) | 실패한 같은 입력 계산 재시도 | Gateway | `REVIEW` · 2026-09-17 사용자 승인 구현 |
 | [`SIM-I05`](#sim-i05-카드-나비효과-정성-추천) | 카드 나비효과 정성 추천 (CARD-10 내부 경로) | Gateway | `REVIEW` |
+| [`SIM-I08`](#sim-i08-서울-상권-자료-적재-트리거) | 서울 상권 자료 적재 (API·CSV) | 운영자 | `구현됨` · 2026-09-26 |
 | [`CARD-I01`](#card-i01-기본-카드-프리셋-조회) | 기본 카드 프리셋 조회 (CARD-01 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I02`](#card-i02-카드-추가) | 카드 추가 (CARD-02 내부 경로) | Gateway | `REVIEW` |
 | [`CARD-I03`](#card-i03-카드-수정비활성잠금) | 카드 수정·비활성·잠금 (CARD-03 내부 경로) | Gateway | `REVIEW` |
@@ -453,6 +454,53 @@ PUT /internal/businesses/{businessId}/commercial-profile
 
 기준 지역·업종은 `AI-11` 요청에서도 받지 않는다. 클라이언트가 실어 보낸 값을 서버가
 검증할 수 없는데 그 값이 답변의 근거(`sources[].region`)로 남기 때문이다(`BR-045`).
+
+## [SIM-I08] 서울 상권 자료 적재 트리거
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `구현됨` (2026-09-26) |
+| 제공 | Simulation Service (`api` 프로파일) |
+| 소비 | **운영자만** — 컨테이너 안에서 호출한다. Gateway 프록시·공개 API 없음 |
+| 근거 | `docs/specs/2026-09-26-ai-chat-demo-upgrade.md` §D · `docs/specs/2026-09-16-commercial-area-external-source.md` |
+| 절차 | `docs/runbooks/commercial-area-load.md` |
+
+```
+POST /internal/commercial-area/loads
+X-Internal-Caller: operator        (필수. 누락이면 401)
+Content-Type: application/json
+
+{ "yearQuarter": "20252", "source": "CSV" }
+```
+
+| 필드 | 설명 | 타입 |
+|---|---|---|
+| `yearQuarter` | 기준 분기. 원자료의 `STDR_YYQU_CD` (`20252` = 2025년 2분기) | string(5), 필수 |
+| `source` | `API`(기본, 서울 열린데이터광장 OpenAPI · `SEOUL_OPEN_DATA_API_KEY` 필요) 또는 `CSV` | enum |
+
+`CSV`는 **요청으로 경로를 받지 않는다.** `apseogage.commercial-area.csv-dir`(기본 `/data/commercial-area`,
+compose 가 읽기 전용으로 붙인다)의 고정 파일 두 개만 읽는다 — `서울시 상권분석서비스(점포-행정동).csv`,
+`서울시 상권분석서비스(추정매출-행정동).csv`. 인코딩은 cp949(UTF-8 BOM 판본도 읽는다). 열 이름을
+OpenAPI 필드로 바꿔 **API 경로와 같은 매핑**(`CommercialAreaIngestor`)으로 적재한다. 점포수(평균의 분모)는
+`유사_업종_점포_수`(= `SIMILR_INDUTY_STOR_CO`), 판본에 따라 `전체_점포_수`다.
+
+**멱등이다.** 같은 분기를 다시 적재하면 `(행정동, 업종, 분기)` UNIQUE 로 덮어쓴다. 행 수는 늘지 않는다.
+
+`200`:
+
+```json
+{ "yearQuarter": "20252", "source": "CSV", "applied": 42517 }
+```
+
+`applied=0`이면 그 분기 자료가 없다.
+
+| HTTP | code | 조건 |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | 분기 형식 오류, 모르는 `source`, CSV 파일 없음·필요한 열 없음 |
+| `401` | `UNAUTHORIZED` | `X-Internal-Caller` 누락 |
+| `503` | `SERVICE_UNAVAILABLE` | `API`인데 인증키 미설정, 또는 제공 기관 호출 실패 — `CSV`로 적재하라고 안내한다 |
+
+인증키는 응답·로그·예외 메시지에 남기지 않는다(CLAUDE.md §9).
 
 ## [SIM-I06] 동결 기본 예상 조회
 

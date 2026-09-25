@@ -8,6 +8,7 @@ import com.ssafy.apseogage.gateway.common.api.PublicId.Prefix;
 import com.ssafy.apseogage.gateway.common.error.BusinessException;
 import com.ssafy.apseogage.gateway.common.error.ErrorCode;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -129,9 +130,12 @@ public class AiGatewayController {
 			@PathVariable String businessId,
 			@PathVariable String storeId,
 			@RequestParam(required = false) String month,
+			@Parameter(description = "요약 기간. 없으면 MONTH. YEAR 는 최근 1년(Twin 분석 기간) 요약이며 month 를 쓰지 않는다",
+					schema = @Schema(allowableValues = {"MONTH", "YEAR"}))
+			@RequestParam(required = false) String period,
 			HttpServletRequest request) {
 
-		return client.diagnosticsSummary(scope(request, businessId, storeId), month(month));
+		return client.diagnosticsSummary(scope(request, businessId, storeId), month(month), period(period));
 	}
 
 	// ─────────────────────────────────────────────────────────
@@ -179,6 +183,17 @@ public class AiGatewayController {
 			return null;
 		}
 		if (!value.matches("\\d{4}-\\d{2}")) {
+			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+		}
+		return value;
+	}
+
+	/** {@code MONTH} · {@code YEAR} 만 내부 질의로 넘긴다. 다른 값은 하류에 닿기 전에 {@code 400} 이다. */
+	private static String period(String value) {
+		if (value == null) {
+			return null;
+		}
+		if (!value.equals("MONTH") && !value.equals("YEAR")) {
 			throw new BusinessException(ErrorCode.VALIDATION_ERROR);
 		}
 		return value;

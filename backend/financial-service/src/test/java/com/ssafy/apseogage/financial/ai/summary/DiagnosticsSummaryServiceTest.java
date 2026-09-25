@@ -13,6 +13,7 @@ import com.ssafy.apseogage.financial.ai.summary.application.SummaryVerifier;
 import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.SafeContext;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryPeriod;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryStatus;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.CapabilityCode;
@@ -525,7 +526,12 @@ class DiagnosticsSummaryServiceTest {
 					.extracting(java.lang.reflect.RecordComponent::getName)
 					.containsExactlyInAnyOrder("month", "metrics", "unclassifiedCount",
 							"unmatchedCount", "dataCoverageDays", "confidenceLevel",
-							"mismatched", "retry");
+							"mismatched", "retry", "period");
+			// period 는 MONTH·YEAR 두 값뿐인 enum 이다 — 자유 텍스트를 실을 자리가 아니다.
+			assertThat(SafeContext.class.getRecordComponents())
+					.filteredOn(c -> c.getName().equals("period"))
+					.extracting(java.lang.reflect.RecordComponent::getType)
+					.containsExactly(SummaryPeriod.class);
 			// retry는 값이나 원문을 담지 않는 내부 호출 상태이며 HTTP 본문에는 싣지 않는다.
 			assertThat(SafeContext.class.getRecordComponents())
 					.filteredOn(c -> c.getName().equals("retry"))
@@ -564,6 +570,119 @@ class DiagnosticsSummaryServiceTest {
 
 			// 같은 출처라서 LLM 이 값을 바꾸면 반드시 잡힌다.
 			assertThat(captured.get().metrics()).isEqualTo(result.metrics());
+			assertThat(captured.get().period()).isEqualTo(SummaryPeriod.MONTH);
+		}
+	}
+
+	@Nested
+	@DisplayName("최근 1년 요약 (OQ-065)")
+	class Year {
+
+		/** {@code TwinReadTool} 의 YEAR payload 모양. */
+		private static Map<String, Object> yearPayload() {
+			Map<String, Object> p = new LinkedHashMap<>();
+			p.put("period", "YEAR");
+			p.put("fromMonth", "2025-10");
+			p.put("month", "2026-09");
+			p.put("yearCashIn", 120_000_000L);
+			p.put("yearCashOut", 110_000_000L);
+			p.put("yearNetCashFlow", 10_000_000L);
+			p.put("averageFromMonth", "2025-09");
+			p.put("averageToMonth", "2026-08");
+			p.put("monthlyAverageCashIn", 10_000_000L);
+			p.put("monthlyAverageCashOut", 9_200_000L);
+			p.put("monthlyAverageNetCashFlow", 800_000L);
+			p.put("bestCashIn", 14_000_000L);
+			p.put("bestCashInMonth", "2026-03");
+			p.put("worstCashIn", 7_000_000L);
+			p.put("worstCashInMonth", "2026-01");
+			p.put("bestNetCashFlow", 2_500_000L);
+			p.put("bestNetCashFlowMonth", "2026-03");
+			p.put("worstNetCashFlow", -1_200_000L);
+			p.put("worstNetCashFlowMonth", "2026-01");
+			p.put("currentCashBalance", 8_700_000L);
+			p.put("twinVersion", 18L);
+			p.put("asOf", OffsetDateTime.of(2026, 9, 22, 9, 0, 0, 0, ZoneOffset.ofHours(9)));
+			p.put("sourceSyncedAt", OffsetDateTime.of(2026, 9, 22, 8, 55, 0, 0, ZoneOffset.ofHours(9)));
+			p.put("confidenceLevel", "LOW");
+			p.put("dataCoverageDays", 365);
+			p.put("unclassifiedTransactionCount", 0);
+			p.put("unmatchedSettlementCount", 0);
+			return p;
+		}
+
+		@Test
+		@DisplayName("metrics 는 payload 값 그대로이고 최고·최저 달 지표의 기간은 그 달이다")
+		void metricsComeFromPayload() {
+			DiagnosticsSummary result = withoutGenerator(yearPayload()).summarizeYear(CONTEXT);
+
+			assertThat(result.month()).isEqualTo(YearMonth.of(2026, 9));
+			assertThat(result.metrics()).extracting(m -> m.code()).containsExactly(
+					"YEAR_CASH_IN", "YEAR_CASH_OUT", "YEAR_NET_CASH_FLOW",
+					"MONTHLY_AVERAGE_CASH_IN", "MONTHLY_AVERAGE_CASH_OUT", "MONTHLY_AVERAGE_NET_CASH_FLOW",
+					"BEST_CASH_IN_MONTH", "WORST_CASH_IN_MONTH",
+					"BEST_NET_CASH_FLOW_MONTH", "WORST_NET_CASH_FLOW_MONTH",
+					"CURRENT_CASH_BALANCE", "UNCLASSIFIED_TRANSACTION_COUNT",
+					"UNMATCHED_SETTLEMENT_COUNT", "DATA_COVERAGE_DAYS");
+			assertThat(MetricAssembler.valueOf(result.metrics(), "YEAR_NET_CASH_FLOW"))
+					.isEqualByComparingTo("10000000");
+			var best = result.metrics().stream().filter(m -> m.code().equals("BEST_CASH_IN_MONTH")).findFirst().orElseThrow();
+			assertThat(best.label()).contains("2026년 3월");
+			assertThat(best.from()).isEqualTo(java.time.LocalDate.of(2026, 3, 1));
+			assertThat(best.to()).isEqualTo(java.time.LocalDate.of(2026, 3, 31));
+			var total = result.metrics().getFirst();
+			assertThat(total.from()).isEqualTo(java.time.LocalDate.of(2025, 10, 1));
+			assertThat(total.to()).isEqualTo(java.time.LocalDate.of(2026, 9, 30));
+			assertThat(result.status()).isEqualTo(SummaryStatus.UNAVAILABLE);
+		}
+
+		@Test
+		@DisplayName("모든 수치와 달이 맞으면 VERIFIED, 생성기는 YEAR 로 부른다")
+		void verified() {
+			AtomicReference<SafeContext> captured = new AtomicReference<>();
+			DiagnosticsSummary result = service(yearPayload(), ctx -> {
+				captured.set(ctx);
+				return new GeneratedSummary(
+						"최근 1년 동안 10,000,000원이 남았어요.",
+						List.of("3월에 14,000,000원으로 가장 많이 들어왔고, 1월은 -1,200,000원으로 가장 빠듯했어요.",
+								"한 달 평균 80만원씩 남았고 지금 잔액은 8,700,000원이에요."),
+						List.of());
+			}).summarizeYear(CONTEXT);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(result.verification().mismatchCount()).isZero();
+			assertThat(captured.get().period()).isEqualTo(SummaryPeriod.YEAR);
+		}
+
+		@Test
+		@DisplayName("금액 하나가 틀리면 폐기하고 수치만 남긴다")
+		void wrongAmountDiscards() {
+			DiagnosticsSummary result = service(yearPayload(), ctx -> new GeneratedSummary(
+					"최근 1년 동안 10,500,000원이 남았어요.", List.of(), List.of()))
+					.summarizeYear(CONTEXT);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+			assertThat(result.headline()).isNull();
+			assertThat(result.metrics()).isNotEmpty();
+		}
+
+		@Test
+		@DisplayName("근거에 없는 달을 말하면 폐기한다")
+		void unknownMonthDiscards() {
+			DiagnosticsSummary result = service(yearPayload(), ctx -> new GeneratedSummary(
+					"5월에 14,000,000원으로 가장 많이 들어왔어요.", List.of(), List.of()))
+					.summarizeYear(CONTEXT);
+
+			assertThat(result.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
+		@DisplayName("Twin 이 없으면 TWIN_NOT_READY")
+		void noTwin() {
+			assertThatThrownBy(() -> withoutGenerator(Map.of()).summarizeYear(CONTEXT))
+					.isInstanceOf(BusinessException.class)
+					.extracting(e -> ((BusinessException) e).errorCode())
+					.isEqualTo(ErrorCode.TWIN_NOT_READY);
 		}
 	}
 }

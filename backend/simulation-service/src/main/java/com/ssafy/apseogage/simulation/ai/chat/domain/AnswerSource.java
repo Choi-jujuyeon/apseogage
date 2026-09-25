@@ -133,6 +133,17 @@ public record AnswerSource(
 	 * <p>{@code label} 은 사용자가 근거를 알아볼 문구다 — "성수2가3동 · 한식음식점" 처럼
 	 * 지역과 업종을 담는다. 어느 동네·어느 업종과 비교했는지가 답변의 전제이기 때문이다.
 	 */
+	/**
+	 * 최근 알림 ({@code ALERT_READ}, Spec C2). 알림은 내 가게에 대한 탐지 기록이다.
+	 *
+	 * <p>{@code referenceId} 를 두지 않는다 — 여러 알림을 한 출처로 묶었고, 화면은
+	 * 알림 목록으로 보낸다.
+	 */
+	public static AnswerSource alerts(String sourceId) {
+		return new AnswerSource(sourceId, SourceType.STORE, "최근 알림",
+				"ALERT", null, null, null);
+	}
+
 	public static AnswerSource commercialArea(String sourceId, String label, External external) {
 		Objects.requireNonNull(external, "external");
 		return new AnswerSource(sourceId, SourceType.EXTERNAL,

@@ -15,8 +15,14 @@ public enum CapabilityCode {
 	/** 현재 사업장의 매출·비용·순현금흐름·정산 조회. */
 	STORE_FINANCIAL_READ(SourceType.STORE),
 
+	/** 현재 사업장의 최근 알림 조회 (Notification 소유, Spec 2026-09-26 C2). */
+	ALERT_READ(SourceType.STORE),
+
 	/** 허용된 외부 상권 지표 조회. */
-	COMMERCIAL_AREA_READ(SourceType.EXTERNAL);
+	COMMERCIAL_AREA_READ(SourceType.EXTERNAL),
+
+	/** 계획 하나를 지금 가게 흐름에 더해 보는 가정 계산. 저장하지 않는다 (Spec 2026-09-26 §E). */
+	WHAT_IF_SIMULATION(SourceType.STORE);
 
 	private final SourceType sourceType;
 

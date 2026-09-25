@@ -121,6 +121,21 @@ POST /internal/ai/tool-plans
 > [!WARNING]
 > **이 응답은 제안일 뿐이다.** Backend의 Tool Gateway가 Registry → OwnershipGuard → Validator → BasisGuard → CapabilityGate를 거쳐 검증·거절한다. AI가 없는 Tool 이름이나 범위 파라미터(`businessId`·`storeId`·`userId`·`scenarioId`·`twinVersion`·`scenarioVersion`)를 넣으면 **버려진다** — 오류로 만들지 않는다.
 
+#### `WHAT_IF_SIMULATE` — 가정 질문의 카드 초안 (Spec `2026-09-26-ai-chat-demo-upgrade` §E)
+
+"12월에 알바 한 명 더 뽑으면?" 같은 가정 질문에 고른다. **파라미터가 곧 카드 초안이다** — 이 호출 안에서 구조화를 끝낸다. `AI-I03`을 따로 부르지 않는 이유는 예산이다(Tool 선택 8초 + 구조화 + 문장 25초가 `AI-11` 40초 안에 들어가지 않는다). 구조화 규칙(허용 범위 안에서만 고른다, 금액·기간을 계산하지 않는다)은 이 프롬프트의 규칙 7로 옮겼다.
+
+| 파라미터 | 뜻 |
+|---|---|
+| `presetId` | `description`에 나열된 금액형 프리셋 중 하나. 없으면 비운다 |
+| `title` · `flow` | 프리셋이 없을 때만. `flow`는 `MONTHLY_EXPENSE` / `ONE_TIME_EXPENSE` / `MONTHLY_INCOME` / `ONE_TIME_INCOME` |
+| `amount` | 사장님이 **말한** 금액(원 정수). 말하지 않았으면 넣지 않는다 |
+| `startMonth` | 사장님이 말한 시작 달(`YYYY-MM`, `asOf` 기준 환산) |
+| `durationMonths` | 사장님이 기간을 말했을 때만 |
+
+> [!IMPORTANT]
+> **AI가 채운 금액·달·기간은 그대로 Engine 입력이 되지 않는다** (FR-SIM-014). Simulation의 `WhatIfDraftGuard`가 실행 전에 사장님 말(이번 질문 + 앞선 사용자 턴)에 그 값이 있는지 대조하고, 없으면 지운다. 지워진 값이 있으면 Tool은 계산하지 않고 `NEEDS_INPUT`을 돌려주고, 챗봇이 서버 문장으로 되묻는다. 빈 값·선언되지 않은 파라미터도 같은 자리에서 지운다 — 남기면 Validator가 질문 전체를 `400`으로 거절한다.
+
 ### 3. 오류
 
 | HTTP | code | 조건 |
@@ -151,7 +166,7 @@ POST /internal/ai/narratives
 
 | 필드 | 필수 | 설명 |
 |---|---|---|
-| purpose | O | `DIAGNOSTICS_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` / `SETTLEMENT_ASSUMPTION_REVIEW` / `CARD_IMPACT_SUMMARY` |
+| purpose | O | `DIAGNOSTICS_SUMMARY` / `DIAGNOSTICS_YEAR_SUMMARY` / `CHAT_ANSWER` / `RESULT_EXPLANATION` / `ANOMALY_EXPLANATION` / `SETTLEMENT_ASSUMPTION_REVIEW` / `CARD_IMPACT_SUMMARY` |
 | question | | 챗봇일 때 사용자 질문 |
 | metrics | O | **인용 가능한 확정 수치.** 이 밖의 숫자를 쓰면 폐기된다 |
 | metrics[].code / label | O | 지표 코드와 표시 이름 |
@@ -208,7 +223,10 @@ POST /internal/ai/narratives
 >
 > | purpose | 요구하는 필드 |
 > |---|---|
-> | `DIAGNOSTICS_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` · `SETTLEMENT_ASSUMPTION_REVIEW` · `CARD_IMPACT_SUMMARY` | `headline` · `body` · `limitations` · `followUpQuestions` |
+> | `DIAGNOSTICS_SUMMARY` · `DIAGNOSTICS_YEAR_SUMMARY` · `CHAT_ANSWER` · `ANOMALY_EXPLANATION` · `SETTLEMENT_ASSUMPTION_REVIEW` · `CARD_IMPACT_SUMMARY` | `headline` · `body` · `limitations` · `followUpQuestions` |
+>
+> `DIAGNOSTICS_YEAR_SUMMARY` (2026-09-26, `OQ-065`): 요약 리포트의 최근 1년 요약. 입력·출력은 `DIAGNOSTICS_SUMMARY` 와 같고
+> 지시만 다르다 — 2~4문장, 주어진 지표 값·달만 인용, 새 합·차·비율과 전망 금지. 소비자(`AI-15` `period=YEAR`)가 같은 교차검증을 한다.
 > | `RESULT_EXPLANATION` | **`sections`** · `limitations` |
 >
 > `RESULT_EXPLANATION` 의 `sections` 키는 `when` · `howMuch` · `whatIf` 다 —
@@ -261,6 +279,19 @@ Engine 근거가 없으면 만들 수 없다 (아래 §3 "예측값을 만들지
 | **숫자가 최소 하나는 들어가야 한다** | 근거 수치가 없는 문장은 소비자가 폐기한다 |
 | **`followUpQuestions`에는 숫자를 넣지 않는다** | 이 값은 교차검증 대상이 아니다 — 진단 요약은 표시하지 않으므로 검증에 넣으면 오탐이 된다. 그래서 소비자는 **숫자가 든 후속 질문을 버린다** |
 | **프롬프트와 응답 본문을 로그에 남기지 않는다** | `NFR-034` |
+
+> [!NOTE]
+> **가정 계산 답변** (Spec `2026-09-26-ai-chat-demo-upgrade` §E). `purpose=CHAT_ANSWER` 이고 `metrics`에 `WHAT_IF_` 코드가 있으면 프롬프트에 가정 계산 지시가 덧붙는다 — 새 purpose를 만들지 않는다(같은 답변에 다른 조회 결과가 섞일 수 있고 검증 규칙도 같다). 지시: 2~3문장, 가장 빠듯한 달과 그 달 월말 잔액·최소 유지 잔액 대비·1년 뒤 차이, **목록에 없는 차이·합계를 계산하지 않는다**(차이는 서버가 부호 없는 값 `WHAT_IF_ENDING_GAP`·`WHAT_IF_RESERVE_MARGIN`으로 준다), 달은 연·월까지만, 저장·반영했다고 말하지 않는다.
+>
+> | 지표 코드 | 뜻 |
+> |---|---|
+> | `WHAT_IF_AMOUNT` | 사장님이 말한 카드 금액 |
+> | `WHAT_IF_PLAN_MIN_BALANCE` · `WHAT_IF_BASELINE_MIN_BALANCE` | 이 계획 / 지금 그대로의 가장 낮은 월말 잔액 |
+> | `WHAT_IF_PLAN_ENDING_BALANCE` · `WHAT_IF_BASELINE_ENDING_BALANCE` | 1년 뒤(마지막 달) 월말 잔액 |
+> | `WHAT_IF_ENDING_GAP` | 1년 뒤 차이의 크기. 방향은 `label`에 있다 |
+> | `WHAT_IF_RESERVE` · `WHAT_IF_RESERVE_MARGIN` | 최소 유지 잔액과, 가장 낮은 달의 여유/부족 크기. 최소 유지 잔액을 모르면 둘 다 없다 |
+>
+> 시점: `WHAT_IF_START_MONTH` · `WHAT_IF_PLAN_MIN_MONTH` · `WHAT_IF_BASELINE_MIN_MONTH` · `WHAT_IF_PLAN_FIRST_CASH_GAP` · `WHAT_IF_PLAN_FIRST_RESERVE_BREACH` (각 달의 1일).
 
 ### 4. 소비자의 교차검증 (참고)
 

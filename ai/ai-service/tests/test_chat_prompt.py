@@ -89,6 +89,48 @@ class TestNoIrrelevantMetrics:
         assert "다른 지표를 대신 인용하지 않는다" in headline
 
 
+class TestDemoUpgradeGuides:
+    """Spec 2026-09-26 C1·C2·C4 — 계획 위험·알림·매출 구분."""
+
+    def _prompt(self, metrics):
+        return narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "계획대로 가면 안전해?",
+            "metrics": metrics,
+            "today": "2026-09-26",
+        })
+
+    def test_verdict_is_shown_by_label_not_by_number(self):
+        # 값(순서 번호)을 보여 주면 "위험 판정 2건" 이 나온다.
+        prompt = self._prompt([{
+            "code": "PLAN_RISK_VERDICT", "label": "계획 위험 판정: 잔액 부족",
+            "value": 2, "unit": "COUNT",
+        }])
+        line = next(l for l in prompt.splitlines() if "PLAN_RISK_VERDICT]" in l)
+        assert "잔액 부족" in line
+        assert "2건" not in line
+        assert "숫자로 적지 마십시오" in line
+
+    def test_tightest_month_guide(self):
+        prompt = self._prompt([{
+            "code": "PLAN_TIGHTEST_MONTH_END_BALANCE", "label": "가장 빠듯한 달(2027-03) 월말 잔액",
+            "value": 21_034_500, "unit": "KRW",
+        }])
+        assert "가장 빠듯해요" in prompt
+        assert "21,034,500원 [PLAN_TIGHTEST_MONTH_END_BALANCE]" in prompt
+
+    def test_alert_and_sales_basis_guides(self):
+        prompt = self._prompt(METRICS)
+        assert "ALERT_" in prompt
+        assert "원인을 단정하지 말고" in prompt
+        assert "'매출(POS 기준)'" in prompt and "'입금 기준'" in prompt
+
+    def test_tool_plan_routes_alert_questions(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+        assert "어제 매출 왜 줄었어?" in TOOL_PLAN_SYSTEM
+        assert "ALERT_READ" in TOOL_PLAN_SYSTEM
+
+
 class TestLimitationsAreAboutData:
     """`limitations` 는 화면에 그대로 나간다. 프롬프트 규칙이 새면 사용자가 본다."""
 
@@ -274,3 +316,43 @@ class TestStrictSchemaInvariant:
             if not name.endswith("_SCHEMA"):
                 continue
             self._check(getattr(prompts, name), name)
+
+
+class TestWhatIf:
+    """말로 하는 시뮬레이션 (Spec 2026-09-26-ai-chat-demo-upgrade §E)."""
+
+    WHAT_IF_METRICS = [
+        {"code": "WHAT_IF_PLAN_MIN_BALANCE", "label": "이 계획대로면 가장 낮은 월말 잔액",
+         "value": 24_300_000, "unit": "KRW"},
+        {"code": "WHAT_IF_ENDING_GAP", "label": "1년 뒤 지금 그대로보다 적게 남는 돈",
+         "value": 9_000_000, "unit": "KRW"},
+    ]
+
+    def test_planner_picks_what_if_for_hypotheticals(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "WHAT_IF_SIMULATE" in TOOL_PLAN_SYSTEM
+        assert "~해도 괜찮을까?" in TOOL_PLAN_SYSTEM
+        # 금액을 지어내지 않는다. 서버가 되묻는다.
+        assert "말하지 않았으면 amount를 넣지 마십시오" in TOOL_PLAN_SYSTEM
+        # 저장한 계획의 결과 질문은 가정 질문이 아니다.
+        assert "저장한 계획대로 가면?" in TOOL_PLAN_SYSTEM
+
+    def test_narrative_gets_what_if_guide_only_with_what_if_metrics(self):
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "12월에 알바 한 명 더 뽑으면?",
+            "metrics": self.WHAT_IF_METRICS,
+        })
+        assert "가정 계산" in prompt
+        assert "2~3문장" in prompt
+        assert "직접 계산하지 마십시오" in prompt
+        assert "저장했다" in prompt
+        assert "24,300,000원" in prompt
+
+        plain = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "8월 매출은?",
+            "metrics": METRICS,
+        })
+        assert "가정 계산" not in plain

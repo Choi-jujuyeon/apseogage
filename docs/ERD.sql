@@ -2965,3 +2965,17 @@ CREATE TABLE financial.baseline_source_document (
     UNIQUE(data_source_id,manifest_hash)
 );
 CREATE INDEX baseline_source_document_scope ON financial.baseline_source_document(business_id,store_id,observed_at);
+
+-- Financial V42 (S15P21A308-493): AI-15 summary cache; disposable, VERIFIED/DISCARDED only, keyed by twin version.
+CREATE TABLE financial.diagnostics_summary_cache (
+    business_id     BIGINT      NOT NULL,
+    store_id        BIGINT      NOT NULL,
+    twin_version_no BIGINT      NOT NULL,
+    period          VARCHAR(5)  NOT NULL CHECK (period IN ('MONTH', 'YEAR')),
+    summary_month   VARCHAR(7)  CHECK (summary_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+    response_json   JSONB       NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((period = 'MONTH') = (summary_month IS NOT NULL)),
+    CONSTRAINT diagnostics_summary_cache_key
+        UNIQUE NULLS NOT DISTINCT (business_id, store_id, twin_version_no, period, summary_month)
+);

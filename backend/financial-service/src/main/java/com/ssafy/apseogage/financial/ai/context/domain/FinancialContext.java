@@ -60,6 +60,8 @@ public record FinancialContext(
 	 * @param rent              `RENT` event_type 이 없으면 {@code null}
 	 * @param materialCostRatio 재료비 비중. <b>매출이 없거나 0이면 {@code null}</b> —
 	 *                          0으로 나눈 값을 억지로 채우면 근거 없는 수치가 답변에 들어간다
+	 * @param posSales          POS 매출 합계. <b>{@code sales} 와 다른 축이다</b> — {@code sales} 는
+	 *                          계좌에 들어온 매출 입금이다 (BR-001). POS 자료가 없으면 {@code null}
 	 */
 	public record Monthly(
 			String month,
@@ -70,6 +72,7 @@ public record FinancialContext(
 			Long materialCost,
 			Long laborCost,
 			Long rent,
-			Double materialCostRatio) {
+			Double materialCostRatio,
+			Long posSales) {
 	}
 }

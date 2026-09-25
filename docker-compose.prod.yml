@@ -331,6 +331,14 @@ services:
       # 주지 않으면 두 빈이 없어 모든 질문이 UNAVAILABLE 로 답한다.
       # Server B(worker 전용)는 챗봇을 서빙하지 않으므로 필요 없다.
       AI_INTERNAL_BASE_URL: ${AI_INTERNAL_BASE_URL:-http://ai-service:8000}
+      # 챗봇 ALERT_READ(최근 알림)가 NOTI-I01 을 읽는다. 주지 않으면 그 기능만 미연동이다.
+      NOTIFICATION_INTERNAL_BASE_URL: ${NOTIFICATION_INTERNAL_BASE_URL:-http://notification-service:8083}
+      # 서울 상권 OpenAPI 적재 키. 값은 운영 .env 에만 둔다 — 비면 API 적재만 꺼지고 CSV 적재는 된다.
+      # 적재 절차: docs/runbooks/commercial-area-load.md
+      SEOUL_OPEN_DATA_API_KEY: ${SEOUL_OPEN_DATA_API_KEY:-}
+    volumes:
+      # 서울시 상권 CSV(점포·추정매출) 1회 적재용. 읽기 전용이다. 파일이 없으면 CSV 적재만 거절된다.
+      - ${COMMERCIAL_AREA_CSV_HOST_DIRECTORY:-./infra/commercial-area}:/data/commercial-area:ro
     depends_on:
       postgres: {condition: service_healthy}
       # Simulation 은 단기 Job 상태를 Redis 에 둔다 (redis-cache SKILL 허용 용도 "공통").

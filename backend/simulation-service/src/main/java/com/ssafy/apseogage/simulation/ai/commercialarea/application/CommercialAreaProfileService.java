@@ -33,6 +33,19 @@ public class CommercialAreaProfileService {
 	}
 
 	/**
+	 * 이 사업장이 비교할 상권 자료를 <b>실제로</b> 갖고 있는가 (Spec 2026-09-26 D).
+	 *
+	 * <p>프로필이 있어도 그 행정동·업종의 자료가 적재되지 않았으면 없다 — Tool 이 읽을
+	 * 행과 같은 조건으로 본다. 화면이 이 판정으로 상권 탭을 켜므로, 자료 없이 켜지면
+	 * 누를 때마다 "자료 없음" 이 돌아온다.
+	 */
+	public boolean hasStats(long businessId) {
+		return repository.findProfile(businessId)
+				.flatMap(p -> repository.findLatest(p.adminDongCode(), p.serviceIndustryCode()))
+				.isPresent();
+	}
+
+	/**
 	 * 기준 지역·업종을 설정한다. 같은 사업장에 여러 번 해도 행은 하나다.
 	 *
 	 * <p><b>참조 테이블에 없는 코드는 거절한다.</b> 넣어 두면 조회가 영구히 0건이고

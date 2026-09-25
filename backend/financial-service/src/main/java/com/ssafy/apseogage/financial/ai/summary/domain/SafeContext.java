@@ -21,6 +21,7 @@ import java.util.Objects;
  * @param dataCoverageDays  데이터가 있는 일수. null 이면 알 수 없음
  * @param confidenceLevel   Twin 신뢰 수준
  * @param mismatched        재생성 요청일 때 앞선 시도에서 어긋난 지표 코드. <b>값은 담지 않는다</b>
+ * @param period            한 달 요약인지 최근 1년 요약인지 (OQ-065). 문장 생성 용도가 갈린다
  */
 public record SafeContext(
 		YearMonth month,
@@ -30,7 +31,16 @@ public record SafeContext(
 		Integer dataCoverageDays,
 		String confidenceLevel,
 		List<String> mismatched,
-		boolean retry) {
+		boolean retry,
+		SummaryPeriod period) {
+
+	/** 기존 호출 호환. 기간을 밝히지 않으면 한 달 요약이다. */
+	public SafeContext(YearMonth month, List<SummaryMetric> metrics,
+			int unclassifiedCount, int unmatchedCount, Integer dataCoverageDays,
+			String confidenceLevel, List<String> mismatched, boolean retry) {
+		this(month, metrics, unclassifiedCount, unmatchedCount, dataCoverageDays,
+				confidenceLevel, mismatched, retry, SummaryPeriod.MONTH);
+	}
 
 	/** 기존 호출 호환. 코드 없는 재생성은 retryWith로 명시한다. */
 	public SafeContext(YearMonth month, List<SummaryMetric> metrics,
@@ -44,6 +54,7 @@ public record SafeContext(
 		Objects.requireNonNull(month, "month");
 		metrics = List.copyOf(Objects.requireNonNull(metrics, "metrics"));
 		mismatched = List.copyOf(Objects.requireNonNullElse(mismatched, List.of()));
+		period = Objects.requireNonNullElse(period, SummaryPeriod.MONTH);
 	}
 
 	/** 첫 시도. */
@@ -68,7 +79,7 @@ public record SafeContext(
 	 */
 	public SafeContext retryWith(List<String> mismatchedCodes) {
 		return new SafeContext(month, metrics, unclassifiedCount, unmatchedCount,
-				dataCoverageDays, confidenceLevel, mismatchedCodes, true);
+				dataCoverageDays, confidenceLevel, mismatchedCodes, true, period);
 	}
 
 	public boolean isRetry() {

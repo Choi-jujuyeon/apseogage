@@ -30,7 +30,49 @@ public record ChatAnswerResponse(
 		List<String> limitations,
 		List<String> followUpQuestions,
 		String notice,
-		long elapsedMs) {
+		long elapsedMs,
+		Chart chart,
+		List<Action> actions,
+		List<Link> links) {
+
+	/**
+	 * 가정 계산의 월말 잔액 그래프 (Spec 2026-09-26 §E). 없으면 {@code null}.
+	 *
+	 * <p>값은 전부 Engine 결과다. 문장이 폐기돼도 그래프는 남는다.
+	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record Chart(String kind, List<String> months, List<Series> series, Long reserve) {
+	}
+
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record Series(String key, String label, List<Long> values) {
+	}
+
+	/** 답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다 (FR-AI-020). */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record Action(String type, String label, ActionPayload payload) {
+	}
+
+	/** 사장님이 말한 카드 초안. 모르는 값은 {@code null} 이다. */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record ActionPayload(String presetId, String title, Long amount, String startMonth,
+			Integer durationMonths) {
+	}
+
+	/**
+	 * 답변 아래에 붙는 이동 버튼 (Spec 2026-09-26 C3).
+	 *
+	 * <p><b>경로를 서버가 만들지 않는다</b> — {@link Source} 와 같은 이유다. 서버는 무엇으로
+	 * 가는지({@code type})와 공개 ID 만 주고 화면이 제 라우팅으로 주소를 만든다.
+	 *
+	 * <p>{@code resultId} 는 계획 결과 Tool 이 읽은 공개 ID 다. LLM 이 만든 값이 아니다.
+	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record Link(String type, String resultId, String label) {
+	}
+
+	/** 결과 링크 라벨. 버튼 문구라 화면마다 달라질 이유가 없다. */
+	static final String RESULT_LINK_LABEL = "결과 자세히 보기";
 
 	/**
 	 * 답변이 인용한 확정 수치.
@@ -178,6 +220,32 @@ public record ChatAnswerResponse(
 				answer.limitations(),
 				answer.followUpQuestions(),
 				answer.notice(),
-				elapsedMs);
+				elapsedMs,
+				answer.chart() == null ? null : new Chart(answer.chart().kind(), answer.chart().months(),
+						answer.chart().series().stream()
+								.map(s -> new Series(s.key(), s.label(), s.values())).toList(),
+						answer.chart().reserve()),
+				answer.actions().stream()
+						.map(a -> new Action(a.type(), a.label(), new ActionPayload(a.payload().presetId(),
+								a.payload().title(), a.payload().amount(), a.payload().startMonth(),
+								a.payload().durationMonths())))
+						.toList(),
+				links(answer));
+	}
+
+	/**
+	 * 계획 결과가 근거로 쓰였으면 그 결과 화면으로 가는 링크 (Spec 2026-09-26 C3).
+	 *
+	 * <p>근거 출처에 계획 결과가 있다는 것은 이 답변이 그 결과를 근거로 만들어졌다는 뜻이다
+	 * ({@code ChatMetricAssembler} 는 결과를 찾았을 때만 출처로 남긴다). 답변이 폐기돼도
+	 * 수치는 화면에 남으므로 링크도 남긴다 — 사장님이 원본에서 확인할 길이다.
+	 */
+	private static List<Link> links(ChatAnswer answer) {
+		return answer.sources().stream()
+				.filter(s -> "SIMULATION_RESULT".equals(s.resourceType())
+						&& s.referenceId() != null && !s.referenceId().isBlank())
+				.map(s -> new Link("RESULT", s.referenceId(), RESULT_LINK_LABEL))
+				.distinct()
+				.toList();
 	}
 }

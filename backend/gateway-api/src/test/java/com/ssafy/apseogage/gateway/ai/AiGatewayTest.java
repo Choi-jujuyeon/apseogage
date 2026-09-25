@@ -201,6 +201,30 @@ class AiGatewayTest {
 					.as("Simulation 으로 보내면 진단 요약을 소유하지 않은 서비스에 묻는 것이다")
 					.isZero();
 		}
+
+		@Test
+		@DisplayName("AI-15 period=YEAR 는 그대로 Financial 에 전달된다 (OQ-065)")
+		void diagnosticsYearPeriodPassesThrough() throws Exception {
+			financial.response = "{\"summaryStatus\":\"VERIFIED\"}";
+
+			mvc.perform(asOwner(get(BASE + "/diagnostics/summary")).param("period", "YEAR"))
+					.andExpect(status().isOk());
+
+			assertThat(financial.path).isEqualTo("/internal/stores/41/diagnostics/summary");
+			assertThat(financial.query).isEqualTo("period=YEAR");
+		}
+
+		@Test
+		@DisplayName("AI-15 month·period 를 함께 보내면 둘 다 전달된다")
+		void diagnosticsMonthAndPeriodPassThrough() throws Exception {
+			financial.response = "{\"summaryStatus\":\"VERIFIED\"}";
+
+			mvc.perform(asOwner(get(BASE + "/diagnostics/summary"))
+							.param("month", "2026-08").param("period", "MONTH"))
+					.andExpect(status().isOk());
+
+			assertThat(financial.query).isEqualTo("month=2026-08&period=MONTH");
+		}
 	}
 
 	@Nested
@@ -232,6 +256,27 @@ class AiGatewayTest {
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.metrics[0].sourceIds[0]").value("src_1"))
 					.andExpect(jsonPath("$.sources[0].sourceId").value("src_1"));
+		}
+
+		@Test
+		@DisplayName("가정 계산의 그래프·버튼도 그대로 내린다 (Spec 2026-09-26 §E)")
+		void whatIfChartAndActionsSurvive() throws Exception {
+			simulation.response = "{\"answer\":null,\"answerStatus\":\"DISCARDED\","
+					+ "\"chart\":{\"kind\":\"MONTHLY_BALANCE\",\"months\":[\"2026-10\",\"2026-11\"],"
+					+ "\"series\":[{\"key\":\"BASELINE\",\"label\":\"지금 그대로\",\"values\":[100,90]},"
+					+ "{\"key\":\"PLAN\",\"label\":\"이 계획\",\"values\":[100,-30]}],\"reserve\":null},"
+					+ "\"actions\":[{\"type\":\"OPEN_SIMULATION\",\"label\":\"이 계획으로 시뮬레이션 열기\","
+					+ "\"payload\":{\"presetId\":\"hire-part-timer\",\"title\":\"알바 채용\",\"amount\":1200000,"
+					+ "\"startMonth\":\"2026-11\",\"durationMonths\":null}}]}";
+
+			mvc.perform(asOwner(post(BASE + "/ai/questions"))
+							.contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"x\"}"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.chart.series[1].values[1]").value(-30))
+					.andExpect(jsonPath("$.chart.reserve").value(org.hamcrest.Matchers.nullValue()))
+					.andExpect(jsonPath("$.actions[0].type").value("OPEN_SIMULATION"))
+					.andExpect(jsonPath("$.actions[0].payload.amount").value(1200000))
+					.andExpect(jsonPath("$.actions[0].payload.durationMonths").value(org.hamcrest.Matchers.nullValue()));
 		}
 	}
 
@@ -398,6 +443,17 @@ class AiGatewayTest {
 		void malformedMonthNeverReachesDownstream() throws Exception {
 			mvc.perform(asOwner(get(BASE + "/diagnostics/summary")).param("month", "2026-08&x=1"))
 					.andExpect(status().isBadRequest());
+
+			assertThat(financial.calls).isZero();
+		}
+
+		@Test
+		@DisplayName("period 가 MONTH·YEAR 가 아니면 400 이고 내부 질의를 바꾸지 못한다")
+		void unknownPeriodNeverReachesDownstream() throws Exception {
+			for (String bad : new String[] {"WEEK", "year", "YEAR&month=2026-08"}) {
+				mvc.perform(asOwner(get(BASE + "/diagnostics/summary")).param("period", bad))
+						.andExpect(status().isBadRequest());
+			}
 
 			assertThat(financial.calls).isZero();
 		}

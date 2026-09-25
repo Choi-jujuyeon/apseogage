@@ -12,6 +12,7 @@ import { DiagnosticCostChart } from './DiagnosticCostChart'
 import { ScheduledCards } from './ScheduledCards'
 import { MonthTransactionCards } from './MonthTransactionCards'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
+import { TwinAiSummary } from '@/features/diagnostic-summary/TwinAiSummary'
 
 function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
@@ -183,6 +184,7 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
         <p className={styles.note}>
           연결한 계좌 거래를 기준으로 계산했어요.
         </p>
+        <TwinAiSummary scope={state.scope} twinVersion={twin?.twinVersion} period="YEAR" />
       </div>
       <TwinSection right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}>
         <CashRow
@@ -300,9 +302,15 @@ export function TwinDiagnosticFlow({
           ))}
         </div>
       </TwinSection>
-      {/* 돈 흐름 탭은 AI 요약(DiagnosticSummary)을 부르지 않는다. 달을 바꿀 때마다 LLM 요약을 새로
-          만들면서도 본문을 쓰지 않아 로딩 문구만 깜빡였다. 한때 정적 제목으로 대체했으나 월 선택
-          버튼과 큰 금액 사이에서 자리만 차지해 제목 자체를 뺐다 (S15P21A308-492). */}
+      {/* 선택한 달의 AI 요약 (S15P21A308-493). 예전에는 달을 바꿀 때마다 LLM 요약을 새로 만들며 로딩 문구가
+          깜빡였다 (S15P21A308-492). 이제 서버가 Twin 버전·달 단위로 캐시하고, 달을 바꾸는 동안 앞 달 문장을
+          남기며, 검증되지 않은 결과는 아무것도 덧붙이지 않는다. */}
+      <TwinAiSummary
+        scope={state.scope}
+        twinVersion={twin.twinVersion}
+        period="MONTH"
+        month={month.month}
+      />
       <div className={styles.insight}>
         <p className={styles.note}>
           {isCurrent

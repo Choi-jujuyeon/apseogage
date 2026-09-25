@@ -5,6 +5,7 @@ import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.GeneratedSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.SafeContext;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryMetric;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryPeriod;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryStatus;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.ReadOnlyTool;
@@ -133,18 +134,35 @@ public class DiagnosticsSummaryService {
 	 *                           {@code VALIDATION_ERROR} — 미래 월 ({@code TwinReadTool} 이 판정)
 	 */
 	public DiagnosticsSummary summarize(AiRequestContext context, YearMonth month) {
+		return summarize(context, Map.of("month", month.toString()), month, SummaryPeriod.MONTH);
+	}
+
+	/**
+	 * 최근 1년(Twin 분석 기간 12개월) 요약 (OQ-065). 검증·폐기 규칙은 월 요약과 같다.
+	 *
+	 * <p>응답의 {@code month} 는 분석 기간의 마지막 달이다.
+	 *
+	 * @throws BusinessException {@code TWIN_NOT_READY} — 확정 Twin 또는 동결 진단이 없다
+	 */
+	public DiagnosticsSummary summarizeYear(AiRequestContext context) {
+		return summarize(context, Map.of("period", SummaryPeriod.YEAR.name()), null, SummaryPeriod.YEAR);
+	}
+
+	private DiagnosticsSummary summarize(
+			AiRequestContext context, Map<String, String> params, YearMonth requested, SummaryPeriod period) {
 		// 계약 예산은 벽시계가 아니라 단조 시계로 센다 — NTP 보정으로 뒤로 가면
 		// 남은 시간이 늘어나 예산이 무의미해진다.
 		long startedAt = System.nanoTime();
 
 		// 1. 조회. Tool 이 돌려주는 값이 이 요약의 금융 정본이다.
-		Map<String, Object> payload = twinReadTool.read(context, Map.of("month", month.toString()));
+		Map<String, Object> payload = twinReadTool.read(context, params);
 
 		if (payload.isEmpty()) {
 			// 확정 Twin 이 없다. 0원 요약을 만들면 사용자가 "매출 0원" 으로 읽는다.
 			throw new BusinessException(ErrorCode.TWIN_NOT_READY);
 		}
 
+		YearMonth month = requested != null ? requested : YearMonth.parse((String) payload.get("month"));
 		List<SummaryMetric> metrics = assembler.assemble(payload);
 		DiagnosticsSummary.Basis basis = basisOf(payload);
 		DiagnosticsSummary.Coverage coverage = coverageOf(payload);
@@ -155,7 +173,8 @@ public class DiagnosticsSummaryService {
 				coverage.unclassifiedTransactionCount(),
 				coverage.unmatchedSettlementCount(),
 				intOrNull(payload.get("dataCoverageDays")),
-				(String) payload.get("confidenceLevel"));
+				(String) payload.get("confidenceLevel"),
+				List.of(), false, period);
 
 		if (generator == null) {
 			// AI Service 미연동. 오류가 아니다 — 아직 안 된 것이다.

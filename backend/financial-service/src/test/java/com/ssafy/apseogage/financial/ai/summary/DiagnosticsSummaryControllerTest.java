@@ -14,6 +14,8 @@ import com.ssafy.apseogage.financial.ai.summary.application.VerificationResult;
 import com.ssafy.apseogage.financial.ai.summary.domain.DiagnosticsSummary;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.financial.ai.summary.domain.SummaryStatus;
+import com.ssafy.apseogage.financial.ai.summary.domain.SummaryPeriod;
+import com.ssafy.apseogage.financial.ai.summary.infrastructure.DiagnosticsSummaryCache;
 import com.ssafy.apseogage.financial.ai.summary.infrastructure.TwinVersionResolver;
 import com.ssafy.apseogage.financial.ai.summary.presentation.DiagnosticsSummaryController;
 import com.ssafy.apseogage.financial.ai.toolgateway.domain.AiRequestContext;
@@ -61,6 +63,7 @@ class DiagnosticsSummaryControllerTest {
 
 	private DiagnosticsSummaryService service;
 	private TwinVersionResolver resolver;
+	private DiagnosticsSummaryCache cache;
 	private MockMvc mvc;
 
 	@org.junit.jupiter.api.AfterEach
@@ -77,8 +80,10 @@ class DiagnosticsSummaryControllerTest {
 		Clock clock = Clock.fixed(Instant.parse("2026-09-09T03:00:00Z"), ZoneId.of("Asia/Seoul"));
 		// GlobalExceptionHandler 는 오류 응답의 timestamp 에 Clock 을 쓴다.
 
+		// 캐시는 늘 미스다 (Mockito 기본값 Optional.empty). 적중 경로는 DiagnosticsSummaryCacheTest 가 덮는다.
+		cache = Mockito.mock(DiagnosticsSummaryCache.class);
 		mvc = MockMvcBuilders
-				.standaloneSetup(new DiagnosticsSummaryController(service, resolver, clock))
+				.standaloneSetup(new DiagnosticsSummaryController(service, resolver, cache, clock))
 				.setCustomArgumentResolvers(new InternalContextResolver())
 				.setControllerAdvice(new GlobalExceptionHandler(clock))
 				// 오류 응답의 requestId 는 이 필터가 채운다 (공통규약 §3·§13.8).
@@ -139,6 +144,36 @@ class DiagnosticsSummaryControllerTest {
 					.andExpect(jsonPath("$.coverage.unclassifiedTransactionCount").value(3))
 					.andExpect(jsonPath("$.notice").doesNotExist())
 					.andExpect(jsonPath("$.verification.mismatchCount").value(0));
+		}
+
+		@Test
+		@DisplayName("period=YEAR 면 1년 요약을 부르고 month 는 무시한다")
+		void yearPeriod() throws Exception {
+			when(service.summarizeYear(any())).thenReturn(summary(SummaryStatus.VERIFIED));
+
+			mvc.perform(ok().param("period", "YEAR").param("month", "2026-13"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.summaryStatus").value("VERIFIED"));
+
+			Mockito.verify(service, Mockito.never()).summarize(any(), any());
+			Mockito.verify(cache).find(BUSINESS_ID, STORE_ID, TWIN_VERSION, SummaryPeriod.YEAR, null);
+			Mockito.verify(cache).save(eq(BUSINESS_ID), eq(STORE_ID), eq(TWIN_VERSION),
+					eq(SummaryPeriod.YEAR), org.mockito.ArgumentMatchers.isNull(), any());
+		}
+
+		@Test
+		@DisplayName("캐시에 있으면 서비스(LLM)를 부르지 않는다")
+		void cacheHitSkipsService() throws Exception {
+			when(cache.find(BUSINESS_ID, STORE_ID, TWIN_VERSION, SummaryPeriod.MONTH, YearMonth.of(2026, 8)))
+					.thenReturn(Optional.of(
+							com.ssafy.apseogage.financial.ai.summary.presentation.DiagnosticsSummaryResponse
+									.from(summary(SummaryStatus.VERIFIED))));
+
+			mvc.perform(ok().param("month", "2026-08"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.summaryStatus").value("VERIFIED"));
+
+			Mockito.verifyNoInteractions(service);
 		}
 
 		@Test
@@ -341,6 +376,16 @@ class DiagnosticsSummaryControllerTest {
 
 			mvc.perform(ok().param("month", "2027-01"))
 					.andExpect(status().isBadRequest());
+		}
+
+		@Test
+		@DisplayName("period 가 MONTH·YEAR 가 아니면 400 이고 서비스를 부르지 않는다")
+		void unknownPeriod() throws Exception {
+			mvc.perform(ok().param("period", "WEEK"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+			Mockito.verifyNoInteractions(service);
 		}
 
 		@Test

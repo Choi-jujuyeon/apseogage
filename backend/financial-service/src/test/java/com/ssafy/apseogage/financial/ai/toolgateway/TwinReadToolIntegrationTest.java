@@ -17,7 +17,10 @@ import com.ssafy.apseogage.financial.ai.toolgateway.domain.ToolResult;
 import com.ssafy.apseogage.financial.ai.toolgateway.infrastructure.TwinReadTool;
 import com.ssafy.apseogage.financial.common.error.BusinessException;
 import com.ssafy.apseogage.financial.common.error.ErrorCode;
+import com.ssafy.apseogage.financial.twin.domain.BaselineInput;
+import com.ssafy.apseogage.financial.twin.domain.BaselineProjection;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.List;
@@ -61,6 +64,9 @@ class TwinReadToolIntegrationTest {
 
 	@Autowired
 	private JdbcClient jdbc;
+
+	@Autowired
+	private tools.jackson.databind.ObjectMapper mapper;
 
 	@Autowired
 	private TwinReadTool tool;
@@ -396,6 +402,88 @@ class TwinReadToolIntegrationTest {
 						assertThat(r.warning().code())
 								.isEqualTo(CapabilityReason.NO_DATA_AVAILABLE);
 					});
+		}
+	}
+
+	@Nested
+	@DisplayName("최근 1년 요약은 동결 진단을 그대로 옮긴다 (OQ-065)")
+	class Year {
+
+		private final Map<String, String> year = Map.of("period", "YEAR");
+
+		/**
+		 * 분석 기간 2025-10 ~ 2026-09. 유입은 달마다 100,000원씩 늘고 유출은 900,000원이다.
+		 * 마지막 달(2026-09)은 진행 중이라 INCOMPLETE 이지만 유입이 가장 크다.
+		 */
+		private void insertBaseline() throws Exception {
+			var analyzed = new java.util.ArrayList<BaselineProjection.ActualMonth>();
+			var completed = new java.util.ArrayList<BaselineProjection.ActualMonth>();
+			for (int i = 0; i < 12; i++) {
+				long in = 1_000_000L + 100_000L * i;
+				analyzed.add(new BaselineProjection.ActualMonth(YearMonth.of(2025, 10).plusMonths(i).toString(),
+						in, 900_000L, in - 900_000L, i == 11 ? BaselineInput.Coverage.INCOMPLETE : BaselineInput.Coverage.AVAILABLE));
+				completed.add(new BaselineProjection.ActualMonth(YearMonth.of(2025, 9).plusMonths(i).toString(),
+						in, 900_000L, in - 900_000L, BaselineInput.Coverage.AVAILABLE));
+			}
+			var diagnostic = new BaselineProjection.Diagnostic(AS_OF.toInstant(), AS_OF.toInstant(), 0, 0, 0,
+					0L, 0L, 0L, 1_500_000L, 900_000L, 600_000L, 12, List.of(), 8_700_000L, BaselineInput.Coverage.AVAILABLE,
+					null, null, null, analyzed, completed);
+			var basis = new BaselineProjection.ForecastBasis(AS_OF.toInstant(), "2026-09", "test", "test",
+					new BaselineProjection.TrainingPeriod(null, null), "test", List.of(), "test", "STORE",
+					new BaselineProjection.DataQuality(BaselineInput.Coverage.AVAILABLE, false, BaselineInput.Coverage.AVAILABLE, BaselineInput.Coverage.AVAILABLE),
+					List.of());
+			var projection = new BaselineProjection(basis, null, List.of(), List.of(), List.of(), diagnostic);
+			jdbc.sql("""
+					INSERT INTO financial.financial_twin_baseline
+					  (twin_version_id, schema_version, input_snapshot, forecast_snapshot, created_at, public_id)
+					VALUES (:id, 1, '{}'::jsonb, CAST(:json AS JSONB), :asOf, 'bsl_test-year')
+					""")
+					.param("id", TWIN_VERSION_ID)
+					.param("json", mapper.writeValueAsString(projection))
+					.param("asOf", AS_OF)
+					.update();
+		}
+
+		@Test
+		@DisplayName("합계는 12개월의 합, 최고·최저 달은 완결 월 중에서 고른다")
+		void aggregatesFrozenMonths() throws Exception {
+			insertBaseline();
+
+			Map<String, Object> payload = tool.read(context(), year);
+
+			assertThat(payload)
+					.containsEntry("period", "YEAR")
+					.containsEntry("fromMonth", "2025-10")
+					.containsEntry("month", "2026-09")
+					.containsEntry("yearCashIn", 18_600_000L)
+					.containsEntry("yearCashOut", 10_800_000L)
+					.containsEntry("yearNetCashFlow", 7_800_000L)
+					.containsEntry("monthlyAverageNetCashFlow", 600_000L)
+					.containsEntry("averageFromMonth", "2025-09")
+					.containsEntry("averageToMonth", "2026-08")
+					// 진행 중인 9월(2,100,000원)이 아니라 완결 월 중 최고인 8월이다.
+					.containsEntry("bestCashIn", 2_000_000L)
+					.containsEntry("bestCashInMonth", "2026-08")
+					.containsEntry("worstCashIn", 1_000_000L)
+					.containsEntry("worstCashInMonth", "2025-10")
+					.containsEntry("bestNetCashFlowMonth", "2026-08")
+					.containsEntry("worstNetCashFlow", 100_000L)
+					.containsEntry("currentCashBalance", 8_700_000L)
+					.containsEntry("twinVersion", VERSION_NO);
+		}
+
+		@Test
+		@DisplayName("동결 진단이 없는 버전이면 빈 결과다 — TWIN_NOT_READY 로 이어진다")
+		void noBaselineIsEmpty() {
+			assertThat(tool.read(context(), year)).isEmpty();
+		}
+
+		@Test
+		@DisplayName("다른 사업장 문맥으로는 읽히지 않는다 (NFR-007)")
+		void isolatedByBusiness() throws Exception {
+			insertBaseline();
+
+			assertThat(tool.read(context(OTHER_BUSINESS_ID, STORE_ID), year)).isEmpty();
 		}
 	}
 

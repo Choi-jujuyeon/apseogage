@@ -115,7 +115,67 @@ public final class AiPublicContract {
 			List<String> limitations,
 			List<String> followUpQuestions,
 			@Schema(types = {"string", "null"}) String notice,
-			long elapsedMs) {
+			long elapsedMs,
+			@Schema(implementation = Object.class, anyOf = {ChatChart.class, NullValue.class},
+					description = "가정 계산의 월말 잔액 그래프. 가정 계산 답변에만 있다")
+			ChatChart chart,
+			@Schema(description = "답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다")
+			List<ChatAction> actions,
+			@Schema(description = "답변 아래 이동 버튼. 계획 결과가 근거면 그 결과로 간다. "
+					+ "경로는 화면이 만든다 — 서버는 종류와 공개 ID 만 준다. 없으면 빈 배열.")
+			List<ChatLink> links) {
+	}
+
+	/**
+	 * 가정 계산의 월말 잔액 그래프 (Spec 2026-09-26-ai-chat-demo-upgrade §E).
+	 *
+	 * <p>값은 전부 Engine 결과다. 문장이 검증에 실패해 폐기돼도 그래프는 남는다.
+	 */
+	@Schema(name = "AiChatChart", requiredProperties = {"kind", "months", "series", "reserve"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatChart(
+			@Schema(allowableValues = {"MONTHLY_BALANCE"}) String kind,
+			@Schema(description = "12개 YYYY-MM") List<String> months,
+			List<ChatChartSeries> series,
+			@Schema(types = {"integer", "null"}, format = "int64", description = "최소 유지 잔액 선. 모르면 null")
+			Long reserve) {
+	}
+
+	@Schema(name = "AiChatChartSeries", requiredProperties = {"key", "label", "values"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatChartSeries(
+			@Schema(allowableValues = {"BASELINE", "PLAN"}) String key,
+			String label,
+			@Schema(description = "months 와 같은 길이의 월말 잔액(원)") List<Long> values) {
+	}
+
+	@Schema(name = "AiChatAction", requiredProperties = {"type", "label", "payload"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatAction(
+			@Schema(allowableValues = {"OPEN_SIMULATION"}) String type,
+			String label,
+			ChatActionPayload payload) {
+	}
+
+	/** 사장님이 말한 카드 초안. 모르는 값은 null 이다 — 추정해서 채우지 않는다. */
+	@Schema(name = "AiChatActionPayload",
+			requiredProperties = {"presetId", "title", "amount", "startMonth", "durationMonths"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatActionPayload(
+			@Schema(types = {"string", "null"}) String presetId,
+			@Schema(types = {"string", "null"}) String title,
+			@Schema(types = {"integer", "null"}, format = "int64") Long amount,
+			@Schema(types = {"string", "null"}) String startMonth,
+			@Schema(types = {"integer", "null"}, format = "int32") Integer durationMonths) {
+	}
+
+	/** 결과 화면 이동 버튼 (Spec 2026-09-26 C3). */
+	@Schema(name = "AiChatLink", requiredProperties = {"type", "resultId", "label"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatLink(
+			@Schema(allowableValues = {"RESULT"}) String type,
+			String resultId,
+			String label) {
 	}
 
 	/**

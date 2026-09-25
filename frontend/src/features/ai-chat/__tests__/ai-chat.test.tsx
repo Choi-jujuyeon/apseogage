@@ -436,12 +436,97 @@ it.each(['상권 진단', '동네 평균과 비교'])(
   async (title) => {
     const { fetcher } = setup(() => Response.json({ ...context, externalSourcesAvailable: false }))
     await screen.findByText(context.suggestedQuestions[0]!)
-    fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권' }))
+    // 쓸 수 없으면 탭에 "준비 중" 이 붙는다 (Spec 2026-09-26 D).
+    fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권 · 준비 중' }))
     fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }))
     expect(screen.getByRole('status')).toHaveTextContent(/상권/)
     expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
   },
 )
+
+it('says the area data is being prepared when the server reports no stats for this business', async () => {
+  const { fetcher } = setup((path) =>
+    Response.json(
+      path.endsWith('/context')
+        ? {
+            ...context,
+            externalSourcesAvailable: false,
+            capabilities: [
+              ...context.capabilities,
+              {
+                code: 'COMMERCIAL_AREA_READ',
+                sourceType: 'EXTERNAL',
+                status: 'UNAVAILABLE',
+                reasonCode: 'NO_DATA_AVAILABLE',
+                asOf: null,
+              },
+            ],
+          }
+        : answer,
+    ),
+  )
+  await screen.findByText(context.suggestedQuestions[0]!)
+  fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권 · 준비 중' }))
+  expect(screen.getAllByText(/상권 자료 준비 중이에요/).length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole('button', { name: /상권 진단/ }))
+  expect(screen.getByRole('status')).toHaveTextContent('상권 자료 준비 중이에요')
+  expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+})
+
+it('keeps the area tab plain when external sources are available', async () => {
+  setup()
+  await screen.findByText(context.suggestedQuestions[0]!)
+  expect(screen.getByRole('button', { name: '우리 동네 상권' })).toBeInTheDocument()
+})
+
+it('links a plan-result answer to its result screen and shows the verdict as words', async () => {
+  setup((path) =>
+    Response.json(
+      path.endsWith('/context')
+        ? context
+        : {
+            ...answer,
+            metrics: [
+              {
+                code: 'PLAN_RISK_VERDICT',
+                label: '계획 위험 판정: 최소 유지 잔액 미달',
+                value: 1,
+                unit: 'COUNT',
+                period: { from: '2026-10-01', to: '2027-09-30' },
+                sourceIds: ['src_1'],
+                cited: false,
+              },
+            ],
+            sources: [
+              {
+                sourceId: 'src_1',
+                type: 'PLAN',
+                label: '계획 계산 결과',
+                reference: {
+                  resourceType: 'SIMULATION_RESULT',
+                  referenceId: 'res_01JAV8',
+                  version: 5,
+                },
+              },
+            ],
+            links: [{ type: 'RESULT', resultId: 'res_01JAV8', label: '결과 자세히 보기' }],
+          },
+    ),
+  )
+  await ask('계획대로 가면 안전해?')
+  const link = await screen.findByRole('link', { name: /결과 자세히 보기/ })
+  expect(link).toHaveAttribute('href', '/scenarios/result?resultId=res_01JAV8')
+  // 판정은 순서 번호(1개)가 아니라 단어로 보인다.
+  expect(screen.getByText('최소 유지 잔액 미달')).toBeInTheDocument()
+  expect(screen.queryByText('1개')).not.toBeInTheDocument()
+})
+
+it('adds no result link when the answer has none', async () => {
+  setup()
+  await ask()
+  await screen.findByText(answer.answer)
+  expect(screen.queryByRole('link', { name: /결과 자세히 보기/ })).toBeNull()
+})
 
 it('keeps successive answers in a scrollable transcript above the composer with one retention notice', async () => {
   let index = 0
@@ -639,6 +724,8 @@ it('routes internal sources to the screen that owns them', () => {
   expect(internal('FINANCIAL_TWIN')?.href).toBe('/diagnosis')
   expect(internal('SIMULATION_RESULT')?.href).toBe('/scenarios/result')
   expect(internal('SCENARIO')?.href).toBe('/scenarios/saved')
+  // 최근 알림 근거는 알림 화면으로 간다 (Spec 2026-09-26 C2).
+  expect(internal('ALERT')?.href).toBe('/alerts')
   expect(internal('FINANCIAL_TWIN')?.external).toBe(false)
 })
 
@@ -664,4 +751,89 @@ it('uses only the href the server built for external sources', () => {
   ).toEqual({ href: 'https://data.seoul.go.kr/x', label: '원본 자료 보기', external: true })
 
   expect(sourceLink(areaSource)).toBeNull()
+})
+
+// ── 말로 하는 시뮬레이션 (Spec 2026-09-26 §E) ─────────────────────
+
+const months = Array.from({ length: 12 }, (_, i) =>
+  new Date(Date.UTC(2026, 9 + i, 1)).toISOString().slice(0, 7),
+)
+const whatIf = {
+  ...answer,
+  answer: '12월에 알바를 뽑아도 가장 빠듯한 2027년 3월 월말 잔액이 24,300,000원이에요.',
+  metrics: [],
+  chart: {
+    kind: 'MONTHLY_BALANCE',
+    months,
+    series: [
+      { key: 'BASELINE', label: '지금 그대로', values: months.map((_, i) => 30_000_000 + i * 100_000) },
+      { key: 'PLAN', label: '이 계획', values: months.map((_, i) => 30_000_000 - i * 500_000) },
+    ],
+    reserve: 5_000_000,
+  },
+  actions: [
+    {
+      type: 'OPEN_SIMULATION',
+      label: '이 계획으로 시뮬레이션 열기',
+      payload: {
+        presetId: 'hire-part-timer',
+        title: '알바 채용',
+        amount: 1_200_000,
+        startMonth: '2026-12',
+        durationMonths: 10,
+      },
+    },
+  ],
+}
+
+it('draws the baseline and plan balances with the reserve line, then opens the simulation without saving', async () => {
+  const { fetcher } = setup((path) => Response.json(path.endsWith('/context') ? context : whatIf))
+  signIn()
+  window.location.hash = 'aichat'
+  await ask('12월에 월 120만원에 알바 한 명 더 뽑으면?')
+
+  const chart = await screen.findByRole('img', { name: /지금 그대로와 이 계획 비교/ })
+  expect(chart.querySelector('[data-series="BASELINE"]')).not.toBeNull()
+  expect(chart.querySelector('[data-series="PLAN"]')).not.toBeNull()
+  expect(chart.querySelector('[data-series="RESERVE"]')).not.toBeNull()
+  // 범례는 서버 라벨과 만원 단위 값이다. 화면이 금액을 다시 계산하지 않는다.
+  expect(screen.getByText(/지금 그대로 · 마지막 달 3,110만원/)).toBeInTheDocument()
+  expect(screen.getByText(/이 계획 · 마지막 달 2,450만원/)).toBeInTheDocument()
+  expect(screen.getByText(/최소 유지 잔액 500만원/)).toBeInTheDocument()
+  expect(screen.getByText(/「알바 채용」 · 120만원 · 2026년 12월부터 · 10개월/)).toBeInTheDocument()
+
+  const calls = fetcher.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' }))
+  expect(window.location.hash).toBe('#sim-pick')
+  // 버튼은 화면 이동뿐이다 — 카드·시나리오를 만드는 요청을 보내지 않는다 (FR-AI-020).
+  expect(fetcher.mock.calls.length).toBe(calls)
+})
+
+it('keeps the engine chart when the sentence was discarded', async () => {
+  const discarded = { ...whatIf, answer: null, answerStatus: 'DISCARDED', notice: '표시하지 않습니다.' }
+  setup((path) => Response.json(path.endsWith('/context') ? context : discarded))
+  signIn()
+  await ask('12월에 월 120만원에 알바 한 명 더 뽑으면?')
+
+  expect(await screen.findByText('표시하지 않습니다.')).toBeInTheDocument()
+  expect(screen.getByRole('img', { name: /지금 그대로와 이 계획 비교/ })).toBeInTheDocument()
+})
+
+it('asks back without a chart and never draws a malformed one', async () => {
+  const clarify = {
+    ...answer,
+    answer: '「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요.',
+    metrics: [],
+    chart: { ...whatIf.chart, months: months.slice(0, 3) },
+    actions: [{ ...whatIf.actions[0]!, payload: { ...whatIf.actions[0]!.payload, amount: null } }],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : clarify))
+  signIn()
+  await ask('12월에 알바 한 명 더 뽑으면?')
+
+  expect(await screen.findByText(clarify.answer)).toBeInTheDocument()
+  // 선 길이가 달 수와 다르면 그리지 않는다 — 틀린 선보다 없는 편이 낫다.
+  expect(screen.queryByRole('img', { name: /지금 그대로와 이 계획 비교/ })).toBeNull()
+  expect(screen.getByText(/「알바 채용」 · 2026년 12월부터/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' })).toBeInTheDocument()
 })

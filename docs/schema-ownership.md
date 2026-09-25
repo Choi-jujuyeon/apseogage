@@ -1,3 +1,8 @@
+2026-09-26 S15P21A308-493 (Spec `2026-09-26-ai-chat-demo-upgrade` §A·§B): Financial V42
+`diagnostics_summary_cache`는 AI-15 진단 요약 응답 캐시다. Financial만 읽고 쓰며, 지워도 다음 요청이
+다시 만든다(정본은 financial_twin_*). NFR-019 때문에 Redis가 아닌 financial 스키마에 둔다. 타 스키마 접근 없음.
+ERD에 1개 테이블을 추가한다. 실제 Flyway V42 적용 테이블은 54개다.
+
 2026-09-21 S15P21A308-233: Financial V33 `data_source_request_receipt`는 사업장/operation/키,
 전체 요청 fingerprint와 마스킹된 최초 응답을 저장한다. Financial만 읽고 쓰며 원문 credential은
 저장하지 않는다. 연결 변경/소유 확인 소비와 원자적이다. ERD에 1개 테이블을 추가하여

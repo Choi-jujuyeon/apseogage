@@ -319,8 +319,10 @@ class ReadToolIntegrationTest {
 	class ThroughGateway {
 
 		@Test
-		@DisplayName("Allowlist 의 Tool 4종에 모두 구현체가 붙어 있다")
+		@DisplayName("Allowlist 의 Tool 전부에 구현체가 붙어 있다")
 		void registersEveryAllowlistedTool() {
+			// ALERT_READ 는 Spec 2026-09-26 C2 에서 붙었다. 테스트 설정의 notification 주소가
+			// 비어 있지 않아야 빈이 생긴다 (application-test.yml).
 			// COMMERCIAL_AREA_READ 는 AI-010-2 에서 붙었다 (S15P21A308-392).
 			// 이 Tool 은 외부 주소를 갖지 않고 우리 테이블만 읽으므로 설정에 따라
 			// 빈이 사라지지 않는다 — 자료가 없으면 조회 결과가 비는 것이지 미연동이 아니다.

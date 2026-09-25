@@ -44,10 +44,14 @@ public final class ChatPhrases {
 	static {
 		CAPABILITY.put(CapabilityCode.STORE_FINANCIAL_READ,
 				"내 가게의 매출·재료비·인건비·임대료·순현금흐름과 현재 현금 잔액");
+		CAPABILITY.put(CapabilityCode.ALERT_READ,
+				"최근 알림(매출 감소·큰 지출 등)이 언제 왜 떴는지와 평소 대비 변화");
 		CAPABILITY.put(CapabilityCode.PLAN_RESULT_READ,
 				"저장한 계획대로 갔을 때의 최저 잔액·안전마진·기말 잔액과 달별 흐름");
 		CAPABILITY.put(CapabilityCode.COMMERCIAL_AREA_READ,
 				"우리 동네 같은 업종의 점포당 평균 매출과 내 가게의 비교");
+		CAPABILITY.put(CapabilityCode.WHAT_IF_SIMULATION,
+				"'알바를 더 뽑으면?' 처럼 계획 하나를 지금 흐름에 더해 본 앞으로의 월말 잔액 (저장하지 않음)");
 
 		BLOCKED.put(CapabilityReason.NO_DATA_AVAILABLE, "아직 쌓인 자료가 없습니다");
 		BLOCKED.put(CapabilityReason.CAPABILITY_NOT_INTEGRATED, "아직 연동되지 않았습니다");
