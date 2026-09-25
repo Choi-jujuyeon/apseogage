@@ -1425,7 +1425,7 @@ const LFASSET = A;
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
             {live?.onSchedule && <Button variant="secondary" size="sm" disabled={!!live.busy} onClick={() => live.onSchedule({ span, locks })}>실행 월·기간</Button>}
             {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
-            {/* live 는 판을 초안에 올린 뒤 나간다 — 판에서 건 잠금을 이전 단계에서도 지킨다 (FR-SCN-026, OQ-060) */}
+            {/* live 는 판을 초안에 올린 뒤 나간다 — 판에서 건 잠금을 이전 단계에서도 지킨다 (FR-SCN-026, OQ-062) */}
             <Button variant="secondary" size="lg" icon="‹" disabled={!!live?.busy} onClick={live?.onBack ? () => live.onBack({ span, locks }) : onBack}>이전</Button>
             <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || !previewReady || !scheduleReady || ripBlocked || !!live?.busy || !!live?.error} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>

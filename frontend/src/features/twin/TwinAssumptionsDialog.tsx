@@ -45,7 +45,7 @@ const limitationLabels: Record<string, string> = {
     '보험료를 보장 기간별로 나누지 않고 지급일에 반영했어요.',
   GROUPED_WON_ROUNDING: '묶음 금액의 원 단위 반올림으로 차이가 날 수 있어요.',
   SYNTHETIC_WEEKEND_ONLY_CALENDAR:
-    '합성 달력은 주말만 비영업일로 간주해요. 실제 공휴일은 반영되지 않았어요.',
+    '영업일 달력은 주말만 비영업일로 간주해요. 실제 공휴일은 반영되지 않았어요.',
   SOURCE_SCHEDULE_UNKNOWN: '정산·카드·납부 일정의 근거를 확인하지 못했어요.',
 }
 
@@ -647,11 +647,9 @@ export function TwinAssumptionsDialog({
         <div className={ui.body}>
           <p className={ui.source}>
             {twin.baseDate} 기준 · {twin.assumptions ? '저장된 조건' : '관측 자료에서 가져온 조건'}
-            {baseline.forecastBasis?.dataProvenance?.testDataBased
-              ? ' · 테스트 자료 기반'
-              : baseline.forecastBasis?.dataProvenance?.kinds?.includes('UNKNOWN')
-                ? ' · 출처 미확인 자료'
-                : ''}
+            {baseline.forecastBasis?.dataProvenance?.kinds?.includes('UNKNOWN')
+              ? ' · 출처 미확인 자료'
+              : ''}
           </p>
           {baseline.estimationProvenance && (
             <details className={styles.note}>

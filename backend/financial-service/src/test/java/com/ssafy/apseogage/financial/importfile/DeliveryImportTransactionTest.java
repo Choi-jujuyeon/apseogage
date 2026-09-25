@@ -51,6 +51,8 @@ class DeliveryImportTransactionTest {
         var accepted = service.accept(context, validation.validationId(), "ABORT_ALL", key, "synthetic-request");
         assertThat(service.accept(context, validation.validationId(), "ABORT_ALL", key, "replay").jobId()).isEqualTo(accepted.jobId());
         String importId = jdbc.queryForObject("select public_id from financial.import_file where validation_public_id=?", String.class, validation.validationId());
+        long fileSource = jdbc.queryForObject("select data_source_id from financial.import_file where public_id=?", Long.class, importId);
+        assertThat(jdbc.queryForObject("select last_success_at from financial.data_source where data_source_id=?", Instant.class, fileSource)).isNull();
         var event = event(accepted.jobId());
         org.slf4j.MDC.put("requestId", "unrelated-import-caller");
         when(storage.read("test-object")).thenAnswer(invocation -> {
@@ -70,6 +72,9 @@ class DeliveryImportTransactionTest {
         assertThat(result.cashFlowStatus()).isEqualTo("NOT_APPLIED");
         assertThat(result.periodFrom()).isNull();
         assertThat(result.appliedRows()).isEqualTo(1);
+        // 가져오기 성공은 소스에 남고, 상태는 수집 대상에서 빠지도록 DISCONNECTED 그대로다.
+        assertThat(jdbc.queryForObject("select last_success_at from financial.data_source where data_source_id=?", Instant.class, fileSource)).isNotNull();
+        assertThat(jdbc.queryForObject("select connection_status from financial.data_source where data_source_id=?", String.class, fileSource)).isEqualTo("DISCONNECTED");
     }
 
     @Test void skipPolicyPersistsOnlyValidRowsAndAbortCreatesNoJob() throws Exception {
@@ -129,6 +134,7 @@ class DeliveryImportTransactionTest {
         assertThat(count("delivery_statement_row")).isZero();
         assertThat(service.job(context,accepted.jobId()).job().status()).isEqualTo("FAILED");
         assertThat(service.job(context,accepted.jobId()).job().retryable()).isFalse();
+        assertThat(jdbc.queryForObject("select d.last_success_at from financial.data_source d join financial.import_file f on f.data_source_id=d.data_source_id where f.validation_public_id=?",Instant.class,validation.validationId())).isNull();
     }
     @Test void parserDigestMismatchFailsClosed() throws Exception {
         var accepted=accept(workbook());

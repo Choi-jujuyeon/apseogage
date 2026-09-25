@@ -50,3 +50,18 @@ export const alertsApi = {
       },
     ),
 }
+/** OQ-061: 분석하기 시작 시 알림 탭과 같은 규칙으로 인앱 수신을 켠다. 알림은 보조 기능이라 실패해도 분석을 막지 않는다. */
+export async function enableInAppAlerts(businessId: string, signal: AbortSignal) {
+  try {
+    const saved = await alertsApi.preferences(businessId, signal)
+    if (saved.inAppAlertEnabled === false)
+      // Omit typeSettings: the API preserves existing choices under its row lock.
+      await alertsApi.save(
+        businessId,
+        { autoReevaluationEnabled: saved.autoReevaluationEnabled, inAppAlertEnabled: true },
+        signal,
+      )
+  } catch {
+    // 조회·저장 실패는 분석 결과와 무관하다.
+  }
+}

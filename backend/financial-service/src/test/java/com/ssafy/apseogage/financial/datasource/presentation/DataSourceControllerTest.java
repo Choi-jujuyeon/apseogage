@@ -438,6 +438,8 @@ class DataSourceControllerTest {
 						.headers(internalHeaders()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.accounts").isArray())
+				// 시드 라우팅이 없는 사업장 — 대출 묶음은 빈 배열이다.
+				.andExpect(jsonPath("$.loanAccounts.length()").value(0))
 				.andReturn().getResponse().getContentAsString();
 
 		assertNoSecrets(body);

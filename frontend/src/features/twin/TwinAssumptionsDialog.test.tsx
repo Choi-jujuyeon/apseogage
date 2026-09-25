@@ -201,7 +201,8 @@ it('groups repeated evidence, translates caveats, and hides raw schedule structs
   expect(screen.getByText(/항목 3개 · 근거 연결 4건/)).toBeVisible()
   expect(screen.getByText('반복 지출이 앞으로도 이어진다고 추정했어요.')).toBeVisible()
   expect(screen.getByText(/원본 정산 기간과 카드 마감·결제일/)).toBeVisible()
-  expect(screen.getByText(/합성 달력은 주말만 비영업일/)).toBeVisible()
+  expect(screen.getByText(/영업일 달력은 주말만 비영업일/)).toBeVisible()
+  expect(screen.queryByText(/합성/)).not.toBeInTheDocument()
   expect(screen.getByText(/NEW_RATE_LIMITATION/)).toBeVisible()
   expect(screen.queryByText(/SettlementTerms\[|CardTerms\[|futureCash/)).not.toBeInTheDocument()
 })
@@ -217,7 +218,8 @@ it('keeps an empty documented source schedule readable without exposing futureCa
   await userEvent.click(screen.getByText('자동 예상의 근거'))
   expect(screen.getByText(/원본 정산 기간과 카드 마감·결제일/)).toBeVisible()
   expect(screen.queryByText(/futureCash|\[\] \[\]/)).not.toBeInTheDocument()
-  expect(screen.getByText(/합성 달력은 주말만 비영업일/)).toBeVisible()
+  expect(screen.getByText(/영업일 달력은 주말만 비영업일/)).toBeVisible()
+  expect(screen.queryByText(/합성/)).not.toBeInTheDocument()
 })
 it('does not claim documented schedules when automatic schedule evidence is unknown', async () => {
   dialog(vi.fn(), undefined, {
@@ -256,7 +258,7 @@ it('offers only frozen opaque held-card evidence with explicit treatment and cos
       datasets: [{ datasetVersion: 'pos-v1', manifestHash: 'a'.repeat(64) }],
     },
   })
-  expect(screen.getByText(/테스트 자료 기반/)).toBeInTheDocument()
+  expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
   expect(screen.queryByText(/Twin 18/)).not.toBeInTheDocument()
   await userEvent.click(screen.getByText('추가 지급 상세 수정'))
   await userEvent.click(screen.getByRole('button', { name: '지급 일정 추가' }))

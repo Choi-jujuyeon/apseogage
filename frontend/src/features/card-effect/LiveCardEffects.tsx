@@ -10,7 +10,7 @@ type Side = 'up' | 'down'
 interface SideInput {
   /** `''` 은 미입력이며 0 과 다르다 (FR-SCN-014). */
   pct: string
-  /** 카드 첫 실행 후 몇 달 뒤부터 (`startOffsetMonths`). 카드를 옮기면 효과가 따라온다 (OQ-060). */
+  /** 카드 첫 실행 후 몇 달 뒤부터 (`startOffsetMonths`). 카드를 옮기면 효과가 따라온다 (OQ-062). */
   offset: number
   /** 몇 달 동안 (`durationMonths`). */
   months: number

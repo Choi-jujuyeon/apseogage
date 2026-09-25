@@ -266,7 +266,7 @@ function ScopedEditor({
     setInputError(null)
     try {
       // 배치 화면에서 잠근 카드의 일정을 여기서 바꾸면 새 조건이 옛 고정 자리를 대체한다 — 잠금을 풀고
-      // 저장한다. 바꾸지 않은 잠긴 카드는 CARD-07 에 싣지 않아 그 자리를 지킨다 (Spec 2026-09-25 F-12, OQ-061).
+      // 저장한다. 바꾸지 않은 잠긴 카드는 CARD-07 에 싣지 않아 그 자리를 지킨다 (Spec 2026-09-25 F-12, OQ-063).
       const changed = (card: (typeof activeCards)[number]) =>
         JSON.stringify(nextPlans[card.cardId]) !== JSON.stringify(storedPlans[card.cardId]) ||
         !!autos[card.cardId] !== autoAll(card)

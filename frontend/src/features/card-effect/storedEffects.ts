@@ -30,7 +30,7 @@ function paymentFields(effect: EditorEffect) {
 }
 /**
  * 나비효과 띠. 첫 실행 월 기준 **상대** 오프셋이다 — 화면이 지금 카드 위치에 더해 그린다.
- * 카드를 옮기면 띠가 따라오고, 1년 밖 부분은 화면이 잘라 보인다 (BR-047 · OQ-060).
+ * 카드를 옮기면 띠가 따라오고, 1년 밖 부분은 화면이 잘라 보인다 (BR-047 · OQ-062).
  */
 export function storedEffectBands(card: EditorCard, months: string[]) {
   const first = Math.min(...card.executionMonths.map((month) => months.indexOf(month)))

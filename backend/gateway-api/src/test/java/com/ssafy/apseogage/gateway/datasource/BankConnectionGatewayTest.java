@@ -39,6 +39,25 @@ class BankConnectionGatewayTest {
         mvc.perform(get(BASE+"/bank-accounts?provider=SSAFY_FINANCE").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
             .andExpect(status().isServiceUnavailable());
     }
+    @Test void loanAccountsAreProjectedAndAlwaysAnArray() throws Exception {
+        response="{\"accounts\":[],\"provider\":\"MOCK\",\"adapterMode\":\"MOCK\",\"seedVersion\":\"2.2.20260925\","
+            +"\"loanAccounts\":[{\"loanId\":\"loan-1\",\"productName\":\"사업자 대출\",\"outstandingBalance\":30000000,\"connected\":true,\"interestRate\":\"4.5\"}]}";
+        mvc.perform(get(BASE+"/bank-accounts?provider=MOCK").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.loanAccounts[0].loanId").value("loan-1"))
+            .andExpect(jsonPath("$.loanAccounts[0].productName").value("사업자 대출"))
+            .andExpect(jsonPath("$.loanAccounts[0].outstandingBalance").value(30000000))
+            .andExpect(jsonPath("$.loanAccounts[0].connected").value(true))
+            .andExpect(jsonPath("$.loanAccounts[0].interestRate").doesNotExist());
+        response="{\"accounts\":[]}";
+        mvc.perform(get(BASE+"/bank-accounts?provider=SSAFY_FINANCE").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.loanAccounts.length()").value(0));
+        for(String bad:List.of("{\"loanId\":\"loan-1\",\"productName\":\"p\",\"outstandingBalance\":\"1\",\"connected\":false}",
+                "{\"productName\":\"p\",\"outstandingBalance\":1,\"connected\":false}")) {
+            response="{\"accounts\":[],\"loanAccounts\":["+bad+"]}";
+            mvc.perform(get(BASE+"/bank-accounts?provider=MOCK").requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+                .andExpect(status().isServiceUnavailable());
+        }
+    }
     @BeforeEach void setup() throws Exception {
         code=200; calls=0; response="{\"accounts\":[]}";
         server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);

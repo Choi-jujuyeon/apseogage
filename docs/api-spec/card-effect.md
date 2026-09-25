@@ -34,8 +34,8 @@
 | changeCause | SALES_VOLUME / SELLING_PRICE / COST_CHANGE / USER_ESTIMATE | 판매량/가격/비용/사용자 집계 가정. 원가 연동 여부를 임의 추론하지 않음 |
 | costLink | object 또는 null | 원가 연동이 필요하면 driver(VOLUME/REVENUE/FIXED), referenceBasis·referenceMonth. 고정 금액은 driver=FIXED만 사용 가능. 세부 구성은 계산 계약 보완안 참조 |
 | periodAnchor | FIRST_EXECUTION / EACH_EXECUTION | v6 나비효과 기본 FIRST_EXECUTION, 직접 비용은 EACH_EXECUTION |
-| startOffsetMonths | integer 또는 null | 기준 실행 월부터 0 이상. 입력 전 null은 INCOMPLETE. 계산 기간 밖 시작은 오류가 아니며 계산에서 빠진다 (BR-047 · OQ-060) |
-| durationMonths | integer 또는 null | 1 이상. v6 모달은 "첫 실행 후 N달 뒤부터 M달 동안"을 입력해 정수 저장 (OQ-060). 고급 계약의 명시적 계산 종료까지와 누락 null은 구분 |
+| startOffsetMonths | integer 또는 null | 기준 실행 월부터 0 이상. 입력 전 null은 INCOMPLETE. 계산 기간 밖 시작은 오류가 아니며 계산에서 빠진다 (BR-047 · OQ-062) |
+| durationMonths | integer 또는 null | 1 이상. v6 모달은 "첫 실행 후 N달 뒤부터 M달 동안"을 입력해 정수 저장 (OQ-062). 고급 계약의 명시적 계산 종료까지와 누락 null은 구분 |
 | recurrence | NONE / WEEKLY / MONTHLY | 월 반복 비용은 MONTHLY. 비율은 지정 기간의 각 월에 한 번 적용, recurrence=NONE |
 | paymentTerms | object 또는 null | 금액 유출만 사용. mode=LUMP_SUM/INSTALLMENT, installmentMonths, upfrontRate. 비율은 null |
 | source | USER_INPUT / PRESET / AI_SUGGESTION | 입력 출처. 추천 문구 출처와 사용자 입력 숫자 출처를 혼동하지 않음 |
@@ -115,7 +115,7 @@ API·DB Enum은 동일하다고 가정하지 않는다. 2026-09-09 합의한 기
 
 ## 카드 실행 월이 바뀌면 효과 구간 확정을 해제한다 — 2026-09-18 (S15P21A308-462)
 
-> **2026-09-25 대체 — [OQ-060](../open-questions.md)**. 효과 기간은 첫 실행 월 기준 상대값(`startOffsetMonths`·`durationMonths`)이며
+> **2026-09-25 대체 — [OQ-062](../open-questions.md)**. 효과 기간은 첫 실행 월 기준 상대값(`startOffsetMonths`·`durationMonths`)이며
 > **카드와 함께 움직이고 확정을 유지한다.** 12개월 계산 기간 밖 부분은 막지 않고 계산하지 않는다(BR-047).
 > 아래 본문은 이력으로 남긴다. Spec: `docs/specs/2026-09-25-live-ripple-relative-period-and-fixed-lanes.md`
 

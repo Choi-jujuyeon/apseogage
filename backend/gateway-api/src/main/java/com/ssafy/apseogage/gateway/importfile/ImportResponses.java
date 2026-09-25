@@ -53,6 +53,11 @@ public final class ImportResponses {
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(name="ImportAcceptanceResponse",requiredProperties={"jobId","type","status"})
     public record Acceptance(String jobId, JobType type, Status status) {}
+    /** 시연 가게 여부. 라우팅이 없으면 {@code enabled=false, seedVersion=null}. */
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name="DemoSeedStatusResponse",requiredProperties={"enabled","seedVersion"})
+    public record DemoSeedStatus(boolean enabled, @Schema(nullable=true,types={"string","null"}) String seedVersion) {}
     @JsonIgnoreProperties(ignoreUnknown=true)
     @Schema(name="ImportRetryResponse",requiredProperties={"jobId","retriedFromJobId","type","status"})
     public record RetryAcceptance(String jobId, String retriedFromJobId, JobType type, Status status) {}

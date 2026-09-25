@@ -64,6 +64,7 @@ class PosFileImportTransactionTest {
         assertThat(result.cashFlowStatus()).isEqualTo("NOT_APPLIED");
         assertThat(count("cash_flow_event")).isZero();
         assertThat(jdbc.queryForObject("select connection_status from financial.data_source where business_id=?",String.class,context.businessId())).isEqualTo("DISCONNECTED");
+        assertThat(jdbc.queryForObject("select last_success_at from financial.data_source where business_id=?",java.time.Instant.class,context.businessId())).isNotNull();
         assertThat(jdbc.queryForObject("select payload_hash from financial.source_record where business_id=?",String.class,context.businessId())).isEqualTo(ImportDigest.bytes(ROW.stripTrailing().getBytes(StandardCharsets.UTF_8)));
     }
     @Test void fixtureOriginCannotSwitchOnReplayOrDisguiseIdenticalRowsAsUserFile() {

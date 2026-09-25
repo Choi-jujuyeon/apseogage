@@ -61,6 +61,32 @@ public class DeliveryImportGatewayController {
         var reply=client.accept(scope,key,body);
         return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
     }
+    @Operation(summary="시연 가게 여부",description="시드 라우팅 사업장이면 enabled=true 와 seedVersion, 아니면 enabled=false·seedVersion=null. 제공자를 호출하지 않는다.")
+    @GetMapping("/stores/{storeId}/demo-seed")
+    public DemoSeedStatus demoSeedStatus(@PathVariable String businessId,@PathVariable String storeId,
+        @Parameter(hidden=true) HttpServletRequest request) {
+        return client.demoSeedStatus(storeScope(request,businessId,storeId));
+    }
+    @Operation(summary="시연 가게 POS 불러오기",description="시드 라우팅 사업장만(그 밖 404). TEST_FIXTURE POS_STANDARD 를 IMP-02 와 같은 Job 으로 접수한다. 202 신규, 같은 키·이미 적용한 파일은 200.")
+    @ApiResponses({@ApiResponse(responseCode="202",description="신규 접수",content=@Content(schema=@Schema(implementation=Acceptance.class))),
+        @ApiResponse(responseCode="200",description="멱등 재조회·이미 적용",content=@Content(schema=@Schema(implementation=Acceptance.class)))})
+    @PostMapping("/stores/{storeId}/demo-seed/pos-import")
+    public ResponseEntity<Acceptance> demoSeedPos(@PathVariable String businessId,@PathVariable String storeId,
+        @RequestHeader("Idempotency-Key") UUID key,@Parameter(hidden=true) HttpServletRequest request) {
+        return demoSeed(businessId,storeId,key,request,"pos");
+    }
+    @Operation(summary="시연 가게 정산 불러오기",description="시드 라우팅 사업장만(그 밖 404). 은행 수집의 시드 근거가 없으면 409 SEED_SOURCE_NOT_COLLECTED — 은행 수집 뒤 다시 부른다. 202 신규, 같은 키·이미 적용한 파일은 200.")
+    @ApiResponses({@ApiResponse(responseCode="202",description="신규 접수",content=@Content(schema=@Schema(implementation=Acceptance.class))),
+        @ApiResponse(responseCode="200",description="멱등 재조회·이미 적용",content=@Content(schema=@Schema(implementation=Acceptance.class)))})
+    @PostMapping("/stores/{storeId}/demo-seed/settlement-import")
+    public ResponseEntity<Acceptance> demoSeedSettlements(@PathVariable String businessId,@PathVariable String storeId,
+        @RequestHeader("Idempotency-Key") UUID key,@Parameter(hidden=true) HttpServletRequest request) {
+        return demoSeed(businessId,storeId,key,request,"settlements");
+    }
+    private ResponseEntity<Acceptance> demoSeed(String businessId,String storeId,UUID key,HttpServletRequest request,String kind) {
+        var reply=client.demoSeedImport(storeScope(request,businessId,storeId),key,kind);
+        return ResponseEntity.status(reply.status()).location(location(businessId,reply.body().jobId())).body(reply.body());
+    }
     @Operation(summary="Import 결과 조회 (IMP-03)",description="명세 저장 성공은 현금흐름 반영을 뜻하지 않는다. 미확인 매출 기간은 null이다.")
     @GetMapping("/stores/{storeId}/imports/{importId}")
     public Result result(@PathVariable String businessId,@PathVariable String storeId,@PathVariable String importId,

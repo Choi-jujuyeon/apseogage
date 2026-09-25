@@ -21,6 +21,9 @@ public final class ImportViews {
     public record Acceptance(String jobId, String type, String status, @JsonIgnore boolean replay) {}
     public record RetryAcceptance(String jobId, String retriedFromJobId, String type, String status, @JsonIgnore boolean replay) {}
     public record PrivateJob<T>(long storeId, T job) {}
+    /** 시연 가게 여부. 라우팅이 없으면 {@code enabled=false, seedVersion=null} 을 그대로 내린다. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record DemoSeedStatus(boolean enabled, String seedVersion) {}
     public record Warning(String code, String message) {}
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Result(String importId, String importType, String status, int appliedRows, int skippedRows,

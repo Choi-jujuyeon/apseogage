@@ -148,6 +148,19 @@ class OpenApiSpecTest {
 		assertThat(upload.path("platform").path("enum").toString()).contains("COUPANG_EATS", "POS_STANDARD");
 		assertThat(schemas.path("ImportValidationResponse").path("properties").path("importType").path("enum").toString())
 				.contains("DELIVERY_SETTLEMENT", "POS_STANDARD");
+		// 시연 가게 불러오기 — 본문 없음, Idempotency-Key 필수, 응답은 IMP-02 접수와 같다.
+		for (String kind : new String[]{"pos-import", "settlement-import"}) {
+			var seed = spec.path("paths").path("/api/v1/businesses/{businessId}/stores/{storeId}/demo-seed/" + kind).path("post");
+			assertThat(seed.isMissingNode()).as(kind).isFalse();
+			assertThat(seed.has("requestBody")).as(kind).isFalse();
+			assertThat(seed.path("parameters").toString()).contains("Idempotency-Key").doesNotContain("X-Business-Id", "X-Store-Id", "X-User-Id");
+			for (String status : new String[]{"202", "200"})
+				assertThat(seed.path("responses").path(status).toString()).as(kind + " " + status).contains("ImportAcceptanceResponse");
+		}
+		var seedStatus = spec.path("paths").path("/api/v1/businesses/{businessId}/stores/{storeId}/demo-seed").path("get");
+		assertThat(seedStatus.path("responses").path("200").toString()).contains("DemoSeedStatusResponse");
+		assertThat(schemas.path("DemoSeedStatusResponse").path("required").toString()).contains("enabled", "seedVersion");
+		assertThat(schemas.path("DemoSeedStatusResponse").path("properties").path("seedVersion").path("type").toString()).contains("string", "null");
 
         String notificationBase="/api/v1/businesses/{businessId}";
         var paths=spec.path("paths");

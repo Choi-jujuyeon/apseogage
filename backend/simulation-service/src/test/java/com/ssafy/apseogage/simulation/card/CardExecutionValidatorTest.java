@@ -97,7 +97,7 @@ class CardExecutionValidatorTest {
                 "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
     }
 
-    // BR-047 · OQ-059 D3 · OQ-060: the part outside the window is not calculated, never rejected.
+    // BR-047 · OQ-059 D3 · OQ-062: the part outside the window is not calculated, never rejected.
     @Test void effectRunningOrStartingPastHorizonIsNotAnError() {
         var effect = CardStorageServiceTest.butterfly().toBuilder().enabled(true).startOffsetMonth(1).durationMonths(3).build();
         var input = card().toBuilder().effects(List.of(CardStorageServiceTest.direct(), effect)).build();

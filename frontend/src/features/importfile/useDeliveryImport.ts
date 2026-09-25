@@ -231,7 +231,7 @@ export function useImportFiles(config: ImportFileConfig = DELIVERY_IMPORT_CONFIG
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, authenticated, restoring, selected, reload])
   const ready = !!scope && scope === currentScope.current && valid(scope)
-  return { files, ready, notice, recheck: () => setReload(v => v + 1), start,
+  return { files, ready, notice, scope, recheck: () => setReload(v => v + 1), start,
     add(list: File[], provenance: ImportProvenance = { kind: 'USER_FILE' }) {
       const additions: ImportFile[] = list.slice(0, 3).map(file => {
         const unsupported = !config.accepts(file.name)

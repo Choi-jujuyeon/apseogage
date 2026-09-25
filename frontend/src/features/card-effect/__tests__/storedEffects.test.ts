@@ -153,7 +153,7 @@ it('shows confirmed zero-rate periods but omits disabled effects', () => {
 it('returns bands relative to the first execution month and keeps ones past the horizon', () => {
   const later = { ...card, effects: [{ ...card.effects[0]!, startOffsetMonths: 3, durationMonths: 3 }] }
   const band = { id: 'e1', startOffset: 3, endOffset: 5, label: '지출 10% 증가' }
-  // 같은 효과는 첫 실행 월이 어디든 같은 상대값이다 — 화면이 카드 위치에 더해 그린다 (OQ-060).
+  // 같은 효과는 첫 실행 월이 어디든 같은 상대값이다 — 화면이 카드 위치에 더해 그린다 (OQ-062).
   expect(storedEffectBands(later, months)).toEqual([band])
   // 1년(여기서는 3칸) 밖으로 나가도 버리지 않는다 — 잘라 보이기는 화면이 한다 (BR-047).
   expect(storedEffectBands({ ...later, executionMonths: ['2026-12'] }, months)).toEqual([band])

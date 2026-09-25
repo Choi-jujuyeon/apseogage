@@ -901,6 +901,11 @@ GET /api/v1/businesses/{businessId}/bank-accounts
 | accountType | 계좌 종류. `CHECKING` \| `SAVINGS` | String(ENUM) | O | `CHECKING` |
 | balance | 현재 잔액(원) | number | O | 10430000 |
 | connected | 이미 연결된 계좌인지 | boolean | O | false |
+| loanAccounts | 연결 가능 대출. 시드 라우팅 사업장만 채우고 그 밖은 빈 배열 (2026-09-25) | Array | O | `[]` |
+| loanAccounts[].loanId | 제공자 대출 식별자 | String | O | `restaurant-loan` |
+| loanAccounts[].productName | 상품명 | String | O | `KB국민은행 사업자 운전자금대출` |
+| loanAccounts[].outstandingBalance | 잔액(원) | number | O | 22723762 |
+| loanAccounts[].connected | 이 사업장에 끊기지 않은 LOAN 소스가 이미 있는지 | boolean | O | false |
 
 ```json
 {
@@ -913,7 +918,8 @@ GET /api/v1/businesses/{businessId}/bank-accounts
       "balance": 10430000,
       "connected": false
     }
-  ]
+  ],
+  "loanAccounts": []
 }
 ```
 
@@ -1206,3 +1212,5 @@ DS-06은 운영자가 `DEMO_SEED_BUSINESS_IDS`로 지정한 인증된 사업장�
 해당 응답은 `accounts` 외에 `provider: "MOCK"`, `adapterMode: "MOCK"`, `seedVersion`을 제공한다. 클라이언트는 이를 DS-07과 DS-02에 그대로 사용하며 시연 계좌임을 표시한다. 일반 사업장은 기존 응답·실제 제공자를 유지한다. 시드 버전 없이 MOCK 출처를 추측하지 않는다.
 
 계좌 소유 확인, 수집 Job, 카드 수집 근거와 Twin 생성은 기존 계약을 사용한다. 시드 연결 설정 자체가 수집 성공이나 자동 예상 계산 완료를 뜻하지 않는다.
+
+시드 라우팅 사업장(`DEMO_SEED_BUSINESS_IDS`·`DEMO_SEED_ROUTES`)의 DS-06 응답은 라우팅된 시드의 대출을 `loanAccounts`로 함께 내린다. 대출 연결은 기존 DS-02 `{type:LOAN, provider:MOCK, adapterMode:MOCK, seedVersion}`을 그대로 쓰며 `connected`로 중복 연결을 막는다 ([Spec](../../specs/2026-09-25-demo-connect-flow.md)).

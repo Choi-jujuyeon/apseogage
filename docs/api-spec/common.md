@@ -417,6 +417,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 409 | `SCENARIO_DRAFT_LIMIT_EXCEEDED` | 시나리오 초안 6개 초과 |
 | 409 | `SIMULATION_ALREADY_RUNNING` | 동일 시나리오 중복 실행 |
 | 409 | `DUPLICATE_IMPORT` | 동일 파일 재업로드 |
+| 409 | `SEED_SOURCE_NOT_COLLECTED` | 시연 정산 불러오기 — 은행 수집의 시드 근거가 아직 없음. 은행 수집 뒤 재시도 |
 | 422 | `INCOMPLETE_CARD_EXISTS` | 필수값 미확정 카드 존재 |
 | 422 | `CARD_LOCKED` | 잠긴 카드 이동·변경 시도 |
 | 422 | `SEARCH_SPACE_TOO_LARGE` | 탐색 조합 상한 초과 |
@@ -426,7 +427,7 @@ Request와 Response 표 모두 **`필수` 열 하나만** 씁니다. 의미가 �
 | 503 | `AI_UNAVAILABLE` | AI 장애. **직접 카드 편집 경로는 유지** |
 | 422 | `AI_CAPABILITY_UNAVAILABLE` | 질문에 필요한 데이터가 없거나 연결·허용되지 않음 |
 | 429 | `AI_RATE_LIMITED` | AI 질의응답 사용량 제한. `Retry-After` 후 재시도 |
-| 422 | `INVALID_EXECUTION_MONTHS` | 확정 실행 월 중복·회차 겹침·허용 월 위반 (계산 기간 밖 효과는 오류가 아니다 — BR-047 · OQ-060). 일정 미정 초안은 INCOMPLETE로 보존하고 실행 시 `INCOMPLETE_CARD_EXISTS`로 안내 |
+| 422 | `INVALID_EXECUTION_MONTHS` | 확정 실행 월 중복·회차 겹침·허용 월 위반 (계산 기간 밖 효과는 오류가 아니다 — BR-047 · OQ-062). 일정 미정 초안은 INCOMPLETE로 보존하고 실행 시 `INCOMPLETE_CARD_EXISTS`로 안내 |
 | 422 | `LEGACY_CARD_RECONFIRMATION_REQUIRED` | 구형 카드의 유형·분모·기간을 현재 정책으로 복원할 수 없음. [v6 §5](prototype-v6.md#5-오류동시성이행)에 따라 사용자 재확인 |
 | 409 | `BANK_ACCOUNT_VERIFICATION_ALREADY_USED` | 연결에 사용한 계좌 소유 확인 ID를 다시 사용 |
 | 409 | `DATA_SOURCE_NOT_RECONNECTABLE` | 같은 사업장·매장 범위의 재연결 대상이 실패·연결 해제 상태가 아니거나 기존 소스의 유형·adapterMode·provider·외부 자원과 새 자격 증명이 일치하지 않음 |

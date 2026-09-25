@@ -14,6 +14,8 @@ const verifiedSchema = z.object({ verificationId: z.string(), status: z.literal(
 const connectedSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), status: z.literal('CONNECTED'), nextAction: z.literal('START_INITIAL_SYNC') })
 const acceptanceSchema = z.object({ jobId: z.string().regex(/^job_[A-Za-z0-9]{26}$/), status: z.enum(['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']) })
 const jobSchema = acceptanceSchema.extend({ requestedJobId: z.string(), partial: z.boolean(), processedCount: z.number().int().nonnegative(), sources: z.array(z.object({ dataSourceId: z.string(), status: acceptanceSchema.shape.status, partial: z.boolean(), processedCount: z.number().int().nonnegative() })) })
+// DS-06 시드 매장의 대출 묶음. 옛 서버는 필드를 주지 않는다 — 없으면 빈 목록이다.
+const loanSchema = z.object({ loanId: z.string().min(1), productName: z.string(), outstandingBalance: z.number().int(), connected: z.boolean() })
 const sourceSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), type: z.string(), adapterMode: z.string(), status: z.string(), displayName: z.string().optional(), accountNumberMasked: z.string().nullable().optional(), collectedTo: z.string().nullable().optional() })
 type Source = z.infer<typeof sourceSchema>
 type Account = z.infer<typeof accountSchema>
@@ -215,6 +217,10 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const provider = seedVersion ? 'MOCK' : 'SSAFY_FINANCE'
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [loans, setLoans] = useState<z.infer<typeof loanSchema>[]>([])
+  const [loanPicked, setLoanPicked] = useState(false)
+  const [loansHandled, setLoansHandled] = useState(false)
+  const loanKey = useRef('')
   const [sources, setSources] = useState<Source[]>([])
   const [explicitSourceId, setExplicitSourceId] = useState<string | null>(initial?.explicitSourceId ?? null)
   const [selected, setSelected] = useState<string[]>(initial?.selected ?? [])
@@ -237,11 +243,14 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const root = `/businesses/${encodeURIComponent(businessId)}`
   const active = accounts.find(a => selected.includes(a.accountId) && !completed.some(c => c.accountId === a.accountId))
   /*
-    고른 계좌 중 하나만 소유를 확인하고 연결한 뒤 다음 단계로 간다.
-    확인은 계좌마다 1원이 나가고 인증도 계좌마다 따로라(FR-DATA-024), 여러 개를 이어 확인하면
-    연결 한 번에 1원이 계좌 수만큼 나간다. 나머지 계좌는 연결하지 않고 그대로 둔다.
+    고른 계좌를 차례로 소유 확인하고 연결한 뒤 다음 단계로 간다. 확인은 계좌마다 1원이 나가고
+    인증도 계좌마다 따로다(FR-DATA-024) — 사용자가 고른 수만큼만 나간다.
   */
-  const allDone = completed.length > 0
+  const allDone = selected.length > 0 && !active && completed.length > 0
+  const activeOrder = active ? accounts.filter(a => selected.includes(a.accountId)).findIndex(a => a.accountId === active.accountId) + 1 : 0
+  // 대출은 제공자 단위 소스 하나가 모두 모은다(DS-02 에 대출 ID 가 없다). 그래서 묶음으로 한 번만 잇는다.
+  const loanStep = allDone && !!seedVersion && !reconnectSourceId && !loansHandled && loans.some(l => !l.connected)
+    && !sources.some(s => s.type === 'LOAN' && s.status !== 'DISCONNECTED')
   const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode && s.accountNumberMasked === active.accountNumberMasked) : []
   const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode)
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
@@ -282,10 +291,10 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const load = useCallback(async () => {
     await run(async () => {
       const [rawAccounts, rawSources] = await Promise.all([apiFetch(`${root}/bank-accounts?provider=${requestedProvider}`), apiFetch(`${root}/data-sources`)])
-      const result = z.object({ accounts: z.array(accountSchema), provider: z.enum(['MOCK', 'SSAFY_FINANCE']).optional(), adapterMode: z.enum(['MOCK', 'REAL']).optional(), seedVersion: z.string().regex(/^\d+\.\d+\.\d+$/).nullish() }).parse(rawAccounts)
+      const result = z.object({ accounts: z.array(accountSchema), loanAccounts: z.array(loanSchema).optional(), provider: z.enum(['MOCK', 'SSAFY_FINANCE']).optional(), adapterMode: z.enum(['MOCK', 'REAL']).optional(), seedVersion: z.string().regex(/^\d+\.\d+\.\d+$/).nullish() }).parse(rawAccounts)
       if (result.seedVersion && (result.provider !== 'MOCK' || result.adapterMode !== 'MOCK')) throw new Error('Invalid bank source identity')
       const stored = z.object({ sources: z.array(sourceSchema) }).parse(rawSources)
-      if (alive.current) { setServerSeedVersion(result.seedVersion ?? undefined); setAccounts(result.accounts); setSources(stored.sources); setLoaded(true) }
+      if (alive.current) { setServerSeedVersion(result.seedVersion ?? undefined); setAccounts(result.accounts); setLoans(result.loanAccounts ?? []); setSources(stored.sources); setLoaded(true) }
     })
   }, [root, run, requestedProvider])
   useEffect(() => { void load() }, [load])
@@ -433,7 +442,16 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     savedFlow = undefined
     onDone(completed)
   }, [completed, onDone])
-  useEffect(() => { if (allDone && !partialNotice) handOff() }, [allDone, partialNotice, handOff])
+  useEffect(() => { if (allDone && !partialNotice && !loanStep) handOff() }, [allDone, partialNotice, loanStep, handOff])
+  function finishLoans() {
+    if (!loanPicked) { setLoansHandled(true); return }
+    void run(async () => {
+      loanKey.current ||= crypto.randomUUID()
+      const raw = await apiFetch(root + '/data-sources', { method: 'POST', body: JSON.stringify({ type: 'LOAN', provider: 'MOCK', adapterMode: 'MOCK', seedVersion }), headers: { 'Idempotency-Key': loanKey.current } })
+      z.object({ dataSourceId: connectedSchema.shape.dataSourceId }).parse(raw)
+      if (alive.current) setLoansHandled(true)
+    })
+  }
 
   /*
     서버가 읽어 준 코드는 사용자가 입력칸을 누를 때 채운다 (아래 onFocus).
@@ -456,7 +474,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const polls = useRef(0)
   const autoStarted = useRef(new Set<string>())
   useEffect(() => {
-    // 끝났으면 남은 계좌로 넘어가지 않는다 — 넘어가면 1원이 한 번 더 나간다.
     if (allDone) return
     if (!completed.length || !active || pending || sourceId || jobId || busy || error || ambiguous) return
     if (autoStarted.current.has(active.accountId)) return
@@ -470,7 +487,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     .map(a => `${a.bankName} ${a.accountNumberMasked}`).join(' · ')
 
   return <div className={styles.root}>
-    {seedVersion ? <p role="note">합성 시연 계좌 · Seed {seedVersion} · 실제 금융기관 연결이 아니에요. 시연 인증번호는 1234예요.</p> : null}
     {readyToCollect || locked ? null : <span className={styles.caption}>조회된 계좌 {accounts.length}개 · 선택 {selected.length}개</span>}
     {!loaded && busy ? <p role="status">사업장 계좌를 불러오는 중…</p> : null}
     {loaded && !accounts.length ? <p>연결 가능한 계좌가 없어요.</p> : null}
@@ -526,7 +542,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       {active ? (
         <p className={styles.target}>
           <span className={styles.targetName}>{active.bankName} {active.accountNumberMasked}</span>
-          {selected.length > 1 ? <span className={styles.targetStep}>고른 {selected.length}개 중 이 계좌만</span> : null}
+          {selected.length > 1 ? <span className={styles.targetStep}>{selected.length}개 중 {activeOrder}번째</span> : null}
         </p>
       ) : null}
       {/* 코드를 채워 뒀는데 "찾아서 입력하세요" 라고 하면 무엇을 하라는 건지 어긋난다. */}
@@ -551,7 +567,20 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       }}>계좌 연결 상태 다시 확인</button>
     </> : null}
     {partialNotice ? completed.map(a => <p key={a.accountId} role="status">{a.bankName} · {a.processedCount.toLocaleString('ko-KR')}건 수집{a.partial ? ' · 일부 기간만 확보됐어요. 분석 신뢰도와 부족 기간을 확인해 주세요.' : ' 완료'}</p>) : null}
-    {partialNotice ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
+    {partialNotice && !loanStep ? <button className={styles.primary} onClick={handOff}>연결한 계좌로 계속하기</button> : null}
+    {loanStep ? <section className={styles.verify}>
+      <h3 className={styles.verifyTitle}>대출도 함께 연결할까요?</h3>
+      {loans.map(l => <p key={l.loanId} className={styles.target}>
+        <span className={styles.targetName}>{l.productName}</span>
+        <span className={styles.targetStep}>잔액 {l.outstandingBalance.toLocaleString('ko-KR')}원{l.connected ? ' · 연결됨' : ''}</span>
+      </p>)}
+      <label className={styles.row}>
+        <input type="checkbox" aria-label={`대출 ${loans.length}건 함께 연결`} checked={loanPicked} disabled={busy} onChange={() => setLoanPicked(v => !v)} />
+        <span className={styles.name}>대출 {loans.length}건 함께 연결</span>
+      </label>
+      <span className={styles.caption}>대출은 한 번에 연결돼요. 상환 일정이 현금흐름 계산에 들어가요.</span>
+      <button className={styles.primary} disabled={busy} onClick={finishLoans}>{loanPicked ? '대출 연결하고 계속하기' : '대출 없이 계속하기'}</button>
+    </section> : null}
     {waiting || collectingCards ? <Waiting
       label={collectingCards ? (deferCollection ? '카드 연결을 확인하고 있어요' : '카드 거래를 가져오고 있어요') : collecting ? '계좌 거래를 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
       phase={deferCollection ? undefined : collectingCards ? 'card' : collecting ? 'sync' : 'account'}

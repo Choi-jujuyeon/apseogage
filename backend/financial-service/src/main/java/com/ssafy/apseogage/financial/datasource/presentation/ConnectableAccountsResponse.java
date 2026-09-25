@@ -1,21 +1,29 @@
 package com.ssafy.apseogage.financial.datasource.presentation;
 
 import com.ssafy.apseogage.financial.datasource.application.ConnectableAccountView;
+import com.ssafy.apseogage.financial.datasource.application.ConnectableLoanView;
 import java.util.List;
 
 /**
  * DS-06 응답.
  *
  * @param accounts 제공자에서 조회한 계좌. 마스킹 계좌번호만 담는다 (NFR-006)
+ * @param loanAccounts 시드 라우팅 사업장의 연결 가능 대출. 그 밖은 빈 배열
  */
-public record ConnectableAccountsResponse(List<AccountResponse> accounts, String provider, String adapterMode, String seedVersion) {
+public record ConnectableAccountsResponse(List<AccountResponse> accounts, String provider, String adapterMode, String seedVersion,
+		List<ConnectableLoanView> loanAccounts) {
 
 	public static ConnectableAccountsResponse of(List<ConnectableAccountView> views) {
 		return of(views, null, null, null);
 	}
 
     public static ConnectableAccountsResponse of(List<ConnectableAccountView> views, String provider, String mode, String version) {
-        return new ConnectableAccountsResponse(views.stream().map(AccountResponse::of).toList(), provider, mode, version);
+        return of(views, provider, mode, version, List.of());
+    }
+
+    public static ConnectableAccountsResponse of(List<ConnectableAccountView> views, String provider, String mode, String version,
+            List<ConnectableLoanView> loans) {
+        return new ConnectableAccountsResponse(views.stream().map(AccountResponse::of).toList(), provider, mode, version, loans);
     }
 
 	/**

@@ -114,7 +114,9 @@ public class DataSourceAssembler {
 		List<FinancialAccountEntity> accounts = rows.accountsBySource(id);
 		List<LoanAccountEntity> loans = rows.loansBySource(id);
 
-		AdapterExposure adapter = AdapterExposure.of(source.mock(), providerOf(source));
+		// POS 표준 파일은 ProviderCode 에 없다(DDL 주석 밖 값) — 문자열로 FILE 을 가린다. 없으면 REAL 로 보인다.
+		AdapterExposure adapter = !source.mock() && "POS_STANDARD_FILE".equals(source.provider())
+				? AdapterExposure.FILE : AdapterExposure.of(source.mock(), providerOf(source));
 		if (adapter == AdapterExposure.MOCK
 				&& (source.seedVersion() == null || source.seedVersion().isBlank())) {
 			// DS-01/03 require a known Seed version for MOCK. Preserve the row, but

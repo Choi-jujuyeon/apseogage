@@ -26,7 +26,7 @@ it('uses explicitly enabled synthetic bank mode without a REAL fallback', async 
   render(<BankAccounts onDone={vi.fn()} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/bank-accounts?provider=MOCK'))).toBe(true)
-  expect(screen.getByText(/합성 시연 계좌/)).toBeInTheDocument()
+  expect(screen.queryByText(/합성 시연 계좌|시연 인증번호/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
   fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
   fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
@@ -382,28 +382,97 @@ it('등록된 계좌 수집 상태 확인은 수집까지 바로 잇는다 — "
   expect(screen.queryByText(/아직 가져오지 못했어요/)).not.toBeInTheDocument()
 })
 
-it('계좌를 여러 개 골라도 하나만 확인·연결하고 끝낸다 — 1원이 계좌 수만큼 나가지 않는다', async () => {
-  const second = { ...account, accountId: 'opaque-second', accountNumberMasked: '110-***-90' }
+/** 계좌 n개. 인증·연결 ID 를 계좌마다 달리 줘서 어느 계좌가 어느 확인을 썼는지 가린다. */
+function sequentialAccounts(n: number, extra: Record<string, unknown> = {}) {
+  const list = Array.from({ length: n }, (_, i) => ({ ...account, accountId: `opaque-${i + 1}`, accountNumberMasked: `110-***-9${i + 1}` }))
+  const started: string[] = []
+  const loanPosts: RequestInit[] = []
   fetcher.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (url.includes('/bank-accounts?')) return ok({ accounts: [account, second] })
+    if (url.includes('/bank-accounts?')) return ok({ accounts: list, ...extra })
     if (url.endsWith('/data-sources') && init?.method !== 'POST') return ok({ sources: [] })
-    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
-    if (url.endsWith('/verify')) return ok({ verificationId: av, status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
-    if (url.endsWith('/data-sources')) return ok({ dataSourceId: ds, status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201)
-    if (url.endsWith('/sync-jobs')) return ok({ jobId: job, status: 'QUEUED' }, 202)
-    return ok({ jobId: job, requestedJobId: job, status: 'SUCCEEDED', partial: false, processedCount: 2, sources: [{ dataSourceId: ds, status: 'SUCCEEDED', partial: false, processedCount: 2 }] })
+    if (url.endsWith('/bank-account-verifications')) {
+      started.push(JSON.parse(String(init?.body)).accountId)
+      return ok({ verificationId: av.slice(0, -1) + started.length, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    }
+    if (url.endsWith('/verify')) return ok({ verificationId: url.split('/').at(-2), status: 'VERIFIED', usableUntil: '2099-09-18T09:00:00Z' })
+    if (url.endsWith('/data-sources')) {
+      const body = JSON.parse(String(init?.body))
+      if (body.type === 'LOAN') { loanPosts.push(init!); return ok({ dataSourceId: ds.slice(0, -1) + 'L', status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201) }
+      return ok({ dataSourceId: ds.slice(0, -1) + body.ownershipVerificationId.at(-1), status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' }, 201)
+    }
+    return ok({})
   })
-  const done = vi.fn(); render(<BankAccounts onDone={done} />)
-  fireEvent.click(await screen.findByRole('checkbox', { name: /89$/ }))
-  fireEvent.click(screen.getByRole('checkbox', { name: /90$/ }))
-  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
-  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
-  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  return { list, started, loanPosts }
+}
+async function verifyInOrder(n: number) {
+  for (let i = 1; i <= n; i++) {
+    if (n > 1) expect(await screen.findByText(`${n}개 중 ${i}번째`)).toBeInTheDocument()
+    fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+    fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+  }
+}
 
-  // 두 계좌를 골랐어도 소유 확인은 한 번, 넘기는 계좌도 하나다.
-  await waitFor(() => expect(done).toHaveBeenCalled())
-  expect(done.mock.calls[0]![0]).toHaveLength(1)
-  expect(fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/bank-account-verifications'))).toHaveLength(1)
+it.each([2, 3])('고른 계좌 %i개를 차례로 확인·연결하고 모두 끝나면 한 번에 넘긴다', async n => {
+  const { list, started } = sequentialAccounts(n)
+  const done = vi.fn(); render(<BankAccounts deferCollection onDone={done} />)
+  for (const a of list) fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(a.accountNumberMasked.replace(/\*/g, '\\*')) }))
+  // 첫 계좌만 버튼으로 시작한다. 나머지는 앞 계좌가 끝나는 대로 이어진다.
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await verifyInOrder(n)
+
+  await waitFor(() => expect(done).toHaveBeenCalledOnce())
+  expect(done.mock.calls[0]![0].map((a: { accountId: string }) => a.accountId)).toEqual(list.map(a => a.accountId))
+  // 1원은 고른 계좌 수만큼, 계좌마다 한 번씩 나간다.
+  expect(started).toEqual(list.map(a => a.accountId))
+  const connects = fetcher.mock.calls.filter(([url, init]) => url.endsWith('/data-sources') && init?.method === 'POST')
+  expect(connects.map(([, init]) => JSON.parse(init.body).ownershipVerificationId)).toEqual(list.map((_, i) => av.slice(0, -1) + (i + 1)))
+  expect(new Set(connects.map(([, init]) => new Headers(init.headers).get('Idempotency-Key'))).size).toBe(n)
+})
+
+const seed = { provider: 'MOCK', adapterMode: 'MOCK', seedVersion: '2.2.20260925' }
+it('계좌가 끝나면 대출 묶음을 보여 주고, 고르면 DS-02 LOAN 으로 한 번 연결한 뒤 넘긴다', async () => {
+  const { loanPosts } = sequentialAccounts(1, { ...seed, loanAccounts: [
+    { loanId: 'loan-1', productName: '시설자금대출', outstandingBalance: 30000000, connected: false },
+    { loanId: 'loan-2', productName: '운전자금대출', outstandingBalance: 5000000, connected: false },
+  ] })
+  const done = vi.fn(); render(<BankAccounts deferCollection onDone={done} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /110-\*\*\*-91/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await verifyInOrder(1)
+
+  expect(await screen.findByText('대출도 함께 연결할까요?')).toBeInTheDocument()
+  expect(screen.getByText('시설자금대출')).toBeInTheDocument()
+  expect(screen.getByText('잔액 30,000,000원')).toBeInTheDocument()
+  expect(done).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('checkbox', { name: '대출 2건 함께 연결' }))
+  fireEvent.click(screen.getByRole('button', { name: '대출 연결하고 계속하기' }))
+
+  await waitFor(() => expect(done).toHaveBeenCalledOnce())
+  expect(loanPosts).toHaveLength(1)
+  expect(JSON.parse(String(loanPosts[0]!.body))).toEqual({ type: 'LOAN', provider: 'MOCK', adapterMode: 'MOCK', seedVersion: '2.2.20260925' })
+  expect(new Headers(loanPosts[0]!.headers).get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/)
+})
+
+it('대출을 고르지 않으면 연결하지 않고 넘긴다', async () => {
+  const { loanPosts } = sequentialAccounts(1, { ...seed, loanAccounts: [{ loanId: 'loan-1', productName: '시설자금대출', outstandingBalance: 30000000, connected: false }] })
+  const done = vi.fn(); render(<BankAccounts deferCollection onDone={done} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /110-\*\*\*-91/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await verifyInOrder(1)
+  fireEvent.click(await screen.findByRole('button', { name: '대출 없이 계속하기' }))
+  await waitFor(() => expect(done).toHaveBeenCalledOnce())
+  expect(loanPosts).toHaveLength(0)
+})
+
+it('이미 연결된 대출만 있으면 대출 묶음을 건너뛰고 다시 연결하지 않는다', async () => {
+  const { loanPosts } = sequentialAccounts(1, { ...seed, loanAccounts: [{ loanId: 'loan-1', productName: '시설자금대출', outstandingBalance: 30000000, connected: true }] })
+  const done = vi.fn(); render(<BankAccounts deferCollection onDone={done} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /110-\*\*\*-91/ }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  await verifyInOrder(1)
+  await waitFor(() => expect(done).toHaveBeenCalledOnce())
+  expect(screen.queryByText('대출도 함께 연결할까요?')).not.toBeInTheDocument()
+  expect(loanPosts).toHaveLength(0)
 })
 
 it('수집이 오래 걸리면 기다리는 화면에 나가는 문이 열린다', async () => {
@@ -501,7 +570,7 @@ it('uses server-selected demo routing for the authorized business', async () => 
   render(<BankAccounts onDone={vi.fn()} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
   expect(fetcher.mock.calls.some(([url]) => url.endsWith('/bank-accounts?provider=SSAFY_FINANCE'))).toBe(true)
-  expect(screen.getByText(/합성 시연 계좌/)).toBeInTheDocument()
+  expect(screen.queryByText(/합성 시연 계좌|시연 인증번호/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
   fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
   fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))

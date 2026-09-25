@@ -274,7 +274,7 @@ class CardEffectExpanderTest {
 	}
 
 	@Test
-	@DisplayName("평가 기간 밖에서 시작하는 나비효과는 오류 없이 계산에서 빠진다 — 아주 큰 시작 오프셋도 같다 (BR-047 · OQ-060)")
+	@DisplayName("평가 기간 밖에서 시작하는 나비효과는 오류 없이 계산에서 빠진다 — 아주 큰 시작 오프셋도 같다 (BR-047 · OQ-062)")
 	void rateEffectStartingPastCoverageWindowContributesNothing() {
 		for (int offset : new int[] {1, Integer.MAX_VALUE}) {
 			CardEffectSnapshot effect = base()
