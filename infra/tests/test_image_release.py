@@ -38,14 +38,24 @@ class ImageReleaseTest(unittest.TestCase):
           *) exit 0 ;;
         esac''')
         self.script("flock", '[ "${LOCK_BUSY:-0}" = 0 ]')
+        self.script("df", '''available="${FREE_KB:-52428800}"
+        [ -f "$CALLS.pruned" ] && available="${FREE_AFTER_KB:-52428800}"
+        printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'
+        printf '/dev/root 324009984 1 %s 50%% /\\n' "$available"
+        ''')
         self.script("docker", '''echo "$*" >> "$CALLS"
+        if [ "$1 $2" = "builder prune" ]; then
+          [ "${PRUNE_FAIL:-0}" = 0 ] || exit 1
+          touch "$CALLS.pruned"
+          exit 0
+        fi
         if [ "$1 $2" = "image inspect" ]; then
           [ "${EXISTING:-none}" = all ] && exit 0
           [ "${EXISTING:-none}" = partial ] && [[ "$3" = */gateway-api:* ]] && exit 0
           exit 1
         fi
         case "$*" in
-          *"ps --format"*) for i in {1..11}; do echo 'Up (healthy)'; done ;;
+          *"ps --format"*) for i in {1..12}; do echo 'Up (healthy)'; done ;;
           *"exec -T"*) echo '{"status":"UP"}' ;;
           images*) echo apseogage/gateway-api:aaaaaaa ;;
         esac
@@ -126,6 +136,37 @@ class ImageReleaseTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sum(line.startswith("build ") for line in self.calls().splitlines()), 7)
         self.assertEqual(sum(line.startswith("tag ") for line in self.calls().splitlines()), 7)
+
+    def test_low_disk_reclaims_only_build_cache_before_building(self):
+        self.env.update(EXISTING="none", FREE_KB="1000000")
+        result = self.run_script("build-images.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls().splitlines()
+        prune = next(i for i, call in enumerate(calls) if call.startswith("builder prune "))
+        build = next(i for i, call in enumerate(calls) if call.startswith("build "))
+        self.assertLess(prune, build)
+        self.assertNotIn("system prune", self.calls())
+        self.assertNotIn("image prune", self.calls())
+        self.assertNotIn("volume prune", self.calls())
+
+    def test_insufficient_space_after_cleanup_stops_before_build(self):
+        self.env.update(EXISTING="none", FREE_KB="1000000", FREE_AFTER_KB="2000000")
+        result = self.run_script("build-images.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("build ", self.calls())
+        self.assertNotIn("tag ", self.calls())
+
+    def test_cache_cleanup_failure_stops_before_build(self):
+        self.env.update(EXISTING="none", FREE_KB="1000000", PRUNE_FAIL="1")
+        result = self.run_script("build-images.sh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("build ", self.calls())
+
+    def test_enough_space_preserves_build_cache(self):
+        self.env["EXISTING"] = "none"
+        result = self.run_script("build-images.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("builder prune", self.calls())
 
 
 if __name__ == "__main__":
