@@ -19,7 +19,8 @@ public final class CardInputValidator {
         }
         months.clear();
         for (var month : card.allowedMonths()) if (month.month()==null || !months.add(month.month())) invalid();
-        if ("AUTO_PLACED".equals(card.scheduleMode()) && !months.isEmpty()) {
+        // 잠근 카드는 후보 밖 달에 둘 수 있다 (BR-041, 2026-09-25) — CardStorageService.schedule 과 같은 규칙.
+        if ("AUTO_PLACED".equals(card.scheduleMode()) && !card.locked() && !months.isEmpty()) {
             for (var month : card.executionMonths()) if (!months.contains(month.month())) invalid();
         }
         if (card.allowedMonthStart()!=null && card.allowedMonthEnd()!=null
