@@ -336,6 +336,12 @@ describe('public partial Twin', () => {
     expect(screen.getByText('-1만원')).toBeInTheDocument()
     expect(screen.getByText('9월 남은 돈')).toBeInTheDocument()
     expect(screen.getByText('199만원')).toBeInTheDocument()
+    // 프로토타입의 "N월 고정비 · N월 정산 입금" 카드. 동결 거래를 분류로 골라 건수·합계를 적는다 (S15P21A308-492).
+    expect(screen.getByRole('region', { name: '9월 고정비' })).toHaveTextContent('큰 지출 1건')
+    expect(screen.getByRole('region', { name: '9월 고정비' })).toHaveTextContent('-10,000원')
+    expect(screen.getByRole('region', { name: '9월 정산 입금' })).toHaveTextContent('입금 1건')
+    expect(screen.getByRole('region', { name: '9월 정산 입금' })).toHaveTextContent('+2,000,000원')
+    expect(screen.getByRole('button', { name: /2026-09 선택/ })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText(/^계좌 관측/)).not.toBeInTheDocument()
     // 쓸 수 있는 돈을 못 계산한 이유(세금 준비금 미확인)를 그대로 적는다.
     expect(
@@ -1138,10 +1144,10 @@ describe('public partial Twin', () => {
     expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
     expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
-    // 돈 흐름 탭은 AI 요약을 부르지 않고 달 이름 제목만 정적으로 둔다 (S15P21A308-492).
-    // 달을 바꿀 때마다 LLM 요약을 새로 만들면서 본문은 쓰지 않아 로딩 문구만 깜빡였다.
-    expect(await screen.findByText('9월 현금흐름 요약')).toBeVisible()
-    expect(screen.getByText('2026년 9월 분석 요약')).toBeVisible()
+    // 돈 흐름 탭은 AI 요약을 부르지 않는다 (S15P21A308-492). 달을 바꿀 때마다 LLM 요약을 새로
+    // 만들면서 본문은 쓰지 않아 로딩 문구만 깜빡였다. 대체했던 정적 제목도 이후 뺐다.
+    expect(await screen.findByText('9월 상세 거래 내역')).toBeVisible()
+    expect(screen.queryByText(/9월 현금흐름 요약|2026년 9월 분석 요약/)).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
     expect(screen.queryByText('서버가 확인한 이전 월 진단')).not.toBeInTheDocument()
     expect(screen.queryByText('8월 확정 자료의 설명이에요.')).not.toBeInTheDocument()
@@ -1430,10 +1436,25 @@ describe('public partial Twin', () => {
         'aria-pressed',
         'true',
       )
+      // 돈 흐름 탭에서 달을 고르면 주소에 남긴다 — 새로 고침이나 뒤로 가기에도 같은 달이 열린다 (S15P21A308-492).
+      expect(window.location.hash).toBe('#first')
       fireEvent.click(screen.getByRole('button', { name: '자세히 확인하기' }))
       expect(await screen.findByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
       expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
       expect(window.location.hash).toContain('version=18&month=2026-08')
+      // 돌아가기는 보던 달(8월)로 돌아온다. 이전에는 #first-flow 로만 가서 늘 마지막 달이 열렸다.
+      fireEvent.click(screen.getByRole('button', { name: /돌아가기/ }))
+      expect(window.location.hash).toBe('#first-flow?month=2026-08')
+      expect(await screen.findByRole('button', { name: /2026-08 선택/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      expect(screen.getByText('8월 상세 거래 내역')).toBeVisible()
+      // 돈 흐름 탭 주소에서 달을 다시 고르면 주소도 그 달로 바뀐다.
+      fireEvent.click(screen.getByRole('button', { name: /2026-08 선택/ }))
+      expect(window.location.hash).toBe('#first-flow?month=2026-08')
+      fireEvent.click(screen.getByRole('button', { name: '자세히 확인하기' }))
+      expect(await screen.findByRole('heading', { name: '2026-08 거래 내역' })).toBeInTheDocument()
       first.unmount()
       mount(<PrototypeV7App />)
       expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
