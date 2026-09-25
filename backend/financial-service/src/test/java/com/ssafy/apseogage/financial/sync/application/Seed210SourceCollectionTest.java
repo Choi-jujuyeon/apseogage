@@ -54,9 +54,14 @@ class Seed210SourceCollectionTest {
             new CollectionRange(LocalDate.of(2024,9,1),LocalDate.of(2026,8,31));
         long operating=source(business,store,"2.1.0");
         collect(business,store,operating,range);
+        // 검증된 시드 기간 한계 수집은 시드 기간을 수집 구간으로 남긴다 — 끝은 배타(다음 날 00:00 KST).
+        Instant seedFrom=LocalDate.of(2024,9,1).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
+        Instant seedTo=LocalDate.of(2026,9,1).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
         if(publicInitial) {
             assertThat(jdbc.queryForObject("select connection_status from financial.data_source where data_source_id=?",String.class,operating)).isEqualTo("PARTIAL");
-            assertThat(jdbc.queryForObject("select collection_end_at from financial.data_source where data_source_id=?",Instant.class,operating)).isNull();
+            assertThat(jdbc.queryForObject("select collection_start_at from financial.data_source where data_source_id=?",Instant.class,operating)).isEqualTo(seedFrom);
+            assertThat(jdbc.queryForObject("select collection_end_at from financial.data_source where data_source_id=?",Instant.class,operating)).isEqualTo(seedTo);
+            assertThat(inputs.read(-1,new TwinScope(business,store),Instant.parse("2026-09-15T00:00:00Z"),0,false).completeCashMonths()).hasSize(12);
             assertThat(jdbc.queryForObject("select count(*) from financial.baseline_source_document where data_source_id=?",Integer.class,operating)).isOne();
             var limited=evidence.read(new TwinScope(business,store),Instant.now());
             assertThat(limited.observationFrom()).isEqualTo(LocalDate.of(2024,9,1));
@@ -65,7 +70,10 @@ class Seed210SourceCollectionTest {
             Instant firstObserved=limited.origins().getFirst().observedAt();
             collect(business,store,operating,range);
             assertThat(evidence.read(new TwinScope(business,store),Instant.now()).origins().getFirst().observedAt()).isEqualTo(firstObserved);
-            assertThat(jdbc.queryForObject("select collection_end_at from financial.data_source where data_source_id=?",Instant.class,operating)).isNull();
+            // 재수집이 시작점을 36개월 전으로 다시 당겨도 시드 시작으로 돌아온다.
+            assertThat(jdbc.queryForObject("select collection_start_at from financial.data_source where data_source_id=?",Instant.class,operating)).isEqualTo(seedFrom);
+            assertThat(jdbc.queryForObject("select collection_end_at from financial.data_source where data_source_id=?",Instant.class,operating)).isEqualTo(seedTo);
+            assertThat(jdbc.queryForObject("select connection_status from financial.data_source where data_source_id=?",String.class,operating)).isEqualTo("PARTIAL");
         }
         var context=new InternalContext(1,business,store,"gateway-api");
         var content=getClass().getClassLoader().getResourceAsStream("seed/2.1.0/raw/settlements.json").readAllBytes();
@@ -262,6 +270,7 @@ class Seed210SourceCollectionTest {
         long source=source(business,store,"2.1.0");
         collect(business,store,source,new CollectionRange(LocalDate.of(2026,8,1),LocalDate.of(2026,9,1)));
         assertThat(jdbc.queryForObject("select connection_status from financial.data_source where data_source_id=?",String.class,source)).isEqualTo("PARTIAL");
+        assertThat(jdbc.queryForObject("select collection_end_at from financial.data_source where data_source_id=?",Instant.class,source)).isNull();
         assertThat(jdbc.queryForObject("select count(*) from financial.baseline_source_document where data_source_id=?",Integer.class,source)).isZero();
         assertThat(evidence.read(new TwinScope(business,store),Instant.now()).bankComplete()).isFalse();
     }
@@ -431,6 +440,9 @@ class Seed210SourceCollectionTest {
         collect(business,store,source,CollectionRange.initial(LocalDate.of(2026,9,1)));
         assertThat(jdbc.queryForObject("select connection_status from financial.data_source where data_source_id=?",String.class,source)).isEqualTo("PARTIAL");
         assertThat(jdbc.queryForObject("select count(*) from financial.baseline_source_document where data_source_id=?",Integer.class,source)).isZero();
+        // 검증 실패 — 시드 기간으로 덮지 않는다. 부분 수집이 당긴 요청 시작이 그대로다.
+        assertThat(jdbc.queryForObject("select collection_start_at from financial.data_source where data_source_id=?",Instant.class,source))
+            .isEqualTo(LocalDate.of(2023,9,1).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant());
     }
 
     private long source(long business,long store,String version) {

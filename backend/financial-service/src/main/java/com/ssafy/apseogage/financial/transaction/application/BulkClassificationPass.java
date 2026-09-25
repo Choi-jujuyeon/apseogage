@@ -54,7 +54,8 @@ public class BulkClassificationPass {
 		this.limit = limit;
 	}
 
-	public record Result(int attempted, int classified, int leftUnclassified, int skipped, int excluded) {}
+	/** {@code classified} 는 규칙 패스를 포함한 저장 건수, {@code ruled} 는 그중 규칙 패스 몫이다. */
+	public record Result(int attempted, int classified, int leftUnclassified, int skipped, int excluded, int ruled) {}
 
 	/**
 	 * 분석의 고정 입력을 캡처하기 전에 호출한다.
@@ -75,8 +76,11 @@ public class BulkClassificationPass {
 		int excluded = reader.excludeOwnershipVerificationDeposits(
 				businessId, storeId, authText.value(), OffsetDateTime.now(clock));
 
+		int ruled = rulePass(businessId, storeId, checkpoint);
+
+		// 규칙이 답하지 못한 거래만 남아 있다. 상한은 LLM 왕복에만 건다.
 		var targets = reader.unclassified(businessId, storeId, limit);
-		int classified = 0, left = 0, skipped = 0;
+		int classified = ruled, left = 0, skipped = 0;
 
 		for (String id : targets) {
 			checkpoint.run();
@@ -105,8 +109,29 @@ public class BulkClassificationPass {
 			if (updated > 0) classified++; else skipped++;
 		}
 
-		log.info("bulk.classification businessId={} storeId={} attempted={} classified={} left={} skipped={} excluded={}",
-				businessId, storeId, targets.size(), classified, left, skipped, excluded);
-		return new Result(targets.size(), classified, left, skipped, excluded);
+		log.info("bulk.classification businessId={} storeId={} ruled={} attempted={} classified={} left={} skipped={} excluded={}",
+				businessId, storeId, ruled, targets.size(), classified, left, skipped, excluded);
+		return new Result(targets.size(), classified, left, skipped, excluded, ruled);
+	}
+
+	/**
+	 * 미분류 전체에 결정적 규칙만 적용한다 (Spec 2026-09-25-demo-rehearsal-fixes §2).
+	 *
+	 * <p>상한을 두지 않는다 — LLM 호출이 없어 건당 짧은 조회·조건부 갱신뿐이다. 보호 조건은 상한 루프와 같다:
+	 * 사용자 확정·이미 채워진 출처는 건드리지 않고, 읽은 버전으로만 쓴다.
+	 */
+	private int rulePass(long businessId, long storeId, Runnable checkpoint) {
+		int ruled = 0;
+		for (String id : reader.unclassified(businessId, storeId, Integer.MAX_VALUE)) {
+			checkpoint.run();
+			var current = reader.find(businessId, storeId, id);
+			if (current.isEmpty() || current.get().confirmed()
+					|| current.get().source() != null && !"UNCLASSIFIED".equals(current.get().source())) continue;
+			var proposal = service.ruleProposal(current.get());
+			if (proposal == null) continue;
+			if (reader.applyProposal(businessId, storeId, id, proposal.category(), proposal.source(),
+					proposal.confidence(), current.get().version(), OffsetDateTime.now(clock), checkpoint) > 0) ruled++;
+		}
+		return ruled;
 	}
 }

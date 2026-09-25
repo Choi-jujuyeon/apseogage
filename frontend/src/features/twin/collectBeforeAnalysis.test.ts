@@ -1,11 +1,14 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { collectBeforeAnalysis } from './collectBeforeAnalysis'
 import { dataSourceApi } from '@/features/data-sources/api'
 import { heldCardApi } from '@/features/held-cards/api'
+import { importApi } from '@/features/importfile/api'
+import { ApiError } from '@/shared/api'
 vi.mock('@/features/data-sources/api', () => ({
   dataSourceApi: { list: vi.fn(), detail: vi.fn(), sync: vi.fn() },
 }))
 vi.mock('@/features/held-cards/api', () => ({ heldCardApi: { syncJob: vi.fn() } }))
+vi.mock('@/features/importfile/api', () => ({ importApi: { demoSeed: vi.fn(), job: vi.fn() } }))
 const source = (id: string) => ({
   dataSourceId: id,
   displayName: id,
@@ -155,4 +158,59 @@ it('uses a separate collection idempotency key for each source', async () => {
   const calls = vi.mocked(dataSourceApi.sync).mock.calls
   expect(calls.map(call => call[1])).toEqual(['bank', 'card'])
   expect(calls[0]![3]).not.toBe(calls[1]![3])
+  expect(importApi.demoSeed).not.toHaveBeenCalled()
+})
+
+describe('requested seed settlement import', () => {
+  const order: string[] = []
+  beforeEach(() => {
+    order.length = 0
+    // 목록 순서와 달리 카드가 먼저 와도 계좌·대출 → 정산 → 카드 순으로 모은다.
+    vi.mocked(dataSourceApi.list).mockResolvedValue({
+      sources: [{ ...source('card'), type: 'HELD_CARD' }, source('bank'), { ...source('loan'), type: 'LOAN' }],
+    } as never)
+    vi.mocked(dataSourceApi.sync).mockImplementation(async (_, id) => {
+      order.push(id)
+      return { jobId: id, status: 'QUEUED' }
+    })
+    vi.mocked(importApi.demoSeed).mockImplementation(async () => {
+      order.push('settlement')
+      return { jobId: 'job_settlement', status: 'QUEUED' }
+    })
+    vi.mocked(importApi.job).mockResolvedValue({ jobId: 'job_settlement', type: 'IMPORT', status: 'SUCCEEDED' } as never)
+  })
+  const run = () =>
+    collectBeforeAnalysis('biz', 'settle', new AbortController().signal, () => {}, { storeId: 'str' })
+
+  it('imports settlements after bank and loan collection and before cards', async () => {
+    await run()
+    expect(order).toEqual(['bank', 'loan', 'settlement', 'card'])
+    expect(importApi.demoSeed).toHaveBeenCalledWith('biz', 'str', 'settlement-import', expect.any(String), expect.any(AbortSignal))
+    // 끝난 단계는 다시 하지 않는다.
+    await run()
+    expect(order).toEqual(['bank', 'loan', 'settlement', 'card'])
+  })
+
+  it('stops with a retryable message when the bank evidence is not collected yet', async () => {
+    vi.mocked(importApi.demoSeed).mockRejectedValueOnce(
+      new ApiError(409, { code: 'SEED_SOURCE_NOT_COLLECTED', message: 'not yet', requestId: 'r' }),
+    )
+    await expect(run()).rejects.toThrow(/계좌 거래가 아직 준비되지 않아/)
+    expect(order).toEqual(['bank', 'loan'])
+    const firstKey = vi.mocked(importApi.demoSeed).mock.calls[0]![3]
+    await run()
+    // 계좌·대출은 영수증으로 건너뛰고, 거절된 접수는 새 키로 다시 보낸다.
+    expect(order).toEqual(['bank', 'loan', 'settlement', 'card'])
+    expect(vi.mocked(importApi.demoSeed).mock.calls[1]![3]).not.toBe(firstKey)
+  })
+
+  it('reuses the intake key after an uncertain response and fails on a failed import job', async () => {
+    vi.mocked(importApi.demoSeed).mockRejectedValueOnce(new Error('lost response'))
+    await expect(run()).rejects.toThrow('lost response')
+    const firstKey = vi.mocked(importApi.demoSeed).mock.calls[0]![3]
+    vi.mocked(importApi.job).mockResolvedValueOnce({ jobId: 'job_settlement', type: 'IMPORT', status: 'FAILED' } as never)
+    await expect(run()).rejects.toThrow(/정산을 불러오지 못했어요/)
+    expect(vi.mocked(importApi.demoSeed).mock.calls[1]![3]).toBe(firstKey)
+    expect(order).not.toContain('card')
+  })
 })

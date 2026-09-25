@@ -1,4 +1,5 @@
 import { collectBeforeAnalysis } from './collectBeforeAnalysis'
+import { enableInAppAlerts } from '@/features/alerts/api'
 import { Waiting } from '@/features/bank-connection/BankAccounts'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
@@ -12,7 +13,7 @@ import { versionCursor } from './selection'
 import { useTwinScope } from './useTwin'
 
 interface Props {
-  startFor?: { userId: string; businessId: string; collectionRequestId?: string }
+  startFor?: { userId: string; businessId: string; collectionRequestId?: string; settlementStoreId?: string }
   onDone?: (version: number) => void
   onConnections?: () => void
   onReview?: () => void
@@ -46,11 +47,12 @@ function CollectedAnalysis(props: Props & { scope: TwinScope }) {
   useEffect(()=>{
     const controller=new AbortController()
     setError('')
-    void collectBeforeAnalysis(props.scope.businessId,props.startFor!.collectionRequestId!,controller.signal,setLabel)
+    const settlementStoreId=props.startFor!.settlementStoreId
+    void collectBeforeAnalysis(props.scope.businessId,props.startFor!.collectionRequestId!,controller.signal,setLabel,settlementStoreId?{storeId:settlementStoreId}:undefined)
       .then(()=>{if(!controller.signal.aborted)setDone(true)})
       .catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'거래를 가져오지 못했어요.')})
     return ()=>controller.abort()
-  },[props.scope.businessId,props.startFor?.collectionRequestId,attempt])
+  },[props.scope.businessId,props.startFor?.collectionRequestId,props.startFor?.settlementStoreId,attempt])
   if(done)return <ConnectedAnalysis {...props}/>
   if(error)return <div className={styles.panel}><h2>거래 수집을 마치지 못했어요</h2><p role="alert">{error}</p><p>완료한 항목은 유지하고 남은 거래를 다시 가져와요.</p><button className={styles.button} onClick={()=>setAttempt(v=>v+1)}>수집 다시 시도</button><button className={styles.button} onClick={props.onConnections}>연결 상태 확인</button></div>
   return <Waiting label={label} onLeave={props.onConnections} tips={['계좌·카드 등 연결한 자료의 거래를 가져와요.','수집이 끝나면 AI 분류와 분석이 이어져요.']} />
@@ -92,6 +94,9 @@ function ConnectedAnalysis({
       sessionStorage.setItem(keyName, key)
       controller.current = new AbortController()
       const signal = controller.current.signal
+      // 이상 탐지는 Twin 생성에서 나온다. 접수 전에 인앱 수신을 켜 둔다 (OQ-061).
+      await enableInAppAlerts(scope.businessId, signal)
+      signal.throwIfAborted()
       const accepted = await twinApi.create(scope, key, signal, reason)
       signal.throwIfAborted()
       if (accepted.type !== 'TWIN_BUILD' || !accepted.jobId)

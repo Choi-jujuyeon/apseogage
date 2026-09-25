@@ -74,7 +74,17 @@ public class RestBankConnectionClient {
             for(var a:n.path("accounts")){
                 text(a,"accountId");text(a,"bankName");masked(a);number(a,"balance");bool(a,"connected");
                 accounts.add(fields(a,"accountId bankName accountNumberMasked accountType balance connected"));
-            }return out;
+            }
+            // 시드 라우팅 사업장만 채워진다. 없으면 빈 배열 — 화면은 항상 배열을 받는다.
+            var loans=out.putArray("loanAccounts");
+            if(n.has("loanAccounts")) {
+                if(!n.path("loanAccounts").isArray())throw unavailable();
+                for(var l:n.path("loanAccounts")){
+                    text(l,"loanId");text(l,"productName");number(l,"outstandingBalance");bool(l,"connected");
+                    loans.add(fields(l,"loanId productName outstandingBalance connected"));
+                }
+            }
+            return out;
         }
         String idField=switch(kind){case START,VERIFY -> "verificationId";case CONNECT,RECONNECT -> "dataSourceId";default -> "jobId";};
         String prefix=switch(kind){case START,VERIFY -> "av";case CONNECT,RECONNECT -> "ds";default -> "job";};

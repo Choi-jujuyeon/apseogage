@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { apiFetch, type components } from '@/shared/api'
 type Schemas = components['schemas']
 type GeneratedValidation = Schemas['ImportValidationResponse']
@@ -12,11 +13,14 @@ export interface ImportApiConfig { importType: ImportType; platform: ImportPlatf
 export type ImportProvenance = { kind: 'USER_FILE' } | { kind: 'TEST_FIXTURE'; datasetVersion: string; manifestHash: string }
 export type ImportWithProvenance<T> = T & { provenance?: { kind: 'USER_FILE' | 'TEST_FIXTURE' | 'UNKNOWN'; datasetVersion: string | null; manifestHash: string | null } }
 export function provenanceLabel(value?: ImportWithProvenance<unknown>['provenance']): string {
-  if (value?.kind === 'TEST_FIXTURE') return `테스트 자료 기반 · ${value.datasetVersion ?? '버전 미제공'}`
+  // OQ-060: 시드 출처는 화면에 적지 않는다. provenance 값은 그대로 서버로 간다.
+  if (value?.kind === 'TEST_FIXTURE') return ''
   if (value?.kind === 'USER_FILE') return '사용자 파일 자료'
   return '출처 미확인 자료'
 }
 export const DEFAULT_IMPORT_API_CONFIG: ImportApiConfig = { importType: 'DELIVERY_SETTLEMENT', platform: 'COUPANG_EATS' }
+const demoSeedAcceptance = z.object({ jobId: z.string().min(1), status: z.enum(['QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']) })
+const demoSeedStatus = z.object({ enabled: z.boolean(), seedVersion: z.string().min(1).nullable() })
 const base = (s: ImportScope) => `/businesses/${encodeURIComponent(s.businessId)}/stores/${encodeURIComponent(s.storeId)}/imports`
 export const importApi = {
   validate(s: ImportScope, file: File, signal: AbortSignal, config: ImportApiConfig = DEFAULT_IMPORT_API_CONFIG, provenance: ImportProvenance = { kind: 'USER_FILE' }) {
@@ -39,5 +43,14 @@ export const importApi = {
   },
   result(s: ImportScope, id: string, signal: AbortSignal) {
     return apiFetch<ImportWithProvenance<ImportResult>>(`${base(s)}/${encodeURIComponent(id)}`, { signal })
+  },
+  /** 시드 라우팅 매장만 받는다(그 밖은 404). 접수 결과는 IMPORT Job 이라 job() 으로 끝까지 본다. */
+  async demoSeed(businessId: string, storeId: string, kind: 'pos-import' | 'settlement-import', key: string, signal: AbortSignal) {
+    const path = `/businesses/${encodeURIComponent(businessId)}/stores/${encodeURIComponent(storeId)}/demo-seed/${kind}`
+    return demoSeedAcceptance.parse(await apiFetch(path, { method: 'POST', headers: { 'Idempotency-Key': key }, signal }))
+  },
+  async demoSeedStatus(businessId: string, storeId: string, signal: AbortSignal) {
+    const path = `/businesses/${encodeURIComponent(businessId)}/stores/${encodeURIComponent(storeId)}/demo-seed`
+    return demoSeedStatus.parse(await apiFetch(path, { signal }))
   },
 }

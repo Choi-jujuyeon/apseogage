@@ -2,12 +2,14 @@ package com.ssafy.apseogage.financial.integration.infrastructure.seed;
 
 import com.ssafy.apseogage.financial.sync.infrastructure.SyncJobWriteEntity;
 import com.ssafy.apseogage.financial.sync.domain.CollectionOutcome;
+import com.ssafy.apseogage.financial.sync.domain.CollectionRange;
 import com.ssafy.apseogage.financial.sync.domain.StageProgress;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashSet;
+import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -30,10 +32,20 @@ public class SeedSourceEvidenceCollector {
         capture(job,completedAt,false);
     }
 
-    /** A known available period may be fully present although the wider public request is PARTIAL. */
+    /**
+     * A known available period may be fully present although the wider public request is PARTIAL.
+     *
+     * @return 검증을 통과하면 실제로 확보한 구간(요청 ∩ 시드 기간). 아니면 비어 있다
+     */
     @Transactional(propagation=Propagation.MANDATORY)
-    public void afterLimitedHistory(SyncJobWriteEntity job,Instant completedAt,StageProgress progress) {
-        if(verifiedAvailableHistory(job,progress))capture(job,completedAt,true);
+    public Optional<CollectionRange> afterLimitedHistory(SyncJobWriteEntity job,Instant completedAt,StageProgress progress) {
+        if(!verifiedAvailableHistory(job,progress))return Optional.empty();
+        capture(job,completedAt,true);
+        var fixture=(demo == null ? this.datasets : demo.forBusiness(job.businessId(), this.datasets)).fixture();
+        var slice=progress.slices().getFirst();
+        return Optional.of(new CollectionRange(
+            slice.requestedFrom().isAfter(fixture.periodStart()) ? slice.requestedFrom() : fixture.periodStart(),
+            slice.requestedTo().isBefore(fixture.periodEnd()) ? slice.requestedTo() : fixture.periodEnd()));
     }
 
     private record BankFact(String sourceRef,String account,String bank,String currency,LocalDate date,

@@ -9,7 +9,8 @@ import { TwinAnalysis } from '@/features/twin/TwinAnalysis'
 import { TwinReport as ConnectedTwinReport } from '@/features/twin/TwinReport'
 import { PrototypeRecurringReview } from '@/features/recurring-review/PrototypeRecurringReview'
 import { POS_STANDARD_IMPORT_CONFIG, useDeliveryImport, useImportFiles } from '@/features/importfile/useDeliveryImport'
-import { provenanceLabel } from '@/features/importfile/api'
+import { importApi, provenanceLabel } from '@/features/importfile/api'
+import { ApiError } from '@/shared/api'
 import {
   authFailure, passwordRules, socialBlockedReason, startSocialLogin, takeResetTokenFromLocation,
   useConfirmPasswordReset, useEmailAvailability, useLogin, useRequestPasswordReset, useResetRequest, useSignup, useSession
@@ -1457,6 +1458,23 @@ const LFASSET = A;
     const posFileRef = React.useRef(null);
     const [accts, setAccts] = React.useState(live ? (draft?.businessId === businessId ? draft.accts : []) : (draft?.accts || FIN_ACCOUNTS));
     const [cards, setCards] = React.useState(live ? [] : (draft?.cards || FIN_CARDS));
+    /* 시드 매장의 [POS 연결] 결과와 [카드·배달 정산 불러오기] 접수. 분석 화면을 다녀와도 draft 로 남는다. */
+    const [posLink, setPosLink] = React.useState(live && draft?.businessId === businessId ? draft.posLink ?? null : null);
+    const posLinkKey = React.useRef('');
+    const [settlementRequested, setSettlementRequested] = React.useState(live && draft?.businessId === businessId && !!draft.settlementRequested);
+    /* 시드 매장인지는 서버 설정만 본다(외부 금융망을 부르지 않는다). 모르면 버튼을 보이지 않는다. */
+    const [seedStore, setSeedStore] = React.useState(false);
+    const seedScopeBusiness = pos.scope?.businessId;
+    const seedScopeStore = pos.scope?.storeId;
+    React.useEffect(() => {
+      setSeedStore(false);
+      if (!live || !seedScopeBusiness || !seedScopeStore) return;
+      const controller = new AbortController();
+      importApi.demoSeedStatus(seedScopeBusiness, seedScopeStore, controller.signal)
+        .then(status => { if (!controller.signal.aborted) setSeedStore(status.enabled); })
+        .catch(() => {});
+      return () => controller.abort();
+    }, [live, seedScopeBusiness, seedScopeStore]);
     const [cardError, setCardError] = React.useState('');
     const [cardBusy, setCardBusy] = React.useState(false);
     const [cardOrigin, setCardOrigin] = React.useState('');
@@ -1479,7 +1497,8 @@ const LFASSET = A;
       return () => { cardMounted.current = false; cardEpoch.current += 1; unselect(); unauth(); };
     }, []);
     const toggleAcct = k => setAccts(v => v.map((a, i2) => (i2 === k ? Object.assign({}, a, { on: !a.on }) : a)));
-    const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : live ? Object.assign({}, c, { on: false }) : c)));
+    /* 온보딩은 여러 장을 고른다. 마이페이지(manage)는 한 장을 연결하고 바로 닫히므로 한 장만. */
+    const toggleCard = k => setCards(v => v.map((c, i2) => (i2 === k ? Object.assign({}, c, { on: !c.on }) : live && manage ? Object.assign({}, c, { on: false }) : c)));
     const takeFiles = (importer, list) => {
       const arr = Array.from(list || []).slice(0, 3);
       if (!arr.length) return;
@@ -1493,6 +1512,7 @@ const LFASSET = A;
     React.useEffect(() => {
       if (live && (previousScope.current.businessId !== businessId || previousScope.current.cardUserId !== cardUserId || previousScope.current.cardAccessToken !== cardAccessToken)) {
         setAccts([]); setCards([]); setCardError(''); setCardBusy(false); setConsented(false);
+        setPosLink(null); setSettlementRequested(false); posLinkKey.current = '';
         cardIntent.current = {};
         if (previousScope.current.businessId !== businessId) setStep(STAGE_AT.bank);
       }
@@ -1517,7 +1537,7 @@ const LFASSET = A;
       setFetching(true); setCards([]); setCardError(''); setCardOrigin(''); setSeedCards(false);
       heldCardApi.candidates(businessId, controller.signal).then(result => {
         if (!controller.signal.aborted) {
-          setCardOrigin(result.provenance === 'TEST_FIXTURE' ? `테스트 자료 기반 · 버전 ${result.datasetVersion}` : '교육용 금융망 자료');
+          setCardOrigin(result.provenance === 'TEST_FIXTURE' ? '' : '교육용 금융망 자료');
           setSeedCards(result.provenance === 'TEST_FIXTURE');
           setCards(result.cards.filter(c => !manage?.sourceId || c.connectedSourceId === manage.sourceId).map(c => ({ ...c, issuer: c.issuerName, no: c.numberMasked, on: false })));
         }
@@ -1554,50 +1574,56 @@ const LFASSET = A;
         useSelectedBusiness.getState().businessId === businessId &&
         (useSession.getState().user?.userId ?? null) === cardUserId && useSession.getState().accessToken === cardAccessToken;
     };
+    /*
+      고른 카드를 차례로 잇는다. 한 장이 실패하면 멈추고 알린다 — 일부만 된 것을 "완료"로 적지
+      않는다 (FR-DATA-014). 다시 누르면 이미 이은 카드는 영수증(intent.sourceId)으로 건너뛴다.
+    */
     const connectPickedCard = async () => {
-      const chosen = pickedCards[0];
-      if (!businessId || !chosen || cardBusy) return;
+      if (!businessId || !pickedCards.length || cardBusy) return;
       const isCurrent = scopeGuard();
       setCardBusy(true); setCardError('');
       try {
-        const collected = await connectOneCard(chosen, isCurrent);
-        if (collected === null || !isCurrent()) return;
+        let collected = 0;
+        for (const chosen of pickedCards) {
+          const rows = await connectOneCard(chosen, isCurrent);
+          if (rows === null || !isCurrent()) return;
+          collected += rows;
+        }
         setCardCollected(collected);
         go();
       } catch (error) { if (isCurrent()) setCardError(error instanceof Error ? error.message : '카드 연결을 확인하지 못했어요.'); }
       finally { if (cardMounted.current) setCardBusy(false); }
     };
     /*
-      계좌 소유 확인을 마친 뒤 조회된 카드를 전부 잇는다. 고르는 단계를 따로 두지 않으므로
-      이 한 번의 기다림 안에서 끝난다. 한 장이 실패해도 나머지는 계속 잇고, 실패는 모아서
-      알린다 — 일부만 된 것을 "완료"로 적지 않는다 (FR-DATA-014).
+      시드 매장의 POS 매출을 서버가 가진 시드 파일로 가져온다. 버튼은 시드 매장에만 보인다 —
+      그래도 서버가 404 면 이 매장은 지원하지 않는다.
+      접수 키는 한 번의 시도 동안 유지해, 응답을 잃고 다시 눌러도 같은 접수가 된다.
     */
-    const connectAllCards = async () => {
-      const isCurrent = scopeGuard();
-      if (!businessId || !cards.length) return true;
-      setCardBusy(true); setCardError('');
+    const connectDemoPos = async () => {
+      const s = pos.scope;
+      if (!s || !pos.ready || posLink?.status === 'running') return;
+      const isCurrent = () => cardMounted.current && useSelectedBusiness.getState().businessId === s.businessId;
+      const signal = new AbortController().signal;
+      posLinkKey.current ||= crypto.randomUUID();
+      setPosLink({ status: 'running' });
       try {
-        let collected = 0;
-        const failed = [];
-        for (const card of cards) {
-          try {
-            const rows = await connectOneCard(card, isCurrent);
-            if (rows === null || !isCurrent()) return false;
-            collected += rows;
-          } catch (error) {
-            failed.push(`${card.issuer ?? card.issuerName} ${card.no ?? card.numberMasked}`);
-            if (!isCurrent()) return false;
+        const accepted = await importApi.demoSeed(s.businessId, s.storeId, 'pos-import', posLinkKey.current, signal);
+        for (;;) {
+          const job = await importApi.job(s, accepted.jobId, signal);
+          if (!isCurrent()) return;
+          if (job.status === 'SUCCEEDED') { posLinkKey.current = ''; setPosLink({ status: 'done', count: job.processedCount ?? 0 }); return; }
+          if (job.status === 'FAILED' || job.status === 'CANCELLED') {
+            posLinkKey.current = '';
+            setPosLink({ status: 'error', message: 'POS 매출을 가져오지 못했어요. 다시 시도해 주세요.' });
+            return;
           }
+          await new Promise(resolve => setTimeout(resolve, 1000));
         }
-        if (!isCurrent()) return false;
-        setCardCollected(collected);
-        setAutoCards(cards.length - failed.length);
-        if (failed.length) {
-          setCardError(`카드 ${failed.length}장을 연결하지 못했어요 (${failed.join(' · ')}). 카드 단계에서 다시 연결해 주세요.`);
-          return false;
-        }
-        return true;
-      } finally { if (cardMounted.current) setCardBusy(false); }
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (error instanceof ApiError && error.status === 404) { posLinkKey.current = ''; setPosLink({ status: 'unavailable' }); return; }
+        setPosLink({ status: 'error', message: 'POS 매출을 가져오지 못했어요. 다시 시도해 주세요.' });
+      }
     };
     const allDone = step >= CONNECT_STEPS.length;
     const go = () => manage ? manage.onClose() : setStep(step + 1);
@@ -1614,7 +1640,9 @@ const LFASSET = A;
     const collectedRows = live ? picked.reduce((sum, a) => sum + (a.processedCount || 0), 0) : 0;
     const partialAcct = live && picked.some(a => a.partial);
     const summaryRows = [
-      pos.files.length
+      posLink?.status === 'done'
+        ? ['POS 매출 연결', posLink.count.toLocaleString('ko-KR') + '건', 'POS 연결 완료 · ' + posLink.count.toLocaleString('ko-KR') + '건', true]
+        : pos.files.length
         ? ['POS 매출 ' + pos.files.length + '개 파일', pos.files.map(f => f.name).join(' · '),
            pos.files.every(f => f.status === 'saved') ? '매출 행 저장 완료 · 현금흐름 분석 미반영' : '저장 결과 확인 필요', true]
         : ['POS 매출 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
@@ -1628,7 +1656,9 @@ const LFASSET = A;
         : ['카드 연결 안 함', '건너뜀', '이번 연결 대상에 포함하지 않아요', false],
       files.length
         ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '),
-           files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요', true]
+           (files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요') + (settlementRequested ? ' · 카드·배달 정산은 분석하기에서 불러와요' : ''), true]
+        : settlementRequested
+        ? ['카드·배달 정산 불러오기', '접수됨', '분석하기에서 계좌 거래를 가져온 뒤 불러와요', true]
         : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
     ];
     const connectedCount = summaryRows.filter(row => row[3]).length;
@@ -1905,8 +1935,8 @@ const LFASSET = A;
               {(manage ? [[initial === 'card' ? '카드 연결' : '계좌 연결', '금융망', step, step + 1]] : [['POS 연결', 'POS', 0, 1], ['카드·계좌 연결', '금융망', 1, 5], ['배달 정산', '배달', 5, 6]]).map(([name, g, from, to], gi) => {
                 const total = to - from;
                 const filled = Math.max(0, Math.min(total, step - from));
-                const skipped = (g === '배달' && step >= to && !files.length)
-                  || (live && g === 'POS' && step >= to);
+                const skipped = (g === '배달' && step >= to && !files.length && !settlementRequested)
+                  || (live && g === 'POS' && step >= to && posLink?.status !== 'done');
                 const state = skipped ? 'todo' : step >= to ? 'done' : step >= from ? 'active' : 'todo';
                 return (
                   <div key={g} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -2027,6 +2057,14 @@ const LFASSET = A;
                       </span>
                     ))}
                   </div>
+                  {live && seedStore && pos.ready && !['done', 'unavailable'].includes(posLink?.status) ? (
+                    <button type="button" style={authQuiet(posLink?.status === 'running')} disabled={posLink?.status === 'running'} onClick={() => void connectDemoPos()}>
+                      {posLink?.status === 'running' ? 'POS 매출을 가져오는 중…' : 'POS 연결'}
+                    </button>
+                  ) : null}
+                  {posLink?.status === 'done' ? <span role="status">POS 연결 완료 · {posLink.count.toLocaleString('ko-KR')}건</span> : null}
+                  {posLink?.status === 'error' ? <span role="alert">{posLink.message}</span> : null}
+                  {posLink?.status === 'unavailable' ? <span role="status">이 가게는 POS를 바로 연결할 수 없어요. POS 표준 CSV 파일로 가져와 주세요.</span> : null}
                   <button type="button" style={authQuiet(false)} onClick={() => setShowPosFallback(true)}>POS 표준 CSV 파일로 가져오기</button>
                   {/*
                     모달로 띄운다. 이 화면 안에서 펼치면 코드 안내·캡처·업로드가 한 화면에 쌓여
@@ -2158,22 +2196,8 @@ const LFASSET = A;
                 ? <Waiting label="카드 연결을 확인하고 있어요" tips={["카드 연결을 확인하고 있어요.", "거래 수집과 AI 분류는 마지막 분석하기에서 시작해요."]} /> : null}
               {cur.acctPick && live ? <BankAccounts deferCollection={!manage} reconnectSourceId={manage?.sourceId} collectingCards={!manage && cardBusy} onDone={connected => {
                 setAccts(connected.map(a => ({ bank: a.bankName, no: a.accountNumberMasked, kind: '입출금', balance: String(a.balance), on: true, dataSourceId: a.dataSourceId, partial: a.partial, processedCount: a.processedCount })));
-                /*
-                  계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024).
-                  카드 고르기 단계는 건너뛴다 — 여기서 이미 전부 이었다.
-                  실패가 있으면 건너뛰지 않고 카드 단계에 세워 사용자가 다시 수집하게 한다.
-                */
-                /*
-                  catch 가 없으면 카드 쪽에서 무엇이든 터졌을 때 체인이 끊기고 화면이 그대로
-                  멈춘다 — 덮개도 버튼도 오류도 없이. 어떤 경우에도 다음 단계로는 세운다.
-                  카드 단계에 세우면 그 화면이 오류와 다시 시도 자리를 갖고 있다.
-                */
-                void connectAllCards()
-                  .then(ok => setStep(ok ? step + 2 : step + 1))
-                  .catch(error => {
-                    setCardError(error instanceof Error ? error.message : '카드를 잇지 못했어요. 다시 시도해 주세요.');
-                    setStep(step + 1);
-                  });
+                /* 계좌 소유 확인이 끝난 뒤에야 카드를 잇는다 (FR-DATA-024). 어떤 카드를 이을지는 카드 단계에서 고른다. */
+                setStep(step + 1);
               }} /> : null}
               {cur.acctPick && !live && fetching ? skeleton('사장님 명의 계좌를 불러오는 중', 4) : null}
               {cur.acctPick && !live && !fetching ? (
@@ -2218,6 +2242,15 @@ const LFASSET = A;
               ) : null}
 
               {/* 배달앱 정산 — 파일 업로드 */}
+              {/* 시드 매장은 서버가 가진 정산 자료를 불러온다. 은행 수집 뒤라야 받으므로 여기서는 접수만 한다. */}
+              {cur.upload && live && seedStore ? (
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button type="button" style={authQuiet(settlementRequested || !delivery.ready)} disabled={settlementRequested || !delivery.ready} onClick={() => setSettlementRequested(true)}>
+                    {settlementRequested ? '카드·배달 정산 불러오기 접수됨' : '카드·배달 정산 불러오기'}
+                  </button>
+                  {settlementRequested ? <span role="status">분석하기를 누르면 계좌 거래를 가져온 뒤 정산 자료를 불러와요.</span> : null}
+                </span>
+              ) : null}
               {cur.upload ? (
                 importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
               ) : null}
@@ -2278,6 +2311,7 @@ const LFASSET = A;
                   : cur.cardPick && Object.values(cardIntent.current).some(i => i.retrySync) ? '카드 연결 다시 시도'
                   : reading ? '파일을 확인하고 저장하는 중…'
                   : cur.cardPick && !pickedCards.length ? (manage ? '연결할 카드를 선택해 주세요' : '카드 없이 넘어가기')
+                  : cur.upload && !files.length && settlementRequested ? '정산 불러오기로 계속하기'
                   : cur.upload && !files.length ? '배달 정산 없이 넘어가기'
                   : cur.upload && files.every(f => f.status === 'saved') ? '저장한 파일로 계속하기'
                   : cur.upload ? '파일 확인하고 저장하기'
@@ -2322,7 +2356,7 @@ const LFASSET = A;
                   </div>
                 ))}
               </div>
-              <button type="button" style={authPrimary(false)} onClick={() => onNext({ accts, cards, files, businessId })}>{live ? '분석하기' : '분석 화면 미리보기'}</button>
+              <button type="button" style={authPrimary(false)} onClick={() => onNext({ accts, cards, files, businessId, posLink: posLink?.status === 'done' ? posLink : null, settlementRequested, storeId: delivery.scope?.storeId })}>{live ? '분석하기' : '분석 화면 미리보기'}</button>
               <AuthBackLink onClick={() => setStep(0)}>연결 대상 수정</AuthBackLink>
             </div>
           )}

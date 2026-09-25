@@ -1,5 +1,19 @@
 # Import API
 
+2026-09-25 시연 가게 불러오기 ([Spec](../../specs/2026-09-25-demo-connect-flow.md), HTTP `REVIEW` 유지):
+`POST /businesses/{businessId}/stores/{storeId}/demo-seed/pos-import`와
+`POST /businesses/{businessId}/stores/{storeId}/demo-seed/settlement-import`는 본문 없이 UUID
+`Idempotency-Key`만 받는다. 시드 라우팅 사업장만 동작하고 그 밖은 `404 RESOURCE_NOT_FOUND`다.
+서버가 운영자 스크립트와 같은 바이트(POS는 `generate_seed_200.pos_csv` 형식의 `pos-sales.csv`,
+정산은 manifest sha256을 다시 대조한 `raw/settlements.json`)와 `TEST_FIXTURE` 출처로 IMP-01·IMP-02를
+그대로 실행한다(`ABORT_ALL`). 응답은 IMP-02 접수(`{jobId,type,status}`)와 같고 `Location`은 JOB-01이다.
+202는 신규, 200은 같은 키 재조회 또는 같은 파일이 이미 적용된 경우의 기존 Job이다. 정산은 은행 수집의
+시드 근거가 아직 없으면 `409 SEED_SOURCE_NOT_COLLECTED` — 은행 수집 뒤 다시 부른다. 시드 파일이
+manifest와 다르면 적재하지 않는다. IMP-01의 기존 오류 코드(수집 문서 부재 400)는 바꾸지 않는다.
+화면이 두 버튼을 보일지는 `GET /businesses/{businessId}/stores/{storeId}/demo-seed`로 정한다 — 항상 200
+`{"enabled":true,"seedVersion":"2.2.20260925"}` 또는 `{"enabled":false,"seedVersion":null}`. 라우팅 설정만 보며
+제공자(실계좌 API)를 호출하지 않는다. 권한 확인·매장 매핑은 위 두 경로와 같다(다른 매장 404).
+
 2026-09-23 자동 기본 예상 승인 범위의 합성 정산 확장(HTTP `REVIEW` 유지):
 `importType=DELIVERY_SETTLEMENT`, `platform=SEED_DOCUMENTED_V1`, `.json` 파일은 신규 Seed의
 `raw/settlements.json`과 같은 `{ "rows": [...] }` 원본을 받는다. 이 묶음에는 고객 카드·배달

@@ -1,5 +1,11 @@
 # Internal — 파일 Import
 
+2026-09-25 시연 가게 불러오기: POST `/internal/demo-seed-imports/pos`,
+POST `/internal/demo-seed-imports/settlements`. 본문 없음, UUID `Idempotency-Key`와 `X-Store-Id` 필수,
+권한 헤더는 아래 FIN-I12와 같다. 응답은 FIN-I12와 같은 202/200 `{jobId,type,status}`이며
+라우팅 없음 404, 정산 근거 없음 409 `SEED_SOURCE_NOT_COLLECTED`. 세부는 [공개 IMP](../endpoints/imp.md).
+GET `/internal/demo-seed`는 같은 권한 헤더로 `{enabled,seedVersion}`(꺼짐이면 `seedVersion:null`)을 돌려주며 제공자를 호출하지 않는다.
+
 2026-09-23 합성 정산 확장: FIN-I11/12는 기존 multipart/Job 경로에서
 `DELIVERY_SETTLEMENT/SEED_DOCUMENTED_V1` JSON을 받는다. 같은 사업장·매장의 먼저 수집한
 MOCK 문서와 버전/manifestHash 및 정산 원본 전체가 일치해야 한다. 세부 조건과 결과의

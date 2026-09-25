@@ -62,6 +62,17 @@ public class RestDeliveryImportClient {
         var response=exchange(scope,HttpMethod.POST,"/internal/imports",key,body,MediaType.APPLICATION_JSON);
         return new Reply<>(response.status(),decode(response.body(),ImportResponses.Acceptance.class));
     }
+    /** 시연 가게 불러오기. {@code kind} 는 컨트롤러가 고정한 {@code pos}·{@code settlements} 뿐이다. */
+    public Reply<ImportResponses.Acceptance> demoSeedImport(Scope scope,UUID key,String kind) {
+        var response=exchange(scope,HttpMethod.POST,"/internal/demo-seed-imports/"+kind,key,null,null);
+        return new Reply<>(response.status(),decode(response.body(),ImportResponses.Acceptance.class));
+    }
+    /** 켜진 시연 가게는 버전이 있어야 하고, 꺼진 가게는 버전을 싣지 않는다. 어긋나면 fail-closed. */
+    public ImportResponses.DemoSeedStatus demoSeedStatus(Scope scope) {
+        var status=decode(exchange(scope,HttpMethod.GET,"/internal/demo-seed",null,null,null).body(),ImportResponses.DemoSeedStatus.class);
+        if(status.enabled()!=(status.seedVersion()!=null && !status.seedVersion().isBlank())) throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
+        return status;
+    }
     public ImportResponses.Result result(Scope scope,String id) {
         return decode(exchange(scope,HttpMethod.GET,"/internal/imports/"+segment(id),null,null,null).body(),ImportResponses.Result.class);
     }

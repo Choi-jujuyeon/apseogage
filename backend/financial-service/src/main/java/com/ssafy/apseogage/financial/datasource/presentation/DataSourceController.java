@@ -222,7 +222,8 @@ public class DataSourceController {
 				queryService.connectableAccounts(context.businessId(), provider);
 		return ConnectableAccountsResponse.of(accounts, provider.name(),
                 provider == ProviderCode.MOCK ? "MOCK" : "REAL",
-                demo != null && demo.matches(context.businessId()) ? demo.version(context.businessId()) : null);
+                demo != null && demo.matches(context.businessId()) ? demo.version(context.businessId()) : null,
+                queryService.connectableLoans(context.businessId()));
 	}
 
 	// ── 공통 ────────────────────────────────────────────────────

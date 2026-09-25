@@ -134,6 +134,64 @@ class BulkClassificationPassTest {
 		verify(service, never()).suggest(anyLong(), anyLong(), anyString());
 	}
 
+	/**
+	 * 규칙은 전체, 상한은 AI 에만 (Spec 2026-09-25-demo-rehearsal-fixes 테스트 기준 2).
+	 * 판정은 실제 {@link GeneralClassificationService} 가 한다 — 규칙 대상은 적요에 키워드가 있다.
+	 */
+	@Test @SuppressWarnings("unchecked")
+	void rulesClassifyEveryMatchingRowAndOnlyTheRemainderReachesTheCappedAiLoop() {
+		var ai = mock(GeneralClassificationGateway.class);
+		var provider = mock(org.springframework.beans.factory.ObjectProvider.class);
+		when(provider.getIfAvailable()).thenReturn(ai);
+		when(ai.suggest(anyString(), any())).thenReturn(
+				new GeneralClassificationGateway.Suggestion("VARIABLE_OPEX", new BigDecimal("0.9"), "근거"));
+		var real = new GeneralClassificationService(reader, provider);
+		var capped = new BulkClassificationPass(reader, real, AUTH, CLOCK, 10);
+
+		var all = new java.util.ArrayList<String>();
+		for (int i = 0; i < 350; i++) {
+			String id = "rule-" + i;
+			all.add(id);
+			when(reader.find(BUSINESS, STORE, id)).thenReturn(Optional.of(evidence(id, false, 1)));
+		}
+		var aiTargets = new java.util.ArrayList<String>();
+		for (int i = 0; i < 50; i++) {
+			String id = "ai-" + i;
+			all.add(id);
+			aiTargets.add(id);
+			when(reader.find(BUSINESS, STORE, id)).thenReturn(Optional.of(new GeneralClassificationReader.Evidence(id,
+					"BANK_TRANSACTION", "BANK", "OUT", "UNKNOWN", "UNCLASSIFIED", false, "가나상회", null, 1, "2026-09-21")));
+		}
+		// 목록 조회 뒤 사용자가 확정한 거래 — 규칙 대상 문구라도 덮지 않는다.
+		all.add("user-1");
+		when(reader.find(BUSINESS, STORE, "user-1")).thenReturn(Optional.of(evidence("user-1", true, 3)));
+		when(reader.unclassified(BUSINESS, STORE, Integer.MAX_VALUE)).thenReturn(all);
+		when(reader.unclassified(BUSINESS, STORE, 10)).thenReturn(aiTargets.subList(0, 10));
+		when(reader.applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class)))
+				.thenReturn(1);
+
+		var result = capped.run(BUSINESS, STORE);
+
+		assertThat(result.ruled()).isEqualTo(350);
+		assertThat(result.classified()).isEqualTo(360);
+		verify(reader, org.mockito.Mockito.times(350)).applyProposal(eq(BUSINESS), eq(STORE),
+				org.mockito.ArgumentMatchers.startsWith("rule-"), eq("FIXED_OPEX"), eq("MERCHANT_RULE"),
+				eq(BigDecimal.ONE), eq(1L), any(OffsetDateTime.class), any(Runnable.class));
+		verify(ai, org.mockito.Mockito.atMost(10)).suggest(anyString(), any());
+		verify(reader, never()).applyProposal(anyLong(), anyLong(), eq("user-1"), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class));
+	}
+
+	/** 목록 조회 뒤 다른 경로가 먼저 채운 출처는 규칙 패스가 덮지 않는다. */
+	@Test void rulePassSkipsRowsWhoseSourceWasFilledMeanwhile() {
+		when(reader.unclassified(BUSINESS, STORE, Integer.MAX_VALUE)).thenReturn(List.of("tx-1"));
+		when(reader.find(BUSINESS, STORE, "tx-1")).thenReturn(Optional.of(new GeneralClassificationReader.Evidence("tx-1",
+				"BANK_TRANSACTION", "BANK", "OUT", "PAYROLL", "AI_INTERPRETED", false, "임대 9월분", null, 5, "2026-09-21")));
+
+		assertThat(pass.run(BUSINESS, STORE).ruled()).isZero();
+		verify(service, never()).ruleProposal(any());
+		verify(reader, never()).applyProposal(anyLong(), anyLong(), anyString(), anyString(), anyString(), any(), anyLong(), any(), any(Runnable.class));
+	}
+
 	@Test void doesNothingWhenThereIsNoUnclassifiedTransaction() {
 		when(reader.unclassified(BUSINESS, STORE, 300)).thenReturn(List.of());
 

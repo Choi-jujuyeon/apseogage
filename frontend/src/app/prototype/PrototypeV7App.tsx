@@ -174,7 +174,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       onNext={draft => {
         setConnectionDraft(draft);
         const userId = useSession.getState().user?.userId;
-        setAnalysisRequest(live && userId && draft.businessId ? { userId, businessId: draft.businessId, collectionRequestId: crypto.randomUUID() } : null);
+        setAnalysisRequest(live && userId && draft.businessId ? { userId, businessId: draft.businessId, collectionRequestId: crypto.randomUUID(), settlementStoreId: draft.settlementRequested ? draft.storeId : undefined } : null);
         setView('sync');
       }} />;
     if (view === 'sync') return <prototypeWindow.SyncScreen live={live} previewConfirmed={!!connectionDraft}

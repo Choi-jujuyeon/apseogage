@@ -376,7 +376,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(calls.some(p => p.endsWith('/data-sources') || p.endsWith('/reconnect'))).toBe(false)
   })
 
-  it('계좌를 여러 개 골라도 확인하는 계좌는 하나임을 밝힌다', async () => {
+  it('계좌를 여러 개 고르면 지금 몇 번째 계좌를 확인하는지 밝힌다', async () => {
     useSelectedBusiness.getState().select('biz_1')
     const accounts = [
       { accountId: 'a1', bankName: '한국은행', accountNumberMasked: '0012****5222', accountType: 'CHECKING', balance: 990001, connected: false },
@@ -408,7 +408,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     // 접힌 목록에도 같은 계좌가 있으므로 확인 카드 안으로 좁힌다.
     const card = within(screen.getByText('계좌 주인인지 확인할게요').closest('section')!)
     expect(card.getByText('한국은행 0012****5222')).toBeInTheDocument()
-    expect(card.getByText('고른 2개 중 이 계좌만')).toBeInTheDocument()
+    expect(card.getByText('2개 중 1번째')).toBeInTheDocument()
     expect(screen.getByText('선택한 계좌 2개')).toBeInTheDocument()
   })
 
@@ -462,6 +462,153 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(syncKeys).toHaveLength(0)
     expect(new Set(connectKeys).size).toBe(connectKeys.length)
     expect(new Set(syncKeys).size).toBe(syncKeys.length)
+  })
+
+  it('카드를 여러 장 고르면 고른 장수만큼 카드마다 다른 키로 연결한다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const cards = [candidate, { ...candidate, selectionToken: 'opaque-2', numberMasked: '****5678' }, { ...candidate, selectionToken: 'opaque-3', numberMasked: '****9012' }]
+    const connected: { token: string; key: string }[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/held-cards')) return Response.json({ cards, provenance: 'EDUCATIONAL_PROVIDER' })
+      if (url.endsWith('/held-card-connections')) {
+        connected.push({ token: JSON.parse(String(init?.body)).selectionToken, key: new Headers(init?.headers).get('Idempotency-Key')! })
+        return Response.json({ dataSourceId: `ds_${connected.length}`, type: 'HELD_CARD', nextAction: 'INITIAL_SYNC' })
+      }
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+
+    // 한 장을 고르면 다른 카드가 꺼지던 동작이 없다 — 고른 두 장이 함께 켜져 있다.
+    await user.click(await screen.findByRole('checkbox', { name: /교육카드.*1234/ }))
+    await user.click(screen.getByRole('checkbox', { name: /교육카드.*9012/ }))
+    expect(screen.getByRole('checkbox', { name: /교육카드.*1234/ })).toBeChecked()
+    expect(screen.getByText('조회된 카드 3장 · 선택 2장')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /이 카드들 선택하기/ }))
+    await screen.findByText('배달 정산 파일을 올려주세요')
+
+    expect(connected.map(c => c.token)).toEqual(['opaque', 'opaque-3'])
+    expect(new Set(connected.map(c => c.key)).size).toBe(2)
+  })
+
+  it('계좌 연결을 마치면 카드를 자동으로 잇지 않고 카드 고르기 단계로 간다', async () => {
+    useSelectedBusiness.getState().select('biz_1')
+    const posts: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://x').pathname
+      if (init?.method === 'POST') posts.push(path)
+      if (url.includes('/bank-accounts')) return Response.json({ accounts: [{ accountId: 'a1', bankName: '한국은행', accountNumberMasked: '0012****5222', accountType: 'CHECKING', balance: 990001, connected: false }] })
+      if (url.endsWith('/data-sources') && init?.method === 'POST') return Response.json({ dataSourceId: 'ds_01M2DQHG9VVM5YTAMW9M05N2NX', status: 'CONNECTED', nextAction: 'START_INITIAL_SYNC' })
+      if (url.endsWith('/data-sources')) return Response.json({ sources: [] })
+      if (url.endsWith('/held-cards')) return Response.json({ cards: [candidate], provenance: 'EDUCATIONAL_PROVIDER' })
+      if (path.endsWith('/bank-account-verifications')) return Response.json({ verificationId: 'av_01M2DQHG9VVM5YTAMW9M05N2NX', status: 'PENDING', challengeHint: '거래내역을 확인해 주세요', attemptsRemaining: 5, expiresAt: '2099-01-01T00:00:00Z' })
+      if (path.endsWith('/verify')) return Response.json({ verificationId: 'av_01M2DQHG9VVM5YTAMW9M05N2NX', status: 'VERIFIED', usableUntil: '2099-01-01T00:00:00Z' })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-bank'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(await screen.findByRole('checkbox', { name: /0012\*\*\*\*5222/ }))
+    await user.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+    await user.type(await screen.findByLabelText('인증번호'), '1234')
+    await user.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+
+    expect(await screen.findByText('가게에서 쓰는 카드도 골라주세요')).toBeInTheDocument()
+    expect(posts.some(p => p.endsWith('/held-card-connections'))).toBe(false)
+  })
+
+  it('시드 매장은 [POS 연결]로 POS 매출을 가져오고 끝나면 건수를 알린다', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_1')
+    const posted: { path: string; key: string | null }[] = []
+    let polls = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://x').pathname
+      if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_1', primaryStoreId: 'str_1', name: '싸피식당', role: 'OWNER' }] })
+      if (path.endsWith('/demo-seed')) return Response.json({ enabled: true, seedVersion: '2.2.20260925' })
+      if (path.endsWith('/demo-seed/pos-import')) { posted.push({ path, key: new Headers(init?.headers).get('Idempotency-Key') }); return Response.json({ jobId: 'job_pos', status: 'QUEUED' }, { status: 202 }) }
+      if (path.endsWith('/jobs/job_pos')) return Response.json({ jobId: 'job_pos', type: 'IMPORT', status: ++polls > 1 ? 'SUCCEEDED' : 'RUNNING', processedCount: 1240 })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(await screen.findByRole('button', { name: 'POS 연결' }))
+
+    expect(await screen.findByText('POS 연결 완료 · 1,240건', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(posted).toEqual([{ path: '/api/v1/businesses/biz_1/stores/str_1/demo-seed/pos-import', key: expect.stringMatching(/^[0-9a-f-]{36}$/) }])
+    expect(screen.queryByRole('button', { name: 'POS 연결' })).not.toBeInTheDocument()
+    // CSV 가져오기는 그대로 남는다.
+    expect(screen.getByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' })).toBeInTheDocument()
+  })
+
+  it('시드가 아닌 매장에는 [POS 연결]·[카드·배달 정산 불러오기]가 보이지 않는다', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_1')
+    const asked: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const path = new URL(url, 'http://x').pathname
+      if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_1', primaryStoreId: 'str_1', name: '우리 가게', role: 'OWNER' }] })
+      if (path.endsWith('/demo-seed')) { asked.push(path); return Response.json({ enabled: false, seedVersion: null }) }
+      if (path.endsWith('/held-cards')) return Response.json({ cards: [], provenance: 'TEST_FIXTURE', datasetVersion: 'restaurant-2.2', manifestHash: 'a'.repeat(64) })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    expect(await screen.findByRole('button', { name: 'POS 표준 CSV 파일로 가져오기' })).toBeInTheDocument()
+    await waitFor(() => expect(asked).toEqual(['/api/v1/businesses/biz_1/stores/str_1/demo-seed']))
+    expect(screen.queryByRole('button', { name: 'POS 연결' })).not.toBeInTheDocument()
+    window.location.hash = 'connect-card'
+    await user.click(await screen.findByRole('button', { name: /카드 없이 넘어가기/ }))
+    expect(screen.getByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '카드·배달 정산 불러오기' })).not.toBeInTheDocument()
+  })
+
+  it('시드 매장의 정산 불러오기는 접수만 하고, 분석하기가 계좌 수집 뒤 카드 수집 전에 불러온다', async () => {
+    useSession.getState().signIn({ accessToken: 'token', refreshToken: 'refresh', user: { userId: 'usr_1', email: null, nickname: 'owner' } }, false)
+    useSelectedBusiness.getState().select('biz_1')
+    const order: string[] = []
+    const base = { adapterMode: 'MOCK', seedVersion: '2.2.20260925', status: 'CONNECTED', collectionGaps: [], transactionCount: 0 }
+    const sources = [
+      { ...base, dataSourceId: 'ds_card', type: 'HELD_CARD', displayName: '카드' },
+      { ...base, dataSourceId: 'ds_bank', type: 'BANK_ACCOUNT', displayName: '계좌' },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const path = new URL(url, 'http://x').pathname
+      if (path.endsWith('/businesses')) return Response.json({ content: [{ businessId: 'biz_1', primaryStoreId: 'str_1', name: '싸피식당', role: 'OWNER' }] })
+      if (path.endsWith('/held-cards')) return Response.json({ cards: [], provenance: 'TEST_FIXTURE', datasetVersion: 'restaurant-2.2', manifestHash: 'a'.repeat(64) })
+      if (path.endsWith('/demo-seed')) return Response.json({ enabled: true, seedVersion: '2.2.20260925' })
+      if (path.endsWith('/demo-seed/settlement-import')) { order.push('settlement'); return Response.json({ jobId: 'job_settle', status: 'QUEUED' }, { status: 202 }) }
+      if (path.endsWith('/jobs/job_settle')) return Response.json({ jobId: 'job_settle', type: 'IMPORT', status: 'SUCCEEDED' })
+      if (path.endsWith('/data-sources')) return Response.json({ sources })
+      const source = sources.find(s => path.endsWith('/data-sources/' + s.dataSourceId))
+      if (source) return Response.json({ ...source, recentSyncJobs: [] })
+      if (path.endsWith('/sync-jobs') && init?.method === 'POST') {
+        const id = JSON.parse(String(init.body)).dataSourceIds[0]
+        order.push(id)
+        return Response.json({ jobId: 'job_' + id, status: 'QUEUED' })
+      }
+      const polled = path.match(/\/sync-jobs\/job_(ds_\w+)$/)
+      if (polled) return Response.json({ ...status(false, 1), jobId: 'job_' + polled[1], requestedJobId: 'job_' + polled[1], sources: [{ dataSourceId: polled[1], status: 'SUCCEEDED', partial: false, processedCount: 1, retriable: false }] })
+      return Response.json({})
+    }))
+    window.location.hash = 'connect-card'
+    const user = userEvent.setup()
+    render(<PrototypeV7App />)
+    await user.click(await screen.findByRole('button', { name: /카드 없이 넘어가기/ }))
+    expect(screen.getByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
+    const request = await screen.findByRole('button', { name: '카드·배달 정산 불러오기' })
+    await waitFor(() => expect(request).toBeEnabled())
+    await user.click(request)
+    // 여기서는 접수만 한다 — 은행 수집 전이라 서버가 받지 않는다.
+    expect(order).toEqual([])
+    await user.click(screen.getByRole('button', { name: '정산 불러오기로 계속하기' }))
+    expect(screen.getByText('카드·배달 정산 불러오기')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^분석하기/ }))
+
+    await waitFor(() => expect(order).toEqual(['ds_bank', 'settlement', 'ds_card']), { timeout: 5000 })
   })
 
   it('카드 건너뜀과 배달 건너뜀을 구별하고 분석 화면 왕복 시 선택을 보존한다', async () => {

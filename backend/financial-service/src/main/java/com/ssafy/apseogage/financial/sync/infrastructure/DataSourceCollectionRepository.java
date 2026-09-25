@@ -124,6 +124,31 @@ public interface DataSourceCollectionRepository extends Repository<DataSourceEnt
 			@Param("now") Instant now);
 
 	/**
+	 * 시드 기간 한계 수집 — 검증된 시드 기간을 수집 구간으로 기록한다 (Spec 2026-09-25-demo-rehearsal-fixes §1).
+	 *
+	 * <p>{@link #recordPartialCollection} 직후 같은 트랜잭션에서, {@code SeedSourceEvidenceCollector} 가
+	 * 시드 전체를 행 단위로 확인한 경우에만 부른다. 상태는 {@code PARTIAL} 그대로 둔다 — 36개월을 다 받은 것은 아니다.
+	 *
+	 * <p>시작점은 <b>그대로 덮는다.</b> 바로 앞의 부분 수집이 요청 시작(36개월 전)으로 당겨 놓았는데,
+	 * 시드에는 그 앞 자료가 없다. 끝점은 후퇴하지 않는다.
+	 */
+	@Modifying(clearAutomatically = true)
+	@Query("""
+			UPDATE DataSourceEntity d
+			   SET d.collectionStartAt = :collectedFrom,
+			       d.collectionEndAt = CASE
+			           WHEN d.collectionEndAt IS NULL OR d.collectionEndAt < :collectedTo
+			           THEN :collectedTo ELSE d.collectionEndAt END,
+			       d.updatedAt = :now
+			 WHERE d.dataSourceId = :dataSourceId
+			   AND d.businessId = :businessId
+			   AND d.connectionStatus = 'PARTIAL'
+			""")
+	int recordVerifiedSeedWindow(@Param("businessId") long businessId,
+			@Param("dataSourceId") long dataSourceId, @Param("collectedFrom") Instant collectedFrom,
+			@Param("collectedTo") Instant collectedTo, @Param("now") Instant now);
+
+	/**
 	 * 수집할 계좌가 없었다 — <b>수집 지점을 둘 다 건드리지 않는다.</b>
 	 *
 	 * <p>제공자에게 물었고 정상적으로 "계좌 없음" 을 받은 경우다. 연결은 멀쩡하므로

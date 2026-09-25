@@ -33,6 +33,7 @@ let detailStatus = 200
 let detailId = 'ds_1'
 let disconnected = false
 let disconnectStatus = 200
+let detailSource: typeof source = source
 function start(sources: unknown = [source]) {
   useSession.getState().signIn(
     {
@@ -62,8 +63,8 @@ function start(sources: unknown = [source]) {
       return Response.json(
         detailStatus === 200
           ? {
-              ...source,
-              status: disconnected ? 'DISCONNECTED' : source.status,
+              ...detailSource,
+              status: disconnected ? 'DISCONNECTED' : detailSource.status,
               dataSourceId: detailId,
               recentSyncJobs: [
                 {
@@ -124,6 +125,7 @@ afterEach(() => {
   detailId = 'ds_1'
   disconnected = false
   disconnectStatus = 200
+  detailSource = source
 })
 it('keeps the source connected after failed disconnect and allows an explicit retry', async () => {
   const request = start()
@@ -162,7 +164,8 @@ it('renders DS-01 data, honest modes and collection evidence; DS-03 only on expa
   expect(await screen.findByText('사업용 계좌')).toBeInTheDocument()
   const accounts = within(screen.getByRole('group', { name: '계좌' }))
   expect(accounts.getByText(/110-\*\*\*-89/)).toBeInTheDocument()
-  expect(accounts.getByText(/시연용 자료/)).toBeInTheDocument()
+  expect(accounts.getByText(/연결 자료/)).toBeInTheDocument()
+  expect(accounts.queryByText(/시연용 자료/)).not.toBeInTheDocument()
   expect(accounts.queryByText(/27건/)).not.toBeInTheDocument()
   expect(accounts.queryByText(/일부 자료 누락/)).not.toBeInTheDocument()
   expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/data-sources/ds_1'))).toBe(
@@ -170,6 +173,8 @@ it('renders DS-01 data, honest modes and collection evidence; DS-03 only on expa
   )
   await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
   expect(await accounts.findByText(/SUCCEEDED · 27건/)).toBeInTheDocument()
+  // OQ-060: 시드 버전은 화면에 적지 않는다.
+  expect(accounts.queryByText(/자료 버전/)).not.toBeInTheDocument()
   expect(accounts.getByText(/제공 기관의 기간 제한/)).toBeInTheDocument()
   expect(accounts.getByText(/일부 자료 누락/)).toBeInTheDocument()
 })
@@ -358,4 +363,28 @@ it('rejects a detail response for a different source', async () => {
   await userEvent.click(accounts.getByRole('button', { name: '자세히 보기' }))
   await accounts.findByText('상세 정보를 불러오지 못했어요')
   expect(accounts.queryByText(/SUCCEEDED · 27건/)).not.toBeInTheDocument()
+})
+it('shows an imported FILE source as connected without offering disconnect', async () => {
+  const file = {
+    ...source,
+    type: 'POS',
+    status: 'DISCONNECTED',
+    adapterMode: 'FILE',
+    seedVersion: null,
+    accountNumberMasked: null,
+    error: null,
+  }
+  detailSource = { ...file, dataSourceId: 'ds_1', displayName: '가져온 POS' } as unknown as typeof source
+  start([
+    { ...file, dataSourceId: 'ds_1', displayName: '가져온 POS' },
+    { ...file, dataSourceId: 'ds_new', displayName: '안 가져온 POS', lastSucceededAt: null },
+  ])
+  const sales = within(await screen.findByRole('group', { name: '카드 단말기' }))
+  await sales.findByText('가져온 POS')
+  const connected = sales.getByText('연결됨')
+  expect(connected).toHaveStyle({ color: 'var(--money-in)' })
+  expect(sales.getAllByText('연결 해제됨')).toHaveLength(1)
+  await userEvent.click(sales.getAllByRole('button', { name: '자세히 보기' })[0]!)
+  await sales.findByText(/SUCCEEDED · 27건/)
+  expect(sales.queryByRole('button', { name: '연결 해제' })).not.toBeInTheDocument()
 })

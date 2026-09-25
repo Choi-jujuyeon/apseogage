@@ -175,6 +175,9 @@ public enum ErrorCode {
 	IMPORT_NO_VALID_ROWS(HttpStatus.UNPROCESSABLE_ENTITY, "실행할 정상 행이 없습니다."),
 	DUPLICATE_IMPORT(HttpStatus.CONFLICT,
 			"이미 업로드한 파일입니다."),
+	/** 시연 정산 불러오기 — 은행 수집의 시드 근거가 아직 없다. 은행 수집 뒤 다시 부른다. */
+	SEED_SOURCE_NOT_COLLECTED(HttpStatus.CONFLICT,
+			"계좌 수집이 끝난 뒤 정산 자료를 불러올 수 있습니다."),
 	/** 반복 후보가 없거나 현재 매장 범위 밖이다 (REC-02·REC-03). */
 	CANDIDATE_NOT_FOUND(HttpStatus.NOT_FOUND,
 			"반복 거래 후보를 찾을 수 없습니다."),
