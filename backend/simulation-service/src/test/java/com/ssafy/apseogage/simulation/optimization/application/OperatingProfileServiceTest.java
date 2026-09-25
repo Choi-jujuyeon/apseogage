@@ -153,10 +153,8 @@ class OperatingProfileServiceTest {
 		String id = "scn_" + UUID.randomUUID();
 		long version = seedScenarioVersion(id);
 		setFrozenPolicy(version);
+		// BR-047 — 카드는 한 번 실행하고 세 달은 후보다.
 		var repeated = autoPlacedCard("card_repeat", month(1), month(3), month(5)).toBuilder()
-				.executionMonths(List.of(
-						new CardSnapshot.ExecutionMonth(month(1), "AUTO_PLACED", true, null, null, 0, null),
-						new CardSnapshot.ExecutionMonth(month(3), "AUTO_PLACED", true, null, null, 1, null)))
 				.runDurationMonths(2).build();
 		cards.insert(version, repeated, java.time.OffsetDateTime.now());
 		cards.insert(version, lockedCard("card_pinned", month(1)), java.time.OffsetDateTime.now());
@@ -189,9 +187,8 @@ class OperatingProfileServiceTest {
 		assertThat(approval.moves()).extracting(PlacementApproval.Move::cardId).containsExactly("card_repeat");
 		assertThat(result.plans().getFirst().kept()).anySatisfy(kept -> assertThat(kept.get("cardId")).isEqualTo("card_pinned"));
 		var move = approval.moves().getFirst();
-		assertThat(move.executionMonths()).hasSize(2);
-		assertThat(java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.parse(move.executionMonths().get(0)),
-				YearMonth.parse(move.executionMonths().get(1)))).isEqualTo(2);
+		assertThat(move.executionMonths()).hasSize(1);
+		assertThat(move.executionMonths().getFirst()).isIn(month(1).toString(), month(3).toString(), month(5).toString());
 		assertThat(move.allowedMonths()).containsExactly(month(1).toString(), month(3).toString(), month(5).toString());
 		assertThat(move.runDurationMonths()).isEqualTo(2);
 		assertThat(result.plans().getFirst().changes().getFirst().get("to")).isEqualTo(move.executionMonths());

@@ -151,7 +151,8 @@ class CardStorageServiceTest {
     }
 
     @Test void preflightUsesCallerFixedMonthAndPreservesReadyStorageStatusOnPeriodError() {
-        var saved = addCard(SCOPE, "scn_test", 1, input());
+        var saved = addCard(SCOPE, "scn_test", 1, input().toBuilder()
+                .executionMonths(List.of(input().executionMonths().getFirst())).build());
         String id = saved.cards().getFirst().cardId();
         var validation = context.getBean(CardValidationService.class);
         assertThat(validation.checkCurrentInputs(SCOPE, "scn_test", 2, YearMonth.of(2026, 9),
@@ -360,17 +361,26 @@ class CardStorageServiceTest {
                 """,String.class,versionNo);
     }
 
-    @Test void applyTimelineStoresNonContiguousMonthsAsUserSelectedWithoutFillingGaps() {
+    @Test void applyTimelineRejectsNonContiguousRepeatedRuns() {
+        // BR-047 — 카드는 한 번 실행한다. 여러 달은 AUTO_PLACED 후보(allowedMonths)로 보낸다.
         var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
         var move=new TimelineMove(cardId,"USER_SELECTED",
                 List.of(YearMonth.of(2027,3),YearMonth.of(2026,11),YearMonth.of(2027,1)),List.of(),2);
+        fails(ErrorCode.INVALID_EXECUTION_MONTHS, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
+        assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
+    }
+
+    @Test void applyTimelineStoresSingleUserSelectedStartAsConfirmed() {
+        var saved=addCard(SCOPE,"scn_test",1,input());
+        var cardId=saved.cards().getFirst().cardId();
+        var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2027,1)),List.of(),2);
         var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
         assertThat(after.scenarioVersion()).isEqualTo(3);
         var months=after.cards().getFirst().executionMonths();
-        assertThat(months).extracting(m->m.month().toString()).containsExactly("2026-11","2027-01","2027-03");
+        assertThat(months).extracting(m->m.month().toString()).containsExactly("2027-01");
         assertThat(months).allMatch(m->"USER_SELECTED".equals(m.selectionSource()) && m.confirmed() && m.placementReason()==null);
-        assertThat(months).extracting(CardSnapshot.ExecutionMonth::displayOrder).containsExactly(0,1,2);
+        assertThat(months).extracting(CardSnapshot.ExecutionMonth::displayOrder).containsExactly(0);
         assertThat(after.cards().getFirst().runDurationMonths()).isEqualTo(2);
         assertThat(after.cards().getFirst().allowedMonths()).isEmpty();
     }
@@ -481,21 +491,21 @@ class CardStorageServiceTest {
     @Test void applyTimelineRejectsOverlappingRuns() {
         var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
-        // runDurationMonths=2 인데 시작 월 간격이 1개월 — 첫 회차가 끝나기 전에 다음 회차가 시작한다.
+        // 겹치는 두 시작 월도 "2개 이상" 으로 거부된다 — 겹친 달을 몇 번 셀지 정할 일이 생기지 않는다.
         var move=new TimelineMove(cardId,"USER_SELECTED",
                 List.of(YearMonth.of(2026,11),YearMonth.of(2026,12)),List.of(),2);
         fails(ErrorCode.INVALID_EXECUTION_MONTHS, () -> service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null));
         assertThat(service.read(SCOPE,"scn_test")).isEqualTo(saved);
     }
 
-    @Test void applyTimelineAcceptsBackToBackRunsExactlyAtDurationBoundary() {
+    @Test void applyTimelineAcceptsRunThatContinuesPastTheYear() {
+        // BR-047 — 기간 마지막 달(8월) 시작 3달도 저장된다. 기간 밖 부분은 Engine 이 계산하지 않는다.
         var saved=addCard(SCOPE,"scn_test",1,input());
         var cardId=saved.cards().getFirst().cardId();
-        // 간격이 정확히 runDurationMonths 면 겹치지 않는다 — 경계값은 유효하다.
-        var move=new TimelineMove(cardId,"USER_SELECTED",
-                List.of(YearMonth.of(2026,11),YearMonth.of(2027,1)),List.of(),2);
+        var move=new TimelineMove(cardId,"USER_SELECTED",List.of(YearMonth.of(2027,8)),List.of(),3);
         var after=service.applyTimeline(SCOPE,"scn_test",2,List.of(move),null);
-        assertThat(after.cards().getFirst().executionMonths()).hasSize(2);
+        assertThat(after.cards().getFirst().executionMonths()).extracting(m->m.month().toString()).containsExactly("2027-08");
+        assertThat(after.cards().getFirst().runDurationMonths()).isEqualTo(3);
     }
 
     @Test void timelineMoveRejectsInvalidScheduleMode() {

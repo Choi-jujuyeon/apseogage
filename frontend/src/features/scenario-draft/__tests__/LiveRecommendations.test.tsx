@@ -124,7 +124,7 @@ it('only stores full server approval after confirmation and reloads the actual d
   expect(writes).toEqual([{ source, operatingPolicy: policy, moves, expectedScenarioVersion: 1 }])
   expect(await screen.findByRole('button', { name: /광고 배치 1회차 · 2026-10/ })).toBeVisible()
 })
-it('allows explicit auto delegation and selection of permitted months while retaining initial rounds', async () => {
+it('allows explicit auto delegation over all months while keeping the chosen candidates for undo', async () => {
   const { prototypeWindow } = await import('@/shared/lib/prototype-runtime')
   const next = vi.fn()
   renderPrototype(
@@ -137,12 +137,12 @@ it('allows explicit auto delegation and selection of permitted months while reta
     />,
   )
   await userEvent.click(screen.getByRole('button', { name: '알아서 정해주세요' }))
-  await userEvent.click(screen.getByRole('button', { name: '2026-10 허용 월' }))
+  // BR-047 — 맡기면 12개월 전부가 후보라 달을 따로 고르지 않는다.
+  expect(screen.getByRole('button', { name: '2026-10 후보' })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: /카드 배치하러 가기/ }))
   expect(next).toHaveBeenCalledWith(
     expect.anything(),
     { card_1: true },
     { card_1: { starts: [0, 2], len: 1 } },
-    { card_1: [0, 1, 2] },
   )
 })

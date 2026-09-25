@@ -65,12 +65,23 @@ class OptimizationJobExecutorTest {
 	}
 
 	@Test
-	void fullRunDurationMustFitTheFrozenHorizon() {
-		var card = autoPlacedCard("duration", 1_000_000L, BASE_MONTH.plusMonths(11)).toBuilder()
-				.runDurationMonths(2).build();
-		var result = OptimizationJobExecutor.run(List.of(card), baselineInput(), keepReserve(),
+	@DisplayName("기간을 넘는 후보는 기간 안에 끝나는 후보가 없을 때만 비교한다 (BR-047)")
+	void runPastTheHorizonCompetesOnlyWhenNoCandidateFits() {
+		// 잘라 계산한 후보는 실제보다 싸 보인다 — 기간 안에 끝나는 후보가 있으면 그것만 남긴다.
+		var mixed = autoPlacedCard("duration", 1_000_000L, BASE_MONTH.plusMonths(10), BASE_MONTH.plusMonths(11))
+				.toBuilder().runDurationMonths(2).build();
+		var fits = OptimizationJobExecutor.run(List.of(mixed), baselineInput(), keepReserve(),
 				flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK);
-		assertThat(result.resultState()).isEqualTo(OptimizationResultState.INFEASIBLE);
+		assertThat(fits.rankedCandidates()).extracting(c -> c.assignments().getFirst())
+				.containsExactly(new PlacementAssignment("duration", BASE_MONTH.plusMonths(10)));
+
+		var onlyOverflow = autoPlacedCard("duration", 1_000_000L, BASE_MONTH.plusMonths(11)).toBuilder()
+				.runDurationMonths(2).build();
+		var overflow = OptimizationJobExecutor.run(List.of(onlyOverflow), baselineInput(), keepReserve(),
+				flatRevenue(10_000_000L), null, FAR_DEADLINE, FIXED_CLOCK);
+		assertThat(overflow.resultState()).isEqualTo(OptimizationResultState.OPTIMAL);
+		assertThat(overflow.rankedCandidates()).extracting(c -> c.assignments().getFirst())
+				.containsExactly(new PlacementAssignment("duration", BASE_MONTH.plusMonths(11)));
 	}
 	@Test
 	void noFullRepeatedScheduleWithinAllowedMonthsIsInfeasible() {

@@ -122,7 +122,7 @@ public enum ErrorCode {
 	INCOMPLETE_CARD_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY,
 			"필수값이 입력되지 않은 카드가 있어 실행할 수 없습니다."),
 	INVALID_EXECUTION_MONTHS(HttpStatus.UNPROCESSABLE_ENTITY,
-			"실행 회차가 겹치거나 허용 기간을 벗어났습니다. 실행 월과 기간을 확인해 주세요."),
+			"실행 월을 확인해 주세요. 카드는 한 번만 실행하며 여러 달은 후보로 저장합니다."),
 	LEGACY_CARD_RECONFIRMATION_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"이전에 저장한 카드의 유형·기준·기간을 다시 확인해 주세요."),
 	CARD_LOCKED(HttpStatus.UNPROCESSABLE_ENTITY,

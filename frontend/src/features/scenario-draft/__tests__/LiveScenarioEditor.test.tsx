@@ -622,7 +622,7 @@ it('resumes separate stored cards from the same preset with names and amounts ac
   ).toBe(true)
 })
 
-it('persists every execution occurrence and reloads the matching preview version', async () => {
+it('persists the moved execution month and reloads the matching preview version', async () => {
   let version = 1
   let card = {
     cardId: 'card_move',
@@ -632,7 +632,7 @@ it('persists every execution occurrence and reloads the matching preview version
     status: 'READY',
     locked: false,
     scheduleMode: 'USER_SELECTED',
-    executionMonths: ['2026-11', '2027-02'],
+    executionMonths: ['2026-11'],
     allowedMonths: [],
     runDurationMonths: 1,
     effects: [],
@@ -688,7 +688,11 @@ it('persists every execution occurrence and reloads the matching preview version
   await userEvent.keyboard('{ArrowRight}')
   await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
   await waitFor(() => expect(previews).toContain(2))
-  expect(writes[0]).toMatchObject({ executionMonths: ['2026-12', '2027-03'], locked: false })
+  expect(writes[0]).toMatchObject({
+    scheduleMode: 'USER_SELECTED',
+    executionMonths: ['2026-12'],
+    locked: false,
+  })
   expect(await screen.findByRole('button', { name: /광고 이동 배치 1회차/ })).toHaveAccessibleName(
     /2026-12/,
   )
@@ -769,4 +773,43 @@ it('keeps the unsaved second placement after a partial save and explicit reload'
   await userEvent.click(screen.getByRole('button', { name: '지금 배치 저장' }))
   await waitFor(() => expect(cards[1]!.executionMonths).toEqual(['2026-12']))
   expect(version).toBe(3)
+})
+
+it('restores saved candidates: all twelve months means delegated, fewer means chosen candidates', async () => {
+  const all = [
+    '2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03',
+    '2027-04', '2027-05', '2027-06', '2027-07', '2027-08', '2027-09',
+  ]
+  const card = (cardId: string, allowedMonths: string[]) => ({
+    cardId,
+    title: cardId,
+    kind: 'DECISION',
+    actionType: 'ADVERTISING',
+    status: 'READY',
+    locked: false,
+    scheduleMode: 'AUTO_PLACED',
+    executionMonths: [allowedMonths[0]],
+    allowedMonths,
+    runDurationMonths: 3,
+    effects: [],
+  })
+  const cards = [card('chosen', ['2026-11', '2027-01']), card('delegated', all)]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('?status=DRAFT'))
+        return Response.json({
+          content: [empty],
+          page: { number: 0, size: 1, totalElements: 1, totalPages: 1 },
+        })
+      return Response.json({ ...empty, cards }, { headers: { ETag: '"1"' } })
+    }),
+  )
+  open('sim-when')
+  const toggles = await screen.findAllByRole('button', { name: /알아서 정해주세요/ })
+  expect(toggles.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+  expect(screen.getByRole('button', { name: '2026-11 시작' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: '2027-01 시작' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: '2026-12 시작' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getAllByRole('button', { name: / 후보$/ })).toHaveLength(12)
 })

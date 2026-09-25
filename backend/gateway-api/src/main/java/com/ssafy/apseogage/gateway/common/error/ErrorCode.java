@@ -185,9 +185,9 @@ public enum ErrorCode {
 			"필수값이 입력되지 않은 카드가 있어 실행할 수 없습니다."),
 	CARD_LOCKED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"잠긴 카드는 변경할 수 없습니다."),
-	/** 확정 일정의 회차 중복·기간 초과·허용 범위 위반 (CARD-02·03·07). Simulation 과 같은 문구다. */
+	/** 확정 일정의 실행 월 2개 이상·허용 범위 위반 (CARD-02·03·07). Simulation 과 같은 문구다. */
 	INVALID_EXECUTION_MONTHS(HttpStatus.UNPROCESSABLE_ENTITY,
-			"실행 회차가 겹치거나 허용 기간을 벗어났습니다. 실행 월과 기간을 확인해 주세요."),
+			"실행 월을 확인해 주세요. 카드는 한 번만 실행하며 여러 달은 후보로 저장합니다."),
 	/** 구형 분모·기간 재확인 필요 (CARD-03). Simulation 과 같은 문구다. */
 	LEGACY_CARD_RECONFIRMATION_REQUIRED(HttpStatus.UNPROCESSABLE_ENTITY,
 			"이전에 저장한 카드의 유형·기준·기간을 다시 확인해 주세요."),

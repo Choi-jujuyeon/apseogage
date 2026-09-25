@@ -40,10 +40,11 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code RECURRING} 효과의 회차(anchor)들이 만드는 적용 구간이 서로 겹침 — 겹치는 달에
  *       같은 효과를 두 번 더하면 안 된다(BR-047 "중복 누적하지 않는다"). 병합 규칙은 사용자
  *       확인 없이 임의로 정하지 않는다
- *   <li>전개 결과가 평가 기간(12개월, {@code latestCoveredMonth}) 밖으로 나감 — 엔진
- *       ({@code SimulationEngine#runMonthly})은 그 구간 밖 entry를 조용히 버리므로, 여기서
- *       미리 표시하지 않으면 "계산은 했는데 결과에 안 보이는" 상태가 된다
  * </ul>
+ *
+ * <p>평가 기간(12개월, {@code latestCoveredMonth}) 밖으로 나간 달은 <b>계산하지 않고 버린다</b>
+ * (BR-047, 2026-09-25). 효과는 계산된 것으로 본다 — 기간 밖이라 0일 뿐이다. 잘린 금액은 실제보다
+ * 작으므로 후보 비교에서는 {@code OptimizationJobExecutor}가 기간 안에 끝나는 후보를 먼저 쓴다.
  *
  * <p><b>주의 — 이 클래스의 부호 규칙(direction × valueDirection)은 검증된 참조 계산이
  * 없는 상태에서 저장 검증 규칙으로부터 역으로 추론했다.</b> 프로덕션에 쓰기 전 카드
@@ -65,7 +66,7 @@ public final class CardEffectExpander {
 	 *     최소 1개 이상이어야 한다(BR-047). {@code FIRST_EXECUTION} 효과는 이 중 가장 이른
 	 *     달을 앵커로 쓴다 — "최초 실행을 옮기면 상대 기간도 이동한다"(card-effect.md).
 	 * @param latestCoveredMonth 평가 기간의 마지막 달(기준월+11, BR-008). 이 달을 넘어서는
-	 *     entry가 생기는 효과는 계산하지 않고 unresolved로 뺀다 — 부분만 잘라 계산하지 않는다
+	 *     entry는 만들지 않는다(BR-047)
 	 * @param baselineRevenueByMonth {@code SALES_RATE} 효과의 분모. 해당 월 값이 없으면 그
 	 *     효과는 계산하지 않고 {@link Result#unresolvedEffectIds()}에 담는다 — 0원으로
 	 *     대체하지 않는다(OQ-031/036, BR-007과 동일한 원칙)
@@ -186,7 +187,7 @@ public final class CardEffectExpander {
 				for (int i = 0; i < duration; i++) {
 					YearMonth month = windowStart.plusMonths(i);
 					if (month.isAfter(latestCoveredMonth)) {
-						return false; // 평가 기간을 넘어감 — 부분만 잘라 계산하지 않는다
+						break; // 이후 달도 전부 기간 밖이다
 					}
 					if (!claimed.add(month)) {
 						// 회차(anchor)들의 적용 구간이 겹친다 — 같은 효과를 이 달에 두 번 더리게 된다.
@@ -210,25 +211,21 @@ public final class CardEffectExpander {
 		Money total = Money.of(effect.amount()).times(sign);
 		Installment installment = Installment.parse(effect.paymentTerms());
 		if (installment == null || installment.months() <= 1) {
-			if (windowStart.isAfter(latestCoveredMonth)) {
-				return false;
+			if (!windowStart.isAfter(latestCoveredMonth)) {
+				out.add(new CashflowEntry(
+						windowStart.atDay(1), total, CashflowEntry.Origin.SCENARIO, null, null, effect.name()));
 			}
-			out.add(new CashflowEntry(
-					windowStart.atDay(1), total, CashflowEntry.Origin.SCENARIO, null, null, effect.name()));
 			return true;
 		}
 
 		int remainingMonths = installment.months() - 1;
-		if (windowStart.plusMonths(remainingMonths).isAfter(latestCoveredMonth)) {
-			return false; // 분할 마지막 회차가 평가 기간을 넘어간다
-		}
 
 		long upfrontWon = BigDecimal.valueOf(total.won())
 				.multiply(installment.upfrontRate())
 				.setScale(0, RoundingMode.HALF_UP)
 				.longValueExact();
 		Money upfront = Money.of(upfrontWon);
-		if (upfront.won() != 0) {
+		if (upfront.won() != 0 && !windowStart.isAfter(latestCoveredMonth)) {
 			out.add(new CashflowEntry(
 					windowStart.atDay(1), upfront, CashflowEntry.Origin.SCENARIO, null, null, effect.name()));
 		}
@@ -240,6 +237,9 @@ public final class CardEffectExpander {
 		long lastMonthExtra = remaining.won() - perMonth * remainingMonths;
 		// Money 의 나눗셈 관례(클래스 주석) — 분할 납부는 마지막 회차에 몰아 정수 단위를 지킨다.
 		for (int i = 1; i <= remainingMonths; i++) {
+			if (windowStart.plusMonths(i).isAfter(latestCoveredMonth)) {
+				break; // 기간 밖 회차는 버린다 — 금액을 앞으로 당기지 않는다
+			}
 			long won = perMonth + (i == remainingMonths ? lastMonthExtra : 0);
 			out.add(new CashflowEntry(windowStart.plusMonths(i).atDay(1), Money.of(won),
 					CashflowEntry.Origin.SCENARIO, null, null, effect.name()));
@@ -291,7 +291,7 @@ public final class CardEffectExpander {
 			for (int i = 0; i < duration; i++) {
 				YearMonth month = windowStart.plusMonths(i);
 				if (month.isAfter(latestCoveredMonth)) {
-					return false;
+					break; // 이후 달도 전부 기간 밖이다
 				}
 				if (!claimed.add(month)) {
 					return false; // RECURRING 과 같은 이유 — 겹치는 회차를 확인 없이 병합하지 않는다

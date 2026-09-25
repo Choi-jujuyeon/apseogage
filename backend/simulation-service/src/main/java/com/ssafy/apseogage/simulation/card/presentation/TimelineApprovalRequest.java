@@ -17,7 +17,7 @@ import java.util.List;
  * CARD-07 요청 본문 (docs/api-spec/endpoints/card.md [CARD-07]).
  *
  * <p>계약의 {@code YYYY-MM} 문자열을 {@link YearMonth} 로 바꾸는 것까지가 이 계층의 일이다 —
- * 형식이 틀리면 저장 계층에 닿기 전에 {@code 400} 이다. 중복·회차 겹침 같은 <b>의미</b> 검증은
+ * 형식이 틀리면 저장 계층에 닿기 전에 {@code 400} 이다. 실행 월 2개 이상 같은 <b>의미</b> 검증은
  * {@code CardStorageService} 가 한다(422).
  *
  * @param source CARD-06 후보의 기준 버전. {@code twinVersion} 만 대조한다 —
@@ -75,7 +75,7 @@ public record TimelineApprovalRequest(
 					example = "[\"2026-10\", \"2026-11\", \"2026-12\"]")
 			List<String> allowedMonths,
 
-			@Schema(description = "한 번 실행하면 몇 달 이어지는지. 회차가 서로 겹치면 422 다", example = "1")
+			@Schema(description = "한 번 실행하면 몇 달 이어지는지. 12개월 계산 기간 밖 부분은 계산하지 않는다", example = "1")
 			@NotNull Integer runDurationMonths) {
 
 		TimelineMove toDomain() {

@@ -11,7 +11,6 @@ import { PreviewBalanceTable } from '@/shared/ui/PreviewBalanceTable'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
 import { customCardId } from '@/features/scenario-draft/cardDraft'
-import { executionSchedule } from '@/features/scenario-draft/executionSchedule'
 import { RESERVE_PERCENT_MAX, RESERVE_PERCENT_MIN, profileLabel } from '@/features/scenario-draft/operatingPolicy'
 import { reconcilePlacement, validPreviewLayout } from '@/features/scenario-draft/previewPlacement'
 import { impactRequest, isRippleConfirmed, rippleBlockers, rippleFingerprint, useCardImpact } from '@/features/card-effect'
@@ -525,11 +524,11 @@ const LFASSET = A;
   /* 3. 기간 정하기 — 고른 카드를 언제 할지 */
   const WHEN_MONTHS = prototypeWindow.SIM_MONTHS;
 
-  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, allowedMonths = {}, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
+  prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
     const WHEN_MONTHS = liveMonths || prototypeWindow.SIM_MONTHS;
     const label = n => cardLabels[n] || n;
     const CARDS = picked && picked.length ? picked : liveMonths ? [] : ['직원 채용', '광고비 집행', '커피머신 구매'];
-    /* 카드마다 몇 달 할지를 먼저 정하고, 시작 달은 여러 번 고를 수 있습니다 */
+    /* 카드는 한 번 실행합니다. 시작 달을 여러 개 고르면 그중 하나를 고를 후보가 됩니다 (BR-047) */
     const [plan, setPlan] = React.useState(() =>
       Object.fromEntries(CARDS.map((n, k) => {
         if (plans?.[n]) return [n, structuredClone(plans[n])];
@@ -537,70 +536,64 @@ const LFASSET = A;
         return [n, sp ? { starts: [sp[0]], len: Math.max(1, sp[1] - sp[0] + 1) } : { starts: liveMonths ? [] : [2 + (k % 6)], len: 1 }];
       })));
     const [auto, setAuto] = React.useState(() => Object.fromEntries(CARDS.filter(n => autos && Object.hasOwn(autos, n)).map(n => [n, autos[n]])));
-    const [allowed, setAllowed] = React.useState(() => Object.fromEntries(CARDS.map(n=>[n,allowedMonths[n]?.length ? allowedMonths[n] : [...plan[n].starts]])));
-    const maxLen = p => {
-      const starts = [...p.starts].sort((a, b) => a - b);
-      return Math.min(12 - (starts.length ? Math.max(...starts) : 0),
-        ...starts.slice(1).map((start, i) => start - starts[i]));
-    };
     const endOf = (m, len) => Math.min(11, m + len - 1);
     const toggleStart = (n, m) => setPlan(s2 => {
       const p = s2[n];
       const has = p.starts.includes(m);
       const starts = has ? p.starts.filter(x => x !== m) : p.starts.concat(m).sort((x, y) => x - y);
-      return { ...s2, [n]: { starts, len: Math.min(p.len, starts.length ? 12 - Math.max.apply(null, starts) : 12) } };
+      return { ...s2, [n]: { starts, len: p.len } };
     });
     const bumpLen = (n, d) => setPlan(s2 => {
       const p = s2[n];
-      return { ...s2, [n]: { ...p, len: Math.max(1, Math.min(maxLen(p), p.len + d)) } };
+      return { ...s2, [n]: { ...p, len: Math.max(1, Math.min(12, p.len + d)) } };
     });
-    const toggleAuto = n => {setAllowed(a=>({...a,[n]:[...new Set([...(a[n]??[]),...plan[n].starts])]}));setAuto(a => ({ ...a, [n]: !a[n] }));};
-    const toggleAllowed = (n,m) => setAllowed(a=>({...a,[n]:a[n]?.includes(m)?a[n].filter(i=>i!==m):[...(a[n]??[]),m].sort((x,y)=>x-y)}));
+    const toggleAuto = n => setAuto(a => ({ ...a, [n]: !a[n] }));
     const fixed = CARDS.filter(n => !auto[n] && plan[n].starts.length);
-    const overlappingCards = CARDS.filter(n => executionSchedule({
-      startIndexes: plan[n].starts, runDurationMonths: plan[n].len, basisMonths: []
-    }).scheduleState === 'OVERLAPPING_RUNS');
     const span = Object.fromEntries(CARDS.map(n => {
       const p = plan[n];
       if (!p.starts.length) return [n, [2, 2]];
-      return [n, [p.starts[0], endOf(p.starts[p.starts.length - 1], p.len)]];
+      return [n, [p.starts[0], endOf(p.starts[0], p.len)]];
     }));
-    React.useEffect(() => { onDraftChange?.(span, auto, plan, allowed); }, [plan, auto, allowed]);
+    React.useEffect(() => { onDraftChange?.(span, auto, plan); }, [plan, auto]);
 
-    /* 시작 달 — 여러 달을 골라 같은 기간으로 반복할 수 있습니다 */
+    /* 시작 달 — 여러 달을 고르면 그중 하나로 해드립니다. 맡기면 12개월 전부가 후보입니다 */
     const renderStartRail = ({ n, disabled }) => {
       const p = plan[n];
-      const choosingAllowed = !!liveMonths && !!auto[n];
+      const allMonths = !!liveMonths && !!auto[n];
       const covered = mk => p.starts.some(st => mk >= st && mk <= endOf(st, p.len));
+      const pastYear = !allMonths && p.starts.some(st => st + p.len > 12);
       return (
         <span style={{ display: 'flex', flexDirection: 'column', gap: 4, opacity: disabled ? 0.35 : 1 }}>
           <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2 }}>
             {WHEN_MONTHS.map((m, mk) => {
-              const si = (choosingAllowed ? allowed[n] : p.starts).indexOf(mk);
+              const si = allMonths ? mk : p.starts.indexOf(mk);
               const isStart = si > -1;
               const inRange = covered(mk);
-              const tooLate = mk + p.len > 12;
-              const overlaps = !choosingAllowed && !isStart && p.starts.some(st => mk < st + p.len && st < mk + p.len);
               const SHADES = ['#171514', '#4A4441', '#7C746F', '#ADA49D'];
               return (
-                <button type="button" key={m} title={overlaps ? '이미 정한 실행 기간에 포함된 달이에요' : m} disabled={disabled || overlaps || (tooLate && !isStart) || (choosingAllowed && p.starts.includes(mk))} onClick={() => choosingAllowed ? toggleAllowed(n,mk) : toggleStart(n, mk)} aria-label={m + (choosingAllowed ? ' 허용 월' : ' 시작')} aria-pressed={isStart} style={{
-                  all: 'unset', cursor: disabled || (tooLate && !isStart) ? 'default' : 'pointer', boxSizing: 'border-box',
+                <button type="button" key={m} title={m} disabled={disabled || allMonths} onClick={() => toggleStart(n, mk)} aria-label={m + (allMonths ? ' 후보' : ' 시작')} aria-pressed={isStart} style={{
+                  all: 'unset', cursor: disabled || allMonths ? 'default' : 'pointer', boxSizing: 'border-box',
                   minWidth: 0, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: isStart ? SHADES[si % SHADES.length] : inRange ? 'var(--ink-200, #E4E0D8)' : 'var(--ivory-100)',
-                  color: isStart ? (si % 4 === 3 ? 'var(--ink-900)' : 'var(--white)') : tooLate ? 'var(--ink-300)' : 'var(--text-muted)',
+                  color: isStart ? (si % 4 === 3 ? 'var(--ink-900)' : 'var(--white)') : 'var(--text-muted)',
                   font: 'var(--fw-' + (inRange ? 'bold' : 'regular') + ') 10px/1 var(--font-num)',
                   transition: 'background .16s, color .16s'
                 }}>{/^\d{4}-\d{2}$/.test(m) ? Number(m.slice(5)) : m.replace('월', '')}</button>
               );
             })}
           </span>
+          {pastYear && (
+            <span style={{ font: 'var(--fw-regular) 10px/1.4 var(--font-ui)', color: 'var(--text-muted)' }}>
+              1년 뒤 부분은 계산에 넣지 않아요
+            </span>
+          )}
         </span>
       );
     };
 
     /* 몇 달 할지 — 빼기·더하기로 정합니다 */
     const renderLenStepper = ({ n, disabled }) => {
-      const p = plan[n], lim = maxLen(p);
+      const p = plan[n], lim = 12;
       const btn = (label, d, off) => (
         <button type="button" disabled={disabled || off} onClick={() => bumpLen(n, d)}
           aria-label={n + (d < 0 ? ' 기간 줄이기' : ' 기간 늘리기')} style={{
@@ -632,23 +625,15 @@ const LFASSET = A;
               언제부터 몇 달 하실 건지 정해주세요
             </span>
             <span style={{ font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-먼저 몇 달 할지 정하고, 시작 달을 고르세요. 시작 달은 여러 번 고를 수 있어요.
+먼저 몇 달 할지 정하고, 시작 달을 고르세요. 여러 달을 고르면 그중 가장 좋은 달로 해드려요.
             </span>
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={saving || overlappingCards.length > 0 || (liveMonths && CARDS.some(n => !plan[n].starts.length || (auto[n] && !allowed[n]?.length)))} onClick={() => onNext && onNext(span, auto, plan, allowed)}>카드 배치하러 가기</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={saving || (liveMonths && CARDS.some(n => !auto[n] && !plan[n].starts.length))} onClick={() => onNext && onNext(span, auto, plan)}>카드 배치하러 가기</Button>
           </span>
         </div>
 
-        {overlappingCards.length ? (
-          <span role="status" style={{ font: 'var(--fw-regular) var(--fs-sm)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-            {overlappingCards.map(label).join(', ')}: 같은 카드의 실행 기간이 겹쳐요. 시작 월이나 기간을 조정해 주세요. 서로 다른 광고라면 별도 카드로 구분해 주세요.
-            {overlappingCards.map(n => <button type="button" key={n} className="schedule-repair" disabled={saving}
-              onClick={() => setPlan(current => ({ ...current, [n]: { ...current[n], starts: [Math.min(...current[n].starts)] } }))}>
-              {label(n)} 첫 시작 달만 유지</button>)}
-          </span>
-        ) : null}
         {/* 위 달력 — 정한 기간이 한눈에 */}
         <div style={{
           flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 10,
@@ -680,14 +665,20 @@ const LFASSET = A;
               <span style={{ padding: '14px 0', textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--ink-300)' }}>
                 {liveMonths ? '시작 연월을 직접 선택해 주세요.' : '모든 카드를 앞서가게에 맡겼어요.'}
               </span>
-            ) : fixed.map(n => {
+            ) : fixed.flatMap(n => {
               const p = plan[n];
-              return (
-                <span key={n} style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2, height: 26 }}>
+              /* 겹치는 후보는 줄을 나눠 그린다 — 한 줄에 두면 서로 가린다 */
+              const lanes = [];
+              p.starts.forEach((st, si) => {
+                const lane = lanes.find(l => endOf(l[l.length - 1].st, p.len) < st);
+                lane ? lane.push({ st, si }) : lanes.push([{ st, si }]);
+              });
+              return lanes.map((lane, li) => (
+                <span key={n + ':' + li} style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 2, height: 26 }}>
                   {WHEN_MONTHS.map((m, k) => (
                     <span key={m} style={{ borderLeft: '1px solid ' + (k ? 'var(--line-soft)' : 'var(--line)'), borderRight: k === 11 ? '1px solid var(--line)' : 'none' }} />
                   ))}
-                  {p.starts.map((st, si) => {
+                  {lane.map(({ st, si }) => {
                     const len = endOf(st, p.len) - st + 1;
                     const SHADES = ['#171514', '#4A4441', '#7C746F', '#ADA49D'];
                     return (
@@ -704,13 +695,13 @@ const LFASSET = A;
                         <span style={{
                           flex: 1, minWidth: 0, font: 'var(--fw-bold) 9px/1.3 var(--font-ui)',
                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
-                        }}>{label(n)}</span>
+                        }}>{label(n) + (p.starts.length > 1 ? ' · 후보 ' + (si + 1) : '')}</span>
                         <span style={{ flex: '0 0 auto', font: 'var(--fw-bold) 9px/1.3 var(--font-num)', opacity: .75 }}>{len}달</span>
                       </span>
                     );
                   })}
                 </span>
-              );
+              ));
             })}
           </span>
           </div></div>
@@ -728,11 +719,7 @@ const LFASSET = A;
           }}>
             <span style={{ flex: 1, paddingLeft: 10 }}>카드</span>
             <span style={{ width: 148, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>몇 달 할까요</span>
-            {/* 이 칸은 카드마다 뜻이 바뀐다 — 맡기면 '실행 회차' 가 아니라 '허용 월' 을 고른다
-                (아래 choosingAllowed). 머리글은 표 전체에 하나뿐이라 두 뜻을 같이 적는다.
-                뜻이 바뀌는 것을 말해주지 않아 3개월짜리를 두 달에 걸쳐 고르고 "겹친다" 로 막힌
-                사례가 있었다 — Spec docs/specs/2026-09-22-card-input-and-preview.md §B */}
-            <span style={{ width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>시작 달 · 맡기면 허용 월이 돼요</span>
+            <span style={{ width: 300, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>시작 달 (여러 개면 후보)</span>
             <span style={{ width: 150, flex: '0 0 auto', paddingLeft: 16, borderLeft: '1px solid var(--line)' }}>시작 달 맡기기</span>
           </span>
           {CARDS.map((n, k) => {
@@ -784,7 +771,7 @@ const LFASSET = A;
                   width: 150, flex: '0 0 auto', display: 'flex', justifyContent: 'flex-start',
                   paddingLeft: 16, borderLeft: '1px solid var(--line-soft)'
                 }}>
-                  <button type="button" disabled={saving || (!!liveMonths && !plan[n].starts.length)} title={liveMonths ? "먼저 회차 시작 달을 정한 뒤 맡기세요. 왼쪽에서 허용 월을 선택하며 기존 회차 간격은 유지해요." : undefined} aria-pressed={off} onClick={() => toggleAuto(n)} style={{
+                  <button type="button" disabled={saving} title={liveMonths ? "12개월 전부를 후보로 두고 가장 좋은 달을 골라드려요." : undefined} aria-pressed={off} onClick={() => toggleAuto(n)} style={{
                     all: 'unset', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7
                   }}>
                     <span style={{
@@ -797,7 +784,7 @@ const LFASSET = A;
                     <span style={{
                       font: 'var(--fw-' + (off ? 'bold' : 'regular') + ') var(--fs-xs)/1.4 var(--font-ui)',
                       color: off ? 'var(--text-title)' : 'var(--text-muted)', whiteSpace: 'nowrap'
-                    }}>{off && liveMonths ? '허용 월에서 추천' : '알아서 정해주세요'}</span>
+                    }}>알아서 정해주세요</span>
                   </button>
                 </span>
               </span>

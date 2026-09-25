@@ -2,11 +2,13 @@ package com.ssafy.apseogage.simulation.optimization.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
 import com.ssafy.apseogage.simulation.engine.domain.CashflowEntry;
 import com.ssafy.apseogage.simulation.engine.domain.Money;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
@@ -201,8 +203,8 @@ class CardEffectExpanderTest {
 	}
 
 	@Test
-	@DisplayName("전개 결과가 평가 기간(latestCoveredMonth)을 넘어가면 부분만 자르지 않고 unresolved 로 뺀다")
-	void exceedingCoverageWindowIsUnresolved() {
+	@DisplayName("전개 결과가 평가 기간(latestCoveredMonth)을 넘어가면 기간 안 달만 계산한다 (BR-047)")
+	void exceedingCoverageWindowKeepsOnlyMonthsInside() {
 		CardEffectSnapshot effect = base()
 				.effectId("eff_over")
 				.effectType("RECURRING")
@@ -219,8 +221,56 @@ class CardEffectExpanderTest {
 		var result = CardEffectExpander.expand(
 				List.of(effect), List.of(YearMonth.of(2026, 12)), YearMonth.of(2026, 12), null, null);
 
-		assertThat(result.entries()).isEmpty();
-		assertThat(result.unresolvedEffectIds()).containsExactly("eff_over");
+		assertThat(result.entries()).extracting(CashflowEntry::date, CashflowEntry::amount)
+				.containsExactly(tuple(LocalDate.of(2026, 12, 1), Money.of(-100_000L)));
+		assertThat(result.unresolvedEffectIds()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("분할 결제가 평가 기간을 넘으면 기간 안 회차만 두고 금액을 앞으로 당기지 않는다 (BR-047)")
+	void installmentPastCoverageWindowDropsLaterInstallments() {
+		CardEffectSnapshot effect = base()
+				.effectId("eff_split")
+				.effectType("ONE_TIME")
+				.unit("AMOUNT")
+				.direction("OUT")
+				.amount(600_000L)
+				.periodAnchor("EACH_EXECUTION")
+				.startOffsetMonth(0)
+				.durationMonths(1)
+				.paymentTerms("{\"mode\":\"INSTALLMENT\",\"installmentMonths\":6,\"upfrontRate\":0}")
+				.build();
+
+		var result = CardEffectExpander.expand(
+				List.of(effect), List.of(YearMonth.of(2026, 11)), YearMonth.of(2026, 12), null, null);
+
+		assertThat(result.entries()).extracting(CashflowEntry::date, CashflowEntry::amount)
+				.containsExactly(tuple(LocalDate.of(2026, 12, 1), Money.of(-120_000L)));
+		assertThat(result.unresolvedEffectIds()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("비율 효과는 평가 기간 밖 달의 분모를 찾지 않는다 — 분모 없음으로 빠지지 않는다 (BR-047)")
+	void rateEffectPastCoverageWindowDoesNotNeedOutsideDenominator() {
+		CardEffectSnapshot effect = base()
+				.effectId("eff_rate")
+				.effectType("SALES_RATE")
+				.unit("RATE")
+				.direction("IN")
+				.valueDirection("INCREASE")
+				.rate(new BigDecimal("0.10"))
+				.periodAnchor("EACH_EXECUTION")
+				.startOffsetMonth(0)
+				.durationMonths(3)
+				.build();
+
+		var result = CardEffectExpander.expand(
+				List.of(effect), List.of(YearMonth.of(2026, 12)), YearMonth.of(2026, 12),
+				Map.of(YearMonth.of(2026, 12), Money.of(1_000_000L)), null);
+
+		assertThat(result.entries()).extracting(CashflowEntry::date, CashflowEntry::amount)
+				.containsExactly(tuple(LocalDate.of(2026, 12, 1), Money.of(100_000L)));
+		assertThat(result.unresolvedEffectIds()).isEmpty();
 	}
 
 	@Test

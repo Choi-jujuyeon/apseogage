@@ -55,38 +55,32 @@ export function cardCreateInput(preset: PublicCardPreset, amountMan: number | un
   }
 }
 export type DatedPlans = Record<string, { starts: number[]; len: number }>
-export function timelineInput(draft: EditorScenario, months: string[], plans: DatedPlans, autos: Record<string, boolean> = {}, allowed: Record<string, number[]> = {}) {
+/**
+ * BR-047 — 카드는 한 번 실행한다. 시작 달이 여럿이면 그중 하나를 고를 후보이고, 맡기면 12개월 전부가
+ * 후보다. 후보가 하나면 그 달로 고정하고, 둘 이상이면 가장 이른 후보를 실행 월로 두고 탐색에 맡긴다.
+ */
+export function timelineInput(draft: EditorScenario, months: string[], plans: DatedPlans, autos: Record<string, boolean> = {}) {
   if (!months.length || months.some((m) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m)))
     throw new Error('기준 연월을 확인해 주세요.')
   const moves = Object.entries(plans).map(([cardId, p]) => {
+    const auto = !!autos[cardId]
     if (
       !draft.cards.some((c) => c.cardId === cardId) ||
-      !p.starts.length ||
+      (!auto && !p.starts.length) ||
       !Number.isInteger(p.len) ||
       p.len < 1 ||
-      p.starts.some((i) => !Number.isInteger(i) || i < 0 || i + p.len > months.length)
+      p.len > 12 ||
+      p.starts.some((i) => !Number.isInteger(i) || i < 0 || i >= months.length)
     )
       throw new Error('카드 시작 연월과 기간을 확인해 주세요.')
-    const occupied = new Set<number>()
-    for (const start of p.starts)
-      for (let i = start; i < start + p.len; i++) {
-        // 겹치면 같은 카드가 두 번 실행되며 효과가 중복 계산된다. 규칙은 유지하되,
-        // 원하는 것이 "여러 달 중 택1" 이면 맡기기로 가는 길을 함께 알려준다 (FR-SCN-004 —
-        // 누락 항목과 **입력 방법**을 안내한다). Spec 2026-09-22-card-input-and-preview §B
-        if (occupied.has(i))
-          throw new Error(
-            '같은 카드의 실행 기간이 겹쳐요. 시작 달을 한 달만 고른 뒤 ‘알아서 정해주세요’를 켜면 여러 달 중에서 골라드려요.',
-          )
-        occupied.add(i)
-      }
-    const allowedStarts = allowed[cardId] ?? []
-    if (autos[cardId] && (!allowedStarts.length || allowedStarts.some(i=>!Number.isInteger(i)||i<0||i+p.len>months.length) || p.starts.some(i=>!allowedStarts.includes(i))))
-      throw Error('허용 월에 현재 회차 시작 달을 포함해 주세요.')
+    const starts = [...new Set(p.starts)].sort((a, b) => a - b)
+    const candidates = auto ? months.map((_, i) => i) : starts
+    const single = candidates.length === 1
     return {
       cardId,
-      scheduleMode: autos[cardId] ? 'AUTO_PLACED' : 'USER_SELECTED',
-      executionMonths: p.starts.map((i) => months[i]!),
-      allowedMonths: autos[cardId] ? [...new Set(allowedStarts)].sort((a,b)=>a-b).map(i=>months[i]!) : [],
+      scheduleMode: single ? 'USER_SELECTED' : 'AUTO_PLACED',
+      executionMonths: [months[starts[0] ?? 0]!],
+      allowedMonths: single ? [] : candidates.map((i) => months[i]!),
       runDurationMonths: p.len,
     }
   })

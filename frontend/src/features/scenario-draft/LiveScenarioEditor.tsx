@@ -87,7 +87,6 @@ function ScopedEditor({
     version: number
     plans: DatedPlans
     autos: Record<string, boolean>
-    allowed: Record<string, number[]>
   } | null>(null)
   const [policyInput, setPolicyInput] = useState<{
     version: number
@@ -127,11 +126,19 @@ function ScopedEditor({
           : []
       }),
     )
+  // BR-047 — 허용 월이 12개월 전부면 맡긴 카드, 일부면 직접 고른 후보다. 저장된 후보를 넓히지 않는다.
+  const autoAll = (c: (typeof activeCards)[number]) =>
+    c.scheduleMode === 'AUTO_PLACED' && months.length > 0 && months.every((m) => c.allowedMonths.includes(m))
   const storedPlans = Object.fromEntries(
     activeCards.map((c) => [
       c.cardId,
       {
-        starts: c.executionMonths.map((m) => months.indexOf(m)).filter((i) => i >= 0),
+        starts: (c.scheduleMode === 'AUTO_PLACED' && !autoAll(c) && c.allowedMonths.length
+          ? c.allowedMonths
+          : c.executionMonths
+        )
+          .map((m) => months.indexOf(m))
+          .filter((i) => i >= 0),
         len: c.runDurationMonths ?? 1,
       },
     ]),
@@ -246,12 +253,11 @@ function ScopedEditor({
   const saveMonths = async (
     nextPlans: DatedPlans,
     autos: Record<string, boolean>,
-    allowed: Record<string, number[]>,
   ) => {
     if (!doc) return
     setInputError(null)
     try {
-      timelineInput(doc, months, nextPlans, autos, allowed)
+      timelineInput(doc, months, nextPlans, autos)
       const ok = await state.save(async (initial, signal) => {
         let latest = initial
         // Confirm each direct effect's duration together with the explicit schedule choice.
@@ -277,7 +283,7 @@ function ScopedEditor({
         return scenarioEditorApi.timeline(
           scope,
           latest.scenarioId,
-          timelineInput(latest, months, nextPlans, autos, allowed),
+          timelineInput(latest, months, nextPlans, autos),
           signal,
         )
       })
@@ -352,34 +358,16 @@ function ScopedEditor({
         autos={
           scheduleInput?.version === doc.scenarioVersion
             ? scheduleInput.autos
-            : Object.fromEntries(
-                activeCards.map((c) => [c.cardId, c.scheduleMode === 'AUTO_PLACED']),
-              )
+            : Object.fromEntries(activeCards.map((c) => [c.cardId, autoAll(c)]))
         }
-        allowedMonths={
-          scheduleInput?.version === doc.scenarioVersion
-            ? scheduleInput.allowed
-            : Object.fromEntries(
-                activeCards.map((c) => [
-                  c.cardId,
-                  c.allowedMonths.map((m) => months.indexOf(m)).filter((i) => i >= 0),
-                ]),
-              )
+        onDraftChange={(_sp: unknown, auto: Record<string, boolean>, pl: DatedPlans) =>
+          setScheduleInput({ version: doc.scenarioVersion, plans: pl, autos: auto })
         }
-        onDraftChange={(
-          _sp: unknown,
-          auto: Record<string, boolean>,
-          pl: DatedPlans,
-          allowed: Record<string, number[]>,
-        ) => setScheduleInput({ version: doc.scenarioVersion, plans: pl, autos: auto, allowed })}
         liveMonths={months}
         cardLabels={labels}
-        onNext={(
-          _sp: unknown,
-          auto: Record<string, boolean>,
-          pl: DatedPlans,
-          allowed: Record<string, number[]>,
-        ) => saveMonths(pl, auto, allowed)}
+        onNext={(_sp: unknown, auto: Record<string, boolean>, pl: DatedPlans) =>
+          saveMonths(pl, auto)
+        }
         onBack={() => onGo('sim-pick')}
       />
     )

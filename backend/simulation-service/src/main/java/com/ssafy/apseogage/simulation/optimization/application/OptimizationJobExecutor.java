@@ -576,10 +576,19 @@ public final class OptimizationJobExecutor {
 				continue; // AUTO_PLACED 인데 허용월이 없다 — 이 카드는 탐색 변수에서 제외한다
 			}
 			allowed = allowed.stream().filter(month -> PlacementSchedule.allowed(card, month))
-					.filter(month -> PlacementSchedule.at(card, month).stream().allMatch(start ->
-							!start.isBefore(baselineInput.baseMonth()) && !start.plusMonths(
-									(card.runDurationMonths() == null ? 1 : card.runDurationMonths()) - 1L).isAfter(latestCoveredMonth)))
+					.filter(month -> PlacementSchedule.at(card, month).stream().noneMatch(start ->
+							start.isBefore(baselineInput.baseMonth())))
 					.toList();
+			// BR-047: a run past the window is only partly calculated and would look cheapest,
+			// so overflowing candidates compete only when no candidate fits inside the window.
+			long lastOffset = (card.runDurationMonths() == null ? 1 : card.runDurationMonths()) - 1L;
+			List<YearMonth> fitting = allowed.stream()
+					.filter(month -> PlacementSchedule.at(card, month).stream().noneMatch(start ->
+							start.plusMonths(lastOffset).isAfter(latestCoveredMonth)))
+					.toList();
+			if (!fitting.isEmpty()) {
+				allowed = fitting;
+			}
 			RankedCard ranked = rankMonths(card, allowed, baselineInput, latestCoveredMonth,
 					policy, baselineRevenueByMonth, baselineRevenue, baselineNetCashflow,
 					baselineOperatingExpense, storeReserveWish);

@@ -1,7 +1,6 @@
 package com.ssafy.apseogage.simulation.card.application;
 
 import java.time.*;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.UnaryOperator;
 import com.ssafy.apseogage.simulation.card.domain.*;
@@ -29,7 +28,7 @@ public class CardStorageService {
 
     /**
      * CARD-07 승인 요청의 카드 1개분 (BE-032). {@code executionMonths}/{@code allowedMonths}는
-     * 요청 그대로의 시작 월 raw 목록이다 — 저장 시 정렬하고(중복·회차 겹침은 거부, REVIEW HIGH-2·3)
+     * 요청 그대로의 시작 월 raw 목록이다 — 저장 시 정렬하고(시작 월 2개 이상은 거부, BR-047)
      * {@code selectionSource}(이 move의 {@code scheduleMode})·{@code confirmed=true}·
      * {@code displayOrder}를 이 서비스가 채운다 (Spec §구현 범위 1-1).
      * {@code placementReason}은 CARD-06 연동 전까지 항상 {@code null}이다.
@@ -179,10 +178,9 @@ public class CardStorageService {
     }
     /**
      * Raw 시작 월을 정렬하고 selectionSource=이 move의 scheduleMode, confirmed=true로 채운다.
-     * 중복 시작 월과 회차(runDurationMonths) 겹침은 확인 없이 병합하지 않고 거부한다(BR-047,
-     * card.md CARD-07 §3 {@code 422 INVALID_EXECUTION_MONTHS}, REVIEW HIGH-2·3). 겹침 판정은
-     * 두 월의 상대 간격({@link ChronoUnit#MONTHS})만 보므로 Twin 기준월이 필요 없다 — 12개월
-     * 유효 기간 검사는 기준월이 있어야 해 execution-time({@link CardExecutionValidator})에 남긴다.
+     * 카드는 한 번 실행하므로 시작 월이 2개 이상이면 거부한다(BR-047, card.md
+     * {@code 422 INVALID_EXECUTION_MONTHS}). 여러 달은 {@code AUTO_PLACED}의 {@code allowedMonths}
+     * 후보로 온다. 12개월 범위 검사는 기준월이 있어야 해 execution-time({@link CardExecutionValidator})에 남긴다.
      *
      * <p>{@code AUTO_PLACED}의 실행 월이 이 move가 함께 저장하는 {@code allowedMonths} 밖이면
      * 저장 시점에 거부한다(BE-034 Spec §구현범위 4, BR-041·FR-SCN-023). 이 포함 검사는 두 집합의
@@ -208,15 +206,11 @@ public class CardStorageService {
      * 두 경로가 따로 검사하면 같은 입력이 한쪽에선 {@code 422 INVALID_EXECUTION_MONTHS}, 다른 쪽에선
      * {@code 400}이 된다.
      *
-     * <p>{@code runDurationMonths}가 {@code null}이면(일정 미선택 초안, CARD-02 {@code INCOMPLETE}) 회차
-     * 겹침은 검사할 수 없으므로 건너뛴다. CARD-07은 {@link TimelineMove}가 {@code null}을 거부하므로
-     * 이 분기를 타지 않는다.
      */
     public static Schedule schedule(String scheduleMode, List<YearMonth> executionMonths, List<YearMonth> allowedMonths,
             Integer runDurationMonths, OffsetDateTime now) {
         var execMonths = executionMonths.stream().sorted().toList();
-        rejectDuplicates(execMonths);
-        if (runDurationMonths != null) rejectOverlap(execMonths, runDurationMonths);
+        if (execMonths.size() > 1) throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
         if ("AUTO_PLACED".equals(scheduleMode) && !allowedMonths.isEmpty()
                 && !new HashSet<>(allowedMonths).containsAll(execMonths)) {
             throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
@@ -228,20 +222,6 @@ public class CardStorageService {
         var allowed = allowedMonths.stream().sorted()
                 .map(m -> new CardSnapshot.AllowedMonth(m,now)).toList();
         return new Schedule(execs, allowed);
-    }
-    private static void rejectDuplicates(List<YearMonth> sortedMonths) {
-        for (int i=1;i<sortedMonths.size();i++) {
-            if (sortedMonths.get(i).equals(sortedMonths.get(i-1))) {
-                throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
-            }
-        }
-    }
-    private static void rejectOverlap(List<YearMonth> sortedMonths, int runDurationMonths) {
-        for (int i=1;i<sortedMonths.size();i++) {
-            if (ChronoUnit.MONTHS.between(sortedMonths.get(i-1),sortedMonths.get(i)) < runDurationMonths) {
-                throw new BusinessException(ErrorCode.INVALID_EXECUTION_MONTHS);
-            }
-        }
     }
     private Snapshot mutate(Scope scope,String scenarioId,long expectedVersion,UnaryOperator<List<CardSnapshot>> edit) {
         return mutate(scope,scenarioId,expectedVersion,null,edit);
