@@ -23,3 +23,20 @@ DEMO_SEED_DIRECTORY=/opt/apseogage/demo-seed
 6. 새 Twin의 기본 예상 월별 12개와 simulationReady=true를 확인하고, 카드 미리보기·결과까지 검증한다.
 
 connection_status, simulationReady, 사용자 확인 플래그나 수집 작업 성공 결과를 SQL로 꾸며서 준비 상태를 통과시키지 않는다.
+
+## 여러 시연 가게를 동시에 (사업장별 라우트)
+
+위 네 값은 그대로 두고, 다른 시드가 필요한 사업장만 `DEMO_SEED_ROUTES` 에 더한다.
+형식은 `사업장ID=버전@컨테이너 안 디렉터리` 이고 여러 개면 `;` 로 잇는다.
+
+```dotenv
+# 로컬카페(4)는 위 설정 그대로 카페 시드를 쓴다.
+DEMO_SEED_ROUTES_HOST_DIRECTORY=/home/ubuntu/apseogage/infra/seed
+DEMO_SEED_ROUTES=7=2.2.20260925@/opt/apseogage/demo-seed-routes/2.2.20260925;5=2.2.20260928@/opt/apseogage/demo-seed-routes/2.2.20260928
+```
+
+- 같은 사업장을 두 곳에 적으면 기동하지 않는다. 형식 오류·해시 불일치도 마찬가지다.
+- 버전 이름이 같아도(카페·식당 `2.2.20260925`) 사업장마다 경로가 정해지므로 섞이지 않는다.
+  시연 사업장을 라우트에서 빼지 않는다 — 빠진 MOCK 소스는 공통 어댑터(real)로 가서 수집이 거절된다.
+- 자동 기본 예상은 Twin 생성일이 시드 기준일과 같을 때만 준비된다. 한 매장에 두 시드 버전을 연결하지 않는다.
+- 값을 바꾼 뒤 Financial API·Batch 를 함께 재시작한다.

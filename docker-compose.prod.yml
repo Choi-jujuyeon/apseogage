@@ -64,6 +64,8 @@ x-financial-integration-env: &financial-integration-env
   DEMO_SEED_BUSINESS_IDS: ${DEMO_SEED_BUSINESS_IDS:-}
   DEMO_SEED_VERSION: ${DEMO_SEED_VERSION:-}
   DEMO_SEED_DIRECTORY: ${DEMO_SEED_DIRECTORY:-}
+  # Extra per-business routes: `id=version@directory;...` (directories under /opt/apseogage/demo-seed-routes).
+  DEMO_SEED_ROUTES: ${DEMO_SEED_ROUTES:-}
 
 
   # SSAFY 금융망 API. ADAPTER_FINANCIAL=real 일 때만 실제로 쓰인다.
@@ -248,6 +250,7 @@ services:
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
     volumes:
       - ${DEMO_SEED_HOST_DIRECTORY:-./infra/seed}:/opt/apseogage/demo-seed:ro
+      - ${DEMO_SEED_ROUTES_HOST_DIRECTORY:-./infra/seed}:/opt/apseogage/demo-seed-routes:ro
     environment:
       <<: [*jvm-env, *financial-integration-env]
       # x-jvm-env 의 docker,prod 에 api 를 더한다. 나중 프로파일이 이긴다.
@@ -280,6 +283,7 @@ services:
     image: ${REGISTRY}/financial-service:${IMAGE_TAG}
     volumes:
       - ${DEMO_SEED_HOST_DIRECTORY:-./infra/seed}:/opt/apseogage/demo-seed:ro
+      - ${DEMO_SEED_ROUTES_HOST_DIRECTORY:-./infra/seed}:/opt/apseogage/demo-seed-routes:ro
     environment:
       <<: [*jvm-env, *financial-integration-env]
       SPRING_PROFILES_ACTIVE: docker,prod,batch
