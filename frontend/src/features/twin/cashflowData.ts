@@ -15,6 +15,15 @@ export function averageDifference(
 }
 
 export type ObservedCashDay = { date: string; cashIn: number; cashOut: number; cumulative: number }
+/** 분석 당시 동결된 거래 한 건. 고정비·정산 입금 카드가 분류·표시명으로 고른다 (S15P21A308-492). */
+export type ObservedTransaction = {
+  id: string | null
+  date: string
+  direction: 'IN' | 'OUT'
+  amount: number
+  category: string | null
+  displayName: string | null
+}
 
 /** Aggregate all immutable observed transactions, without inventing a bank balance. */
 export async function loadMonthCashflow(
@@ -37,6 +46,7 @@ export async function loadMonthCashflow(
   if (month > asOfDate.slice(0, 7)) throw new Error('아직 관측되지 않은 달이에요.')
   const days = new Map<string, ObservedCashDay>()
   const categories = new Map<TransactionCategory, DiagnosticCategory>()
+  const items: ObservedTransaction[] = []
   let cashIn = 0,
     cashOut = 0,
     count = 0
@@ -83,6 +93,14 @@ export async function loadMonthCashflow(
         categories.set(category, row)
       }
       days.set(item.date, day)
+      items.push({
+        id: item.id,
+        date: item.date,
+        direction: item.direction as 'IN' | 'OUT',
+        amount: item.amount,
+        category: item.category,
+        displayName: item.displayName,
+      })
       count++
       if (!Number.isSafeInteger(cashIn) || !Number.isSafeInteger(cashOut))
         throw new Error('금액의 표시 범위를 넘었어요.')
@@ -109,6 +127,7 @@ export async function loadMonthCashflow(
   })
   return {
     daily,
+    items,
     rows: [...categories.values()].sort((a, b) => b.monthlyAverage - a.monthlyAverage),
     total: cashOut,
     transactionCount: count,

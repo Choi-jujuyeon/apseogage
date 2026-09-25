@@ -33,3 +33,22 @@ it('keeps the observed monthly flow distinct from account balances and allows da
   ).not.toBe(oldPoints)
   expect(screen.getByText('9월 2일')).toBeVisible()
 })
+it('marks the lowest cumulative day with a label above the chart instead of a footnote', () => {
+  render(
+    <ObservedCashChart
+      month="2026-05"
+      rows={[
+        { date: '2026-05-01', cashIn: 1000, cashOut: 0, cumulative: 1000 },
+        { date: '2026-05-12', cashIn: 0, cashOut: 3706105 + 1000, cumulative: -3706105 },
+        { date: '2026-05-31', cashIn: 218800, cashOut: 0, cumulative: -3487305 },
+      ]}
+    />,
+  )
+  // 프로토타입의 빨간 라벨: "가장 적게 남았던 날 / 5월 12일 · -371만원" (S15P21A308-492).
+  const label = screen.getByTestId('lowest-day-label')
+  expect(label).toHaveTextContent('가장 적게 남았던 날')
+  expect(label).toHaveTextContent('5월 12일 · -371만원')
+  expect(label.style.left).toContain('%')
+  expect(screen.queryByText(/가장 적게 남은 날 2026-05-12/)).not.toBeInTheDocument()
+  expect(screen.getByText('관측된 거래만 합산한 흐름으로, 통장 잔액과는 달라요.')).toBeVisible()
+})

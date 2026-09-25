@@ -35,3 +35,16 @@ export function readMonthCursor(hash: string): MonthCursor | undefined {
     return
   return { scope: { userId, businessId, storeId }, version, month }
 }
+
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/
+/** 돈 흐름 탭이 보고 있던 달을 주소에 남긴다. 월 상세에서 돌아오거나 새로 고쳐도 같은 달을 연다. */
+export function flowMonthHash(month?: string): string {
+  return month && MONTH_PATTERN.test(month)
+    ? `#first-flow?${new URLSearchParams({ month })}`
+    : '#first-flow'
+}
+export function readFlowMonth(hash: string): string | undefined {
+  if (!hash.startsWith('#first-flow?')) return
+  const month = new URLSearchParams(hash.slice(hash.indexOf('?') + 1)).get('month')
+  return month && MONTH_PATTERN.test(month) ? month : undefined
+}

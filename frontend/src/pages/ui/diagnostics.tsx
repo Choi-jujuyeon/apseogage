@@ -9,6 +9,7 @@ import { useAlerts, useAlertPreferences, AlertCards, AlertPreview } from '@/feat
 import { PrototypeDashboardInsights } from '@/features/dashboard/PrototypeDashboardInsights'
 import { DiagnosticSummary } from '@/features/diagnostic-summary/DiagnosticSummary'
 import { TwinDiagnosticSummary, TwinDiagnosticFlow } from '@/features/twin/TwinDiagnostics'
+import { flowMonthHash, readFlowMonth } from '@/features/twin/monthSelection'
 import { authFailure, useLogout, useSession } from '@/features/auth'
 import {
   PROVIDER_LABELS, unlinkBlockedReason, useIdentities, useIdentityVerification,
@@ -417,7 +418,13 @@ const ALERT_TYPE_OPTIONS = [
     /* 달마다 저장된 실적 — 그래프를 누르면 돈 흐름 탭에서 이 값을 봅니다 */
     const SPEND = [820, 866, 940, 1010, 798, 774, 812, 866, 903, 962, 946, 1030];
     const [focusM, setFocusM] = React.useState(11);
-    const [liveMonth, setLiveMonth] = React.useState(undefined);
+    /* #first-flow?month=YYYY-MM 으로 돌아오면 그 달을 연다 (S15P21A308-492). */
+    const [liveMonth, setLiveMonth] = React.useState(() => readFlowMonth(prototypeWindow.location.hash));
+    const rememberMonth = month => {
+      setLiveMonth(month);
+      if (prototypeWindow.location.hash.split('?')[0] === '#first-flow')
+        prototypeWindow.history.replaceState(null, '', flowMonthHash(month));
+    };
     /* 고른 달에 맞춰 아래 내용도 함께 바뀝니다 */
     const NOW_M = 11;
     const isNow = focusM === NOW_M;
@@ -621,7 +628,7 @@ const ALERT_TYPE_OPTIONS = [
 
         {howto ? <prototypeWindow.ForecastHowto onClose={() => setHowto(false)} /> : null}
 
-        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow initialMonth={liveMonth} onDetail={onDetail} onPlanned={onPlanned} /> : <>
+        {tab === '돈 흐름' ? (live ? <TwinDiagnosticFlow initialMonth={liveMonth} onMonthChange={rememberMonth} onDetail={onDetail} onPlanned={onPlanned} /> : <>
 
         {/* 달마다 저장된 실적 */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

@@ -10,6 +10,7 @@ import { averageDifference, loadMonthCashflow } from './cashflowData'
 import { ObservedCashChart } from './ObservedCashChart'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
 import { ScheduledCards } from './ScheduledCards'
+import { MonthTransactionCards } from './MonthTransactionCards'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 
 function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
@@ -184,10 +185,13 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
 export function TwinDiagnosticFlow({
   onDetail,
   initialMonth,
+  onMonthChange,
   onPlanned,
 }: {
   onDetail?: (cursor: MonthCursor) => void
   initialMonth?: string
+  /** 달을 고를 때 알린다. 화면 쪽이 주소에 남겨 월 상세에서 돌아와도 같은 달을 연다 (S15P21A308-492). */
+  onMonthChange?: (month: string) => void
   /* 계좌에 아직 없는 확정 지출을 넣는 자리. 앞으로 나갈 돈을 보다가
      빠진 것을 발견하는 흐름이라 이 구획에 둔다 (S15P21A308-485). */
   onPlanned?: () => void
@@ -256,7 +260,10 @@ export function TwinDiagnosticFlow({
               className={styles.month}
               key={m.month}
               aria-label={`${m.month} 선택`}
-              onClick={() => setSelected(m.month)}
+              onClick={() => {
+                setSelected(m.month)
+                if (m.month) onMonthChange?.(m.month)
+              }}
               aria-pressed={m === month}
             >
               {m.month ===
@@ -272,13 +279,8 @@ export function TwinDiagnosticFlow({
         </div>
       </TwinSection>
       {/* 돈 흐름 탭은 AI 요약(DiagnosticSummary)을 부르지 않는다. 달을 바꿀 때마다 LLM 요약을 새로
-          만들면서도 본문을 쓰지 않아 로딩 문구만 깜빡였다. 정적 제목으로 대체한다 (S15P21A308-492). */}
-      <div className={styles.summaryHeading}>
-        <span className={styles.summaryEyebrow}>
-          {`${month.month.slice(0, 4)}년 ${monthLabel(month.month)} 분석 요약`}
-        </span>
-        <h2 className={styles.heading}>{`${monthLabel(month.month)} 현금흐름 요약`}</h2>
-      </div>
+          만들면서도 본문을 쓰지 않아 로딩 문구만 깜빡였다. 한때 정적 제목으로 대체했으나 월 선택
+          버튼과 큰 금액 사이에서 자리만 차지해 제목 자체를 뺐다 (S15P21A308-492). */}
       <div className={styles.insight}>
         <p className={styles.note}>
           {isCurrent
@@ -339,7 +341,7 @@ export function TwinDiagnosticFlow({
         ]}
       />
       <TwinSection
-        title={`${monthLabel(month.month)} 한 달, 돈이 오간 흐름`}
+        title={`${monthLabel(month.month)} 상세 거래 내역`}
         note="선택한 달의 실제 거래를 날짜별로 모았어요."
       >
         {costs.isError ? (
@@ -361,6 +363,7 @@ export function TwinDiagnosticFlow({
           </p>
         )}
       </TwinSection>
+      {costs.data && <MonthTransactionCards month={month.month} items={costs.data.items} />}
       {isCurrent && (
         <TwinSection
           title="앞으로 30일, 통장에 남는 돈"

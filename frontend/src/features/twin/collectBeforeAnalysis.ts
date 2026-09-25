@@ -24,7 +24,12 @@ export async function collectBeforeAnalysis(
   const { sources } = await dataSourceApi.list(businessId, signal)
   signal.throwIfAborted()
   const targets = sources.filter(
-    (s) => s.adapterMode !== 'FILE' && ['CONNECTED', 'PARTIAL', 'FAILED'].includes(s.status),
+    // Only provider-collected kinds have a sync job. Imported sources (POS files, seed settlement
+    // statements) arrive through imports and are routed to bank collection if synced.
+    (s) =>
+      s.adapterMode !== 'FILE' &&
+      ['BANK_ACCOUNT', 'HELD_CARD', 'LOAN'].includes(s.type) &&
+      ['CONNECTED', 'PARTIAL', 'FAILED'].includes(s.status),
   )
   for (const source of targets) {
     signal.throwIfAborted()
@@ -58,7 +63,10 @@ export async function collectBeforeAnalysis(
       const own = matches[0]
       if (job.requestedJobId !== receipt.jobId || matches.length !== 1 || !own)
         throw new Error('거래 수집 대상을 확인하지 못했어요.')
-      if (own.status === 'SUCCEEDED' && !own.partial) {
+      // A seed fixture covers a fixed period, so an INITIAL request beyond it is always partial
+      // and a retry returns the same rows. Only real providers must retry a partial collection.
+      const seedPeriodLimited = source.adapterMode === 'MOCK' && !!source.seedVersion
+      if (own.status === 'SUCCEEDED' && (!own.partial || seedPeriodLimited)) {
         receipt.done = true
         sessionStorage.setItem(receiptKey, JSON.stringify(receipt))
         break

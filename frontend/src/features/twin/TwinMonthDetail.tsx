@@ -117,14 +117,6 @@ function MonthContent({
           </div>
         ))}
       </div>
-      {data && (
-        <p className={styles.note}>
-          {data.dataStatus === 'INCOMPLETE'
-            ? '불완전한 관측 자료예요. 전체 거래의 완전성을 뜻하지 않아요.'
-            : '분석 당시 확인한 자료예요.'}{' '}
-          합계는 필터와 관계없이 선택 월 전체를 나타내요.
-        </p>
-      )}
       <div>
         <div className={styles.detailFilters}>
           {(
