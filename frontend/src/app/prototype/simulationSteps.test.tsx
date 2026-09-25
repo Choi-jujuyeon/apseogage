@@ -66,20 +66,18 @@ describe('운영 유형은 두 가지다 (FR-SCN-027 · BR-040)', () => {
     }
   })
 
-  it('고른 유형이 다음 단계의 목표선을 정한다 — 이전 유형의 표가 남지 않는다', async () => {
+  it('고른 유형이 다음 단계의 목표선을 정한다 — 이전 유형의 목표선이 남지 않는다', async () => {
     window.location.hash = 'sim-type'
     const user = userEvent.setup()
     renderPrototype()
 
     await user.click(next())
-    await user.click(screen.getByText('월별 금액 표 보기'))
-    expect(screen.getByRole('columnheader', { name: '남겨둘 목표' })).toBeInTheDocument()
+    expect(screen.getByText('점선은 그 달에 남기려는 돈이에요.')).toBeInTheDocument()
 
     await user.click(back())
     await user.click(screen.getByRole('button', { name: '최고 매출형' }))
     await user.click(next())
-    await user.click(screen.getByText('월별 금액 표 보기'))
-    expect(screen.queryByRole('columnheader', { name: '남겨둘 목표' })).not.toBeInTheDocument()
+    expect(screen.queryByText('점선은 그 달에 남기려는 돈이에요.')).not.toBeInTheDocument()
   })
 })
 

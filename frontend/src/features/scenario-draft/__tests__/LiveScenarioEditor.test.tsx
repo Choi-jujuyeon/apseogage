@@ -350,7 +350,7 @@ it.each(['KEEP_RESERVE', 'MAX_REVENUE'])(
       targetMetric: 'MONTH_NET_CASHFLOW',
       policyVersion: 'V8_20260924',
     })
-    expect(screen.getAllByText('1.2').length).toBeGreaterThan(0)
+    expect(screen.getByRole('region', { name: '월별 예상 잔액 그래프 스크롤' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
     await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
     await waitFor(() => expect(writes.some((w) => w.url.endsWith('/simulations'))).toBe(true))

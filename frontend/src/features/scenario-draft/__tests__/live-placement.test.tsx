@@ -45,7 +45,8 @@ it('shows the arriving preview in the existing placement scaffold', async () => 
   await userEvent.click(screen.getByRole('button',{name:'계산 응답 도착'}))
   expect(screen.queryByText('아직 예상 잔액을 표시할 수 없어요')).not.toBeInTheDocument()
   expect(within(screen.getByRole('region',{name:'월별 예상 잔액 그래프 스크롤'})).getByText('123')).toBeVisible()
-  expect(screen.getByText('월별 금액 표 보기')).toBeVisible()
+  // 월별 금액 표는 배치 화면에서 뺐다
+  expect(screen.queryByText('월별 금액 표 보기')).not.toBeInTheDocument()
 })
 it('moves and locks a live card without a server save, then hands the board to 결과 보기 (F-6 · F-10 · F-13)', async () => {
   const confirm = vi.fn(), versions = vi.fn()
@@ -70,8 +71,12 @@ it('moves and locks a live card without a server save, then hands the board to �
   await userEvent.click(screen.getByRole('button',{name:'지금 배치 저장'}))
   expect(screen.queryByRole('button',{name:'버전 2'})).not.toBeInTheDocument()
   expect(versions).toHaveBeenLastCalledWith([expect.objectContaining({id:1,layout:{span:{card_live:[2,3]},locks:{card_live:true}}})])
-  await userEvent.click(screen.getByRole('button',{name:'되돌리기'}))
-  expect(screen.getByRole('button', {name:/광고 배치 1회차/})).toHaveAccessibleName(/2026-10–2026-11$/)
+  // 되돌리기·다시 실행은 배치 화면에서 뺐다 — 카드를 누르면 고정이 풀린다
+  expect(screen.queryByRole('button',{name:'되돌리기'})).not.toBeInTheDocument()
+  expect(screen.queryByRole('button',{name:'다시 실행'})).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', {name:/광고 배치 1회차/}))
+  expect(screen.getByRole('button', {name:/광고 배치 1회차/})).toHaveAccessibleName(/2026-11–2026-12$/)
+  expect(screen.getByRole('button', {name:'광고 고정'})).toHaveAttribute('aria-pressed','false')
 })
 it('retains original placement controls with actual money/months and disables edits while calculating', () => {
   renderPrototype(
@@ -93,8 +98,8 @@ it('retains original placement controls with actual money/months and disables ed
   expect(screen.getByRole('button', { name: '지금 배치 저장' })).toBeDisabled()
   expect(screen.getByRole('button', { name: /저장된 직원 채용 배치/ })).toBeDisabled()
   expect(screen.getByRole('button', { name: /저장된 직원 채용 배치/ })).not.toHaveAttribute('draggable')
-  expect(screen.getAllByText('2026-09').length).toBeGreaterThan(0)
-  expect(screen.getAllByText('123.45').length).toBeGreaterThan(0)
+  expect(within(screen.getByRole('region',{name:'월별 예상 잔액 그래프 스크롤'})).getByText('2026년 9월')).toBeInTheDocument()
+  expect(within(screen.getByRole('region',{name:'월별 예상 잔액 그래프 스크롤'})).getAllByText('123').length).toBeGreaterThan(0)
   expect(screen.queryByText(/화면 확인용 예시예요/)).not.toBeInTheDocument()
   expect(screen.getAllByText(/계산하는 동안에는 바꿀 수 없어요/).length).toBeGreaterThan(0)
 })
@@ -223,25 +228,28 @@ function ThreeCards({ edit = vi.fn(), live = {} }: { edit?: () => void; live?: R
 }
 const card = (name: string) => screen.getByRole('button', { name: new RegExp(name + ' 배치 1회차') })
 
-it('moves a live card by pointer drag once, and undo restores it in one step', async () => {
+it('moves a live card by pointer drag once, and a click on it then unlocks it in place', async () => {
   laneWidth(1200)
   renderPrototype(<ThreeCards />)
   pointerDrag(card('커피'), 10, 210)
   expect(card('커피')).toHaveAccessibleName(/2026-11–2026-11 · 고정/)
-  await userEvent.click(screen.getByRole('button', { name: '되돌리기' }))
-  expect(card('커피')).toHaveAccessibleName(/2026-09–2026-09$/)
+  await userEvent.click(card('커피'))
+  expect(card('커피')).toHaveAccessibleName(/2026-11–2026-11$/)
 })
-it('treats a press under 4px as a click that opens the effect editor, and ignores the click after a drag', () => {
+it('treats a press under 4px as a click that toggles the lock, not the effect editor, and ignores the click after a drag', () => {
   laneWidth(1200)
   const edit = vi.fn()
   renderPrototype(<ThreeCards edit={edit} />)
   pointerDrag(card('커피'), 10, 13)
   fireEvent.click(card('커피'))
-  expect(edit).toHaveBeenCalledWith('a', expect.objectContaining({ locks: {} }))
-  expect(card('커피')).toHaveAccessibleName(/2026-09/)
-  edit.mockClear()
+  expect(card('커피')).toHaveAccessibleName(/2026-09–2026-09 · 고정/)
+  pointerDrag(card('커피'), 10, 13)
+  fireEvent.click(card('커피'))
+  expect(card('커피')).toHaveAccessibleName(/2026-09–2026-09$/)
+  // 끈 뒤 따라오는 click 은 무시한다 — 끌어서 잠긴 채로 남는다
   pointerDrag(card('커피'), 10, 210)
   fireEvent.click(card('커피'))
+  expect(card('커피')).toHaveAccessibleName(/2026-11–2026-11 · 고정/)
   expect(edit).not.toHaveBeenCalled()
 })
 it('moves a locked live card and keeps it locked, but not non-editable, cancelled, or unmeasurable drags', () => {

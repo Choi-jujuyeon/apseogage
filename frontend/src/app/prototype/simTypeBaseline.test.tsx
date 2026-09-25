@@ -112,8 +112,14 @@ describe('FE 가 계산한 금액을 더는 보여주지 않는다 (Spec 2026-09
     expect(text).not.toMatch(/NaN|Infinity/)
   })
 
-  it('두 카드 어디에도 12칸 막대 그래프가 없다', () => {
-    const { container } = renderType()
-    expect(container.querySelectorAll('span[style*="repeat(12, 1fr)"]')).toHaveLength(0)
+  it('두 카드의 12칸 막대는 숫자 없는 예시 그림이고 보조기기에는 숨긴다', () => {
+    renderType()
+    for (const card of [keepCard(), maxCard()]) {
+      const chart = card.querySelector('span[style*="repeat(12, 1fr)"]')!
+      expect(chart.children).toHaveLength(12)
+      const figure = chart.closest('[aria-hidden="true"]')!
+      expect(figure).toHaveTextContent('예시 그림')
+      expect(figure.textContent).not.toMatch(/\d/)
+    }
   })
 })
