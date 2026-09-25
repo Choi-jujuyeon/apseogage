@@ -58,7 +58,7 @@ async function loadCatalog(userId: string, signal: AbortSignal): Promise<PublicC
   }
   if (result.length !== totalElements || new Set(result.map((p) => p.presetId)).size !== result.length)
     throw new Error('Incomplete card catalog')
-  return result
+  return result.filter((preset) => preset.directInputSchema.effectType !== 'SETTLEMENT_DELAY')
 }
 
 export function usePublicCardCatalog(userId: string) {
@@ -75,9 +75,10 @@ export function publicPresetDisplay(preset: PublicCardPreset) {
   const schema = preset.directInputSchema
   const unit = { TOTAL: '총액', MONTHLY: '매월', PER_EXECUTION: '회차당', UNRESOLVED: '기준 미확정' }[schema.amountBasis]
   const moneyType = ['ONE_TIME_EXPENSE', 'RECURRING_EXPENSE', 'ONE_TIME_INCOME', 'RECURRING_INCOME'].includes(schema.effectType)
-  const editable = schema.valueUnit === 'KRW' && moneyType && schema.amountBasis !== 'UNRESOLVED'
-    && schema.direction !== 'NONE' && schema.min !== null && schema.max !== null && schema.min <= schema.max
-  const outflow = schema.effectType.endsWith('_EXPENSE')
+  const rateType = schema.valueUnit === 'RATE' && (schema.effectType === 'REVENUE_RATE_CHANGE' && schema.rateBasis === 'BASELINE_REVENUE' || schema.effectType === 'EXPENSE_RATE_CHANGE' && schema.rateBasis === 'BASELINE_OPERATING_EXPENSE')
+  const editable = (schema.valueUnit === 'KRW' && moneyType || rateType) && schema.amountBasis !== 'UNRESOLVED'
+    && schema.direction !== 'NONE' && schema.min !== null && (rateType && schema.max === null || schema.max !== null && schema.min <= schema.max)
+  const outflow = (schema.effectType.endsWith('_EXPENSE') || schema.effectType === 'EXPENSE_RATE_CHANGE')
     ? schema.direction === 'INCREASE' : schema.direction === 'DECREASE'
   const placeholder = schema.valueUnit === 'RATE' ? '% —' : schema.valueUnit === 'DAY' ? '일 —' : '입력 기준 확인 필요'
   return { unit, editable, outflow, placeholder }

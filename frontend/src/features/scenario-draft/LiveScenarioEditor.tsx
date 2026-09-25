@@ -15,7 +15,7 @@ import {
 } from './livePlacementInput'
 import type { Memo } from './layoutHistory'
 import { useEffect, useRef, useState } from 'react'
-import { parseManWonInput } from '@/shared/lib/money'
+import { directInputValue } from './editorInput'
 import { twinApi } from '@/features/twin/api'
 import { ApiError } from '@/shared/api'
 import type { Baseline } from '@/features/twin/model'
@@ -57,11 +57,15 @@ function ScopedEditor({
   onGo,
   scope,
   twinVersion,
+  simulationReady,
   months: currentMonths,
   baseline,
 }: Props) {
   const state = useLiveScenario(scope, twinVersion, true)
-  const doc = state.draft
+  const [calculationBasis, setCalculationBasis] = useState<{ scenarioId: string; twinVersion: number } | null>(null)
+  const doc = state.draft && calculationBasis?.scenarioId === state.draft.scenarioId
+    ? { ...state.draft, twinVersion: calculationBasis.twinVersion }
+    : state.draft
   // 단계를 옮기면 이전 단계의 저장 실패 문구를 내린다. 이 컴포넌트는 scope 가 같으면
   // 리마운트되지 않아, 내리지 않으면 한 번의 실패가 모든 단계에 남는다.
   const dismiss = state.dismiss
@@ -110,25 +114,30 @@ function ScopedEditor({
   const [inputError, setInputError] = useState<string | null>(null)
   const addKeys = useRef(new Map<string, string>())
   const activeCards = doc?.cards.filter((c) => c.status !== 'INACTIVE') ?? []
+  // BR-047: old repeated runs need explicit confirmation as candidate months.
+  const legacySchedule = activeCards.some((card) => card.executionMonths.length > 1)
+  const reviewSchedule = legacySchedule && ['sim-type', 'sim-place'].includes(view)
+  useEffect(() => {
+    if (reviewSchedule) onGo('sim-when')
+  }, [reviewSchedule, onGo])
   const picked = input?.picked ?? activeCards.map((c) => c.cardId)
   const amounts =
     input?.amounts ??
     Object.fromEntries(
       activeCards.flatMap((c) => {
-        const effect = c.effects.find((e) => e.effectRole === 'DIRECT' && e.valueUnit === 'KRW')
+        const effect = c.effects.find((e) => e.effectRole === 'DIRECT' && ['KRW', 'RATE'].includes(e.valueUnit))
         return effect?.value != null
           ? [
               [
                 c.cardId,
                 (((
-                  effect.effectType.endsWith('_EXPENSE')
+                  (effect.effectType.endsWith('_EXPENSE') || effect.effectType === 'EXPENSE_RATE_CHANGE')
                     ? effect.direction === 'INCREASE'
                     : effect.direction === 'DECREASE'
                 )
                   ? -1
                   : 1) *
-                  effect.value) /
-                  10000,
+                  (effect.valueUnit === 'RATE' ? Number((effect.value * 100).toFixed(4)) : effect.value / 10000)),
               ],
             ]
           : []
@@ -141,7 +150,7 @@ function ScopedEditor({
     activeCards.map((c) => [
       c.cardId,
       {
-        starts: (c.scheduleMode === 'AUTO_PLACED' && !autoAll(c) && c.allowedMonths.length
+        starts: (c.executionMonths.length > 1 ? [...new Set([...c.executionMonths, ...c.allowedMonths])] : c.scheduleMode === 'AUTO_PLACED' && !autoAll(c) && c.allowedMonths.length
           ? c.allowedMonths
           : c.executionMonths
         )
@@ -210,11 +219,8 @@ function ScopedEditor({
               signal,
             )
           } else if (command.existing) {
-            const parsed = parseManWonInput(
-              command.value == null ? '' : String(Math.abs(command.value)),
-            )
-            if (parsed.status !== 'OK') throw Error('금액을 확인해 주세요.')
-            const value = parsed.won
+            const direct = command.existing.effects.find(e => e.effectRole === 'DIRECT')
+            const value = directInputValue(direct?.valueUnit ?? '', command.value)
             await scenarioEditorApi.patchCard(
               scope,
               latest.scenarioId,
@@ -223,7 +229,7 @@ function ScopedEditor({
               {
                 status: 'READY',
                 effects: command.existing.effects.map((effect) =>
-                  effect.effectRole === 'DIRECT' && effect.valueUnit === 'KRW'
+                  effect.effectRole === 'DIRECT' && ['KRW', 'RATE'].includes(effect.valueUnit)
                     ? { ...effect, value, confirmedByUser: true }
                     : effect,
                 ),
@@ -268,6 +274,7 @@ function ScopedEditor({
       // 배치 화면에서 잠근 카드의 일정을 여기서 바꾸면 새 조건이 옛 고정 자리를 대체한다 — 잠금을 풀고
       // 저장한다. 바꾸지 않은 잠긴 카드는 CARD-07 에 싣지 않아 그 자리를 지킨다 (Spec 2026-09-25 F-12, OQ-063).
       const changed = (card: (typeof activeCards)[number]) =>
+        card.executionMonths.length > 1 ||
         JSON.stringify(nextPlans[card.cardId]) !== JSON.stringify(storedPlans[card.cardId]) ||
         !!autos[card.cardId] !== autoAll(card)
       const kept = new Set(activeCards.filter((c) => c.locked && !changed(c)).map((c) => c.cardId))
@@ -369,8 +376,9 @@ function ScopedEditor({
         )}
       </p>
     )
-  else if (view === 'sim-when')
+  else if (view === 'sim-when' || reviewSchedule)
     content = (
+      <>
       <prototypeWindow.SimWhen
         key={`${doc.scenarioId}:when`}
         saving={state.busy}
@@ -391,10 +399,12 @@ function ScopedEditor({
         }
         onBack={() => onGo('sim-pick')}
       />
+      </>
     )
   else if (view === 'sim-type')
     content = (
       <prototypeWindow.SimType
+        liveMonths={months}
         saving={state.busy}
         value={
           policyInput?.version === doc.scenarioVersion
@@ -420,6 +430,7 @@ function ScopedEditor({
   else
     content = (
       <LivePlacement
+        key={`${doc.scenarioId}:${doc.twinVersion}`}
         onEditEffects={(id) => {
           const card = doc.cards.find((card) => card.cardId === id)
           if (card)
@@ -436,6 +447,12 @@ function ScopedEditor({
         amounts={amounts}
         state={state}
         onSchedule={() => onGo('sim-when')}
+        onUseLatest={simulationReady && twinVersion && doc.twinVersion < twinVersion && baseline?.monthly?.length === 12
+          ? () => {
+              setCalculationBasis({ scenarioId: doc.scenarioId, twinVersion })
+              if (months.join(',') !== currentMonths.join(',')) onGo('sim-when')
+            }
+          : undefined}
         onCheckData={() => onGo('first-flow')}
         onBack={() => onGo('sim-type')}
       />
@@ -452,21 +469,7 @@ function ScopedEditor({
         gap: 16,
       }}
     >
-      {doc && (
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 8,
-            font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <span>{doc.name} · 저장된 초안</span>
-        </div>
-      )}
+      {doc && <span className="prototype-sr-only">{doc.name} · 저장된 초안</span>}
       {content}
       {effectEditor && (
         <LiveCardEffects
@@ -551,6 +554,7 @@ function LivePlacement({
   state,
   onSchedule,
   onCheckData,
+  onUseLatest,
   scope,
   draft,
   onEditEffects,
@@ -560,6 +564,7 @@ function LivePlacement({
 }: {
   state: ReturnType<typeof useLiveScenario>
   onSchedule: () => void
+  onUseLatest?: () => void
   onCheckData: () => void
   scope: TwinScope
   fallbackMonths: string[]
@@ -629,6 +634,7 @@ function LivePlacement({
     // about this exact saved version; current-Twin readiness must not suppress it.
     queryKey: [
       'scenario-preview',
+      draft.twinVersion,
       scope.userId,
       scope.businessId,
       scope.storeId,
@@ -786,9 +792,18 @@ function LivePlacement({
   }, [versions, versionsKey, versionsSig, months])
   const busy = state.busy || recommendations.busy || !!after
   const previewCode = query.error instanceof ApiError ? query.error.body.code : null
+  // Recover within the existing editor flow, without adding a separate action.
+  // A newer ready basis remounts this editor; it cannot retry the same failed basis.
+  useEffect(() => {
+    if (query.isError && onUseLatest && ['ENGINE_UNAVAILABLE', 'TWIN_NOT_READY'].includes(previewCode ?? '')) {
+      onUseLatest()
+    }
+  }, [query.isError, previewCode, onUseLatest])
   const previewMessage =
     previewCode === 'TWIN_NOT_READY'
       ? '이 계획의 기준 자료에 기본 예상 계산이 아직 없어요. 연결 자료와 계산 상태를 확인해 주세요.'
+      : previewCode === 'INVALID_EXECUTION_MONTHS'
+        ? '카드의 시작 달과 기간을 확인해 주세요. 여러 달은 실행할 후보로 저장해야 해요.'
       : previewCode === 'INCOMPLETE_CARD_EXISTS'
         ? '확인이 필요한 카드가 있어요. 고른 카드를 눌러 금액과 나비효과를 확인해 주세요.'
         : '미리보기를 계산하지 못했어요.'
@@ -851,6 +866,10 @@ function LivePlacement({
               scheduleReady,
               months,
               amounts,
+              rateLabels: Object.fromEntries(cards.flatMap(card => {
+                const effect = card.effects.find(e => e.effectRole === 'DIRECT' && e.valueUnit === 'RATE')
+                return effect?.value != null ? [[card.cardId, `${effect.rateBasis === 'BASELINE_REVENUE' ? '매출' : '운영비'} ${Number((effect.value * 100).toFixed(4))}% ${effect.direction === 'INCREASE' ? '증가' : '감소'}`]] : []
+              })),
               busy,
               error: state.error,
               onSchedule: (layout: PlacementLayout) =>

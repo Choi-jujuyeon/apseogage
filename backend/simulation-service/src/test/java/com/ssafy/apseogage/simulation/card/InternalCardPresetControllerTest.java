@@ -91,12 +91,12 @@ class InternalCardPresetControllerTest {
 	}
 
 	@Test
-	void canonicalActionTypeIsProvidedAndUnmappedPresetRemainsUnknown() throws Exception {
+	void canonicalActionTypeIsProvidedForHiringAndOutsourcing() throws Exception {
 		mvc.perform(scoped(get(PATH)).param("category", "STAFF"))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.content[0].actionType").value("EMPLOYEE_HIRING"));
 		mvc.perform(scoped(get(PATH)).param("category", "STAFF"))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.content[4].presetId").value("use-outsourcing"))
-				.andExpect(jsonPath("$.content[4].actionType").value(org.hamcrest.Matchers.nullValue()));
+				.andExpect(jsonPath("$.content[4].actionType").value("COST_STRUCTURE_CHANGE"));
 	}
 
 	@Test

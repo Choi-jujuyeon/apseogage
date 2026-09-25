@@ -114,7 +114,7 @@ it('searches once on entry, puts the draft type 1등 on the board, and switches 
   expect(searches).toBe(1)
   await userEvent.click(screen.getByRole('button', { name: /1년 매출이 가장 많아지게/ }))
   expect(screen.getByRole('button', { name: /광고 배치 1회차 · 2027-01/ })).toBeVisible()
-  await userEvent.click(screen.getByRole('button', { name: /매출의 30%를 최대한 남기게/ }))
+  await userEvent.click(screen.getByRole('button', { name: /기준 순현금흐름의 30%를 최대한 남기게/ }))
   expect(screen.getByRole('button', { name: /광고 배치 1회차 · 2026-10/ })).toBeVisible()
   // 유형을 오가도 다시 탐색하거나 저장하지 않는다 — 그래프만 저장 안 한 판으로 다시 그린다
   await waitFor(() =>

@@ -15,14 +15,16 @@ import tools.jackson.databind.JsonNode;
 public class SimulationResultGatewayController {
     private final GatewayUserContext context;
     private final RestSimulationResultClient client;
-    public SimulationResultGatewayController(GatewayUserContext context, RestSimulationResultClient client) {
-        this.context=context;this.client=client;
+    private final ResultHistoricalActuals history;
+    public SimulationResultGatewayController(GatewayUserContext context, RestSimulationResultClient client, ResultHistoricalActuals history) {
+        this.context=context;this.client=client;this.history=history;
     }
     @GetMapping("/{resultId}")
     @Operation(summary="SIM-02 저장된 시뮬레이션 결과 조회")
     public JsonNode report(@PathVariable String businessId,@PathVariable String storeId,@PathVariable String resultId,
             HttpServletRequest request) {
-        return client.report(scope(request,businessId,storeId),resultId);
+        var scope=scope(request,businessId,storeId);
+        return history.enrich(scope,client.report(scope,resultId));
     }
     @GetMapping("/{resultId}/daily")
     @Operation(summary="SIM-03 저장된 30일 일별 결과 조회")

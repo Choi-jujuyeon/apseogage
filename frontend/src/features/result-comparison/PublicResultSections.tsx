@@ -268,7 +268,7 @@ export function ResultFinancialSections({
         )}
         {report && (
           <>
-            {report.historicalActualMonthly.length === 0 && (
+            {report.historicalActualMonthly.every(month => month.netCashFlow == null) && (
               <p className="rc-chart-note">작년 실제 자료는 아직 제공되지 않았어요.</p>
             )}
             <section className="rc-month-detail" aria-label="선택 월 비교" aria-live="polite">

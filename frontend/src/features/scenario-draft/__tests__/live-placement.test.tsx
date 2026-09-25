@@ -135,7 +135,7 @@ it('applies each stored 1등 instantly, marks it stale after a move, and enables
  expect(screen.getByRole('button',{name:/광고 배치 1회차/})).toHaveAccessibleName(/2027-02–2027-02$/)
  expect(screen.getByRole('button',{name:/1년 매출이 가장 많아지게/})).toHaveAttribute('aria-pressed','true')
  expect(onRecType).toHaveBeenCalledWith('MAX_REVENUE')
- await userEvent.click(screen.getByRole('button',{name:/매출의 30%를 최대한 남기게/}))
+ await userEvent.click(screen.getByRole('button',{name:/기준 순현금흐름의 30%를 최대한 남기게/}))
  expect(screen.getByRole('button',{name:/광고 배치 1회차/})).toHaveAccessibleName(/2026-12–2026-12$/)
  expect(screen.queryByText('이전 조건 추천')).not.toBeInTheDocument()
  const card=screen.getByRole('button',{name:/광고 배치 1회차/});card.focus();await userEvent.keyboard('{ArrowRight}')

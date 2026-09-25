@@ -39,7 +39,7 @@ it('keeps restored drafts while allowing the guide to open card selection before
       scope={{ userId: 'u', businessId: 'b', storeId: 's' }}
       twinVersion={3} months={[]} simulationReady={false} />
   </QueryClientProvider>)
-  expect(screen.getByText('이전 계획 · 저장된 초안')).toBeVisible()
+  expect(screen.getByText('이전 계획 · 저장된 초안')).toHaveClass('prototype-sr-only')
   await userEvent.click(screen.getByRole('button', { name: /시뮬레이션 시작하기/ }))
   expect(onGo).toHaveBeenCalledWith('sim-pick')
   expect(screen.queryByText('분석 자료를 확인하고 있어요.')).not.toBeInTheDocument()
@@ -76,7 +76,7 @@ it('결과 분석 메뉴는 남은 결과 주소를 지우고 샘플 없이 결�
   expect(screen.queryByText(/화면 확인용 예시/)).not.toBeInTheDocument()
 })
 
-it('offers optional automatic evidence editing on the actual ready simulation route', async () => {
+it('opens the ready simulation route without extra assumption controls', async () => {
   const save = vi.spyOn(twinApi, 'saveAssumptions')
   twinState.current = {
     scope: { userId: 'u', businessId: 'b', storeId: 's' },
@@ -107,14 +107,8 @@ it('offers optional automatic evidence editing on the actual ready simulation ro
   const view = render(route())
 
   expect(screen.getByRole('button', { name: /시뮬레이션 시작하기/ })).toBeEnabled()
-  expect(screen.getByText(/최근 자료를 바탕으로 기본 예상을 만들었어요/)).toBeVisible()
-  expect(screen.queryByText(/테스트 자료 기반/)).not.toBeInTheDocument()
-  await userEvent.setup().click(screen.getByRole('button', { name: '예상 근거·가정 수정' }))
-  expect(screen.getByRole('dialog', { name: '기본 예상 가정 확인' })).toBeVisible()
-  expect(screen.getByText('원본 지급 일정을 사용하고 있어요')).toBeVisible()
-  expect(screen.queryByLabelText('입력한 가정을 확인했어요')).not.toBeInTheDocument()
-  await userEvent.setup().click(screen.getByRole('button', { name: '닫기' }))
-  await userEvent.setup().click(screen.getByRole('button', { name: '예상 근거·가정 수정' }))
+  expect(screen.queryByRole('button', { name: '예상 근거·가정 수정' })).not.toBeInTheDocument()
+  expect(screen.queryByText('계산 기준')).not.toBeInTheDocument()
   twinState.current = {
     ...twinState.current,
     scope: { userId: 'u', businessId: 'other', storeId: 'other-store' },
@@ -131,7 +125,7 @@ it('offers optional automatic evidence editing on the actual ready simulation ro
   save.mockRestore()
 })
 
-it('keeps ready user-confirmed assumptions editable without calling them automatic', () => {
+it('keeps ready user-confirmed simulation free of extra assumption controls', async () => {
   twinState.current = {
     scope: { userId: 'u', businessId: 'b', storeId: 's' },
     data: {
@@ -146,9 +140,8 @@ it('keeps ready user-confirmed assumptions editable without calling them automat
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <PrototypeV7App />
   </QueryClientProvider>)
-  expect(screen.getByRole('button', { name: '예상 근거·가정 수정' })).toBeEnabled()
-  expect(screen.queryByText(/최근 자료를 바탕으로 기본 예상을 만들었어요/)).not.toBeInTheDocument()
-  expect(screen.getByText(/사용자가 확인한 조건/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: '예상 근거·가정 수정' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /시뮬레이션 시작하기/ })).toBeEnabled()
 })
 
 it('shows Twin load errors and retry on the actual simulation route', async () => {

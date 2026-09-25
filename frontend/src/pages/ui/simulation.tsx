@@ -1,5 +1,6 @@
 // @ts-nocheck -- mechanically preserved v7 screen behavior; typed at the app boundary.
 /* eslint-disable */
+import { parseManWonInput } from '@/shared/lib/money'
 import React from 'react'
 import { SimulationGuide } from '@/features/simulation-guide/SimulationGuide'
 import { CustomCardForm } from '@/features/card-library/CustomCardForm'
@@ -121,6 +122,7 @@ const LFASSET = A;
   }
   function SimPickContent({ onNext, onBack, picked, amounts, draftState, onDraftChange, classifier = unavailableClassifier, publicCatalog, existingCards = [], recommendationContext = null, recommender, persistenceEnabled = false, saving = false, onCreateCustom }) {
     const connected = !!publicCatalog;
+    const catalogPending = connected && publicCatalog.isPending;
     const publicPresets = publicCatalog?.isSuccess ? publicCatalog.data : [];
     const publicById = Object.fromEntries(publicPresets.map(p => [p.presetId, p]));
     const storedCards = persistenceEnabled ? existingCards.filter(card => card.status !== 'INACTIVE') : [];
@@ -171,10 +173,10 @@ const LFASSET = A;
     const needsAmount = n => {
       const preset = (meta[n] || {}).preset;
       const schema = preset ? preset.directInputSchema : null;
-      return (schema ? schema.required && schema.valueUnit === 'KRW' : true) && moneyValues[n] == null;
+      return (schema ? schema.required && ['KRW', 'RATE'].includes(schema.valueUnit) : true) && moneyValues[n] == null;
     };
     const missingAmount = sel.filter(needsAmount);
-    const unsupportedPreset = id => { if(customAmountDisplay(storedById[id])) return false; const p = (meta[id] || {}).preset; return !p?.actionType || p.directInputSchema.valueUnit !== 'KRW' || p.directInputSchema.amountBasis === 'UNRESOLVED'; };
+    const unsupportedPreset = id => { if(customAmountDisplay(storedById[id])) return false; const p = (meta[id] || {}).preset; return !p?.actionType || !publicPresetDisplay(p).editable; };
     const unsupportedSelection = persistenceEnabled && sel.some(unsupportedPreset);
 
     const searching = q.trim().length > 0;
@@ -224,8 +226,8 @@ const LFASSET = A;
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Button variant="secondary" size="lg" icon="‹" onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={(connected && !persistenceEnabled) || saving || unsupportedSelection || !sel.length || missingAmount.length > 0} onClick={() => onNext && onNext(sel, moneyValues, publicPresets)}>
-              {saving ? '저장하는 중' : unsupportedSelection ? '입력 기준 확인이 필요한 카드예요' : connected && !persistenceEnabled ? '계획 저장 연결 준비 중' : !sel.length ? '카드를 골라주세요' : missingAmount.length ? '금액을 입력해주세요 (' + missingAmount.length + '장)' : sel.length + '장으로 시작'}
+            <Button variant="primary" size="lg" trailing="›" disabled={(connected && (!persistenceEnabled || !publicCatalog.isSuccess)) || saving || unsupportedSelection || !sel.length || missingAmount.length > 0} onClick={() => onNext && onNext(sel, moneyValues, publicPresets)}>
+              {catalogPending ? '카드 목록 불러오는 중' : saving ? '저장하는 중' : unsupportedSelection ? '입력 기준 확인이 필요한 카드예요' : connected && !persistenceEnabled ? '계획 저장 연결 준비 중' : !sel.length ? '카드를 골라주세요' : missingAmount.length ? '금액을 입력해주세요 (' + missingAmount.length + '장)' : sel.length + '장으로 시작'}
             </Button>
           </span>
         </div>
@@ -298,7 +300,7 @@ const LFASSET = A;
                   <span style={{
                     font: 'var(--fw-bold) 10px/1 var(--font-num)',
                     color: on ? 'var(--white)' : picked ? 'var(--brand)' : 'var(--ink-300)'
-                  }}>{picked ? picked + '/' + its.length : its.length}</span>
+                  }}>{catalogPending ? '—' : picked ? picked + '/' + its.length : its.length}</span>
                 </button>
               );
             })}
@@ -434,6 +436,31 @@ const LFASSET = A;
                             setConfirmedDirectEffects(values => ({ ...values, [name]: null }));
                           }
                         };
+                        if (editable && schema.valueUnit === 'RATE') {
+                          const saveRate = () => {
+                            if (amountEdit.settled) return;
+                            if (!amountEdit.text.trim()) { setMoneyValues(v => ({ ...v, [name]: null })); setAmountEdit(cancelAmountEdit()); return; }
+                            const parsed = parseManWonInput(amountEdit.text);
+                            const ratio = parsed.status === 'OK' ? parsed.won / 1000000 : NaN;
+                            if (!Number.isFinite(ratio) || ratio < schema.min || schema.max != null && ratio > schema.max) {
+                              setAmountEdit(v => ({ ...v, error: '0 이상의 비율을 소수 넷째 자리까지 입력해 주세요.' })); return;
+                            }
+                            setMoneyValues(v => ({ ...v, [name]: (outflow ? -1 : 1) * parsed.won / 10000 }));
+                            setConfirmedDirectEffects(v => ({ ...v, [name]: { effectType: schema.effectType, direction: schema.direction, rateBasis: schema.rateBasis } }));
+                            setAmountEdit(cancelAmountEdit());
+                          };
+                          return amountEdit.cardId === name ? <span style={{display: 'flex', flexDirection: 'column', maxWidth: 180}}>
+                            <span><input autoFocus aria-label={displayName(name) + ' 비율 (%)'} value={amountEdit.text}
+                              onChange={e => setAmountEdit(v => changeAmountText(v, e.target.value))} onBlur={saveRate}
+                              onKeyDown={e => { if(e.key === 'Enter') saveRate(); if(e.key === 'Escape') setAmountEdit(cancelAmountEdit()); }}
+                              style={{width: 72, padding: 6}} /> %</span>
+                            {amountEdit.error && <span role="alert">{amountEdit.error}</span>}
+                          </span> : <button type="button" title="비율 고치기"
+                            onClick={() => setAmountEdit({cardId: name, text: money == null ? '' : String(Math.abs(money)), error: null, settled: false})}
+                            style={{border: 0, background: 'transparent', padding: 8, cursor: 'pointer', fontWeight: 700}}>
+                            {schema.rateBasis === 'BASELINE_REVENUE' ? '매출' : '운영비'} {money == null ? '—' : Math.abs(money)}% {schema.direction === 'INCREASE' ? '증가' : '감소'} ✎
+                          </button>;
+                        }
                         if (!editable) {
                           return (
                             <span style={{ minWidth: 108, textAlign: 'right', whiteSpace: 'nowrap',
@@ -1113,7 +1140,7 @@ const LFASSET = A;
     /* 추천 두 안 — 유형 정하기에서 고른 기준을 그대로 씁니다 */
     const shortOf = c => c.reduce((s2, v, m) => s2 + Math.max(0, TGT[m] - v), 0);
     const REC_DEFS = [
-      ['KEEP_RESERVE', '매출의 ' + (pct || 30) + '%를 최대한 남기게',
+      ['KEEP_RESERVE', (live ? '기준 순현금흐름의 ' : '매출의 ') + (pct || 30) + '%를 최대한 남기게',
         c => shortOf(c) * 100 - Math.min.apply(null, c)],
       ['MAX_REVENUE', '1년 매출이 가장 많아지게',
         (c, st) => Math.max(0, -Math.min.apply(null, c)) * 5000 - c.reduce((s2, v) => s2 + v, 0) + st * 40]
@@ -1387,7 +1414,7 @@ const LFASSET = A;
               <span style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px', background: '#F4F5F7', borderRadius: 14 }}>
                 {[
                   ['가장 적은 잔액', (low > 0 ? '+' : '') + Math.round(low).toLocaleString('ko-KR') + '만원 · ' + WHEN_MONTHS[lowM], breaks > 0],
-                  [goalUnavailable ? '목표 평가' : keepMode ? '매출의 ' + (pct || 30) + '% 남기기' : '마이너스만 막기', goalUnavailable ? '목표 자료 없음' : breaks > 0 ? breaks + '개월 부족' : '12개월 모두 지킴', !goalUnavailable && breaks > 0],
+                  [goalUnavailable ? '목표 평가' : keepMode ? (live ? '기준 순현금흐름의 ' : '매출의 ') + (pct || 30) + '% 남기기' : '마이너스만 막기', goalUnavailable ? '목표 자료 없음' : breaks > 0 ? breaks + '개월 부족' : '12개월 모두 지킴', !goalUnavailable && breaks > 0],
                   ['1년 뒤 잔액', (curve[11] > 0 ? '+' : '') + Math.round(curve[11]).toLocaleString('ko-KR') + '만원', false],
                   ['카드', CARDS.length + '장 · 고정 ' + lockCount + '장', false]
                 ].map(([k, v, bad]) => (
@@ -1586,7 +1613,7 @@ const LFASSET = A;
                     <button type="button" aria-label={live && !previewReady ? label(n) + ' 효과 편집' : undefined} disabled={!!live && (!live.onEditEffects || liveEffectsBlocked)} title={live && !live.onEditEffects ? LIVE_REASON : "눌러서 나비효과 고치기"} onClick={() => { setSel(n); if (live?.onEditEffects) editLiveEffects(n); else if (!live) setRipModal(n); }} style={{ all: 'unset', cursor: 'pointer',  flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{label(n)}</span>
                       {live?.amounts && <span style={{ font: 'var(--fw-bold) 11px/1.3 var(--font-num)', color: 'var(--text-body)' }}>
-                        {Number.isFinite(COST[n]) ? (COST[n] > 0 ? '+' : '') + COST[n].toLocaleString(undefined, { maximumFractionDigits: 4 }) + '만원' : '금액 확인 필요'}
+                        {live?.rateLabels?.[n] ?? (Number.isFinite(COST[n]) ? (COST[n] > 0 ? '+' : '') + COST[n].toLocaleString(undefined, { maximumFractionDigits: 4 }) + '만원' : '금액 확인 필요')}
                       </span>}
                       <span style={{ font: 'var(--fw-regular) 11px/1.3 var(--font-num)', color: 'var(--text-muted)' }}>
                         {!reps ? '실행 월을 정해주세요' : reps > 1 ? runLen + '달씩 ' + reps + '회 · ' + WHEN_MONTHS[a] + ' 시작'
@@ -1647,7 +1674,7 @@ const LFASSET = A;
             display: 'flex', flexDirection: 'column', gap: 12, padding: '16px 20px 18px',
             background: 'var(--white)', borderRadius: 16, boxShadow: '0 1px 2px rgba(23,21,20,.06)'
           }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="placement-recommendation-heading" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>AI 추천 배치</span>
                 {recFresh && !live ? (
@@ -1746,7 +1773,7 @@ const LFASSET = A;
             {/* live — 다시 찾기가 막힌 이유는 글로 보인다 (Spec 2026-09-25 F-14) */}
             {live ? (
               <span role="status" style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                {[...new Set([researchReason, ...REC_DEFS.map(d => live.recReasons?.[d[0]])].filter(Boolean))].join(' ')}
+                {[...new Set([...(researchReason && !CARDS.some(n => (live.candidates?.[n]?.length ?? 0) > 0) ? [] : [researchReason]), ...REC_DEFS.map(d => live.recReasons?.[d[0]])].filter(Boolean))].join(' ')}
               </span>
             ) : null}
 
@@ -1808,7 +1835,7 @@ const LFASSET = A;
                 </span>
               </span>
 
-              <span ref={timeline} role="region" aria-label="1년 배치 스크롤" tabIndex={0} style={{ display: 'block', overflowX: 'auto', overflowY: 'hidden', paddingBottom: 2 }}>
+              <span className="placement-timeline-scroll" ref={timeline} role="region" aria-label="1년 배치 스크롤" tabIndex={0} style={{ display: 'block', overflowX: 'auto', overflowY: 'hidden', paddingBottom: 2 }}>
               <span className="placement-year-grid" style={{ display: 'block', minWidth: 720 }}>
               <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', paddingBottom: 6 }}>
                 {WHEN_MONTHS.map((m, k) => (
@@ -2445,10 +2472,10 @@ const LFASSET = A;
     );
   };
 
-  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange, saving = false }) {
+  prototypeWindow.SimType = function SimType({ onNext, onBack, value, pct: pct0, onDraftChange, saving = false, liveMonths }) {
     /* 유형은 둘 — 남길 돈을 지키기 / 1년 매출을 가장 크게.
        V8_20260924 — 유보 비율은 두 유형 모두 확인받는다 (FR-SCN-027 · BR-046). 비율은
-       유형 카드 밖 공통 영역에 하나만 둔다 — 유형마다 따로 두면 값이 두 개인 것처럼 보인다.
+       공유 비율 입력은 v7처럼 왼쪽 카드에 하나만 둔다. 입력 조작은 선택 유형을 바꾸지 않는다.
        월별 목표 금액은 여기서 계산하지 않는다 — 기준 순현금흐름에는 잠금·직접 선택 카드가
        반영되고 자동 배치 카드는 빠져(FR-SCN-027) FE 가 그 값을 흉내 낼 수 없다. Engine이
        계산한 값은 카드 배치 화면(CARD-08 미리보기)에서 보여준다 (Spec 2026-09-25 §핵심 설계 2). */
@@ -2464,7 +2491,7 @@ const LFASSET = A;
         key: 'KEEP_RESERVE',
         rule: '남길 돈을 먼저 지키기',
         big: '남길 돈',
-        body: '남길 돈에 가장 덜 모자라는 배치를 먼저 찾아요. 모자라는 금액이 같으면 통장에 돈이 더 많이 남는 배치를 앞에 둬요.',
+        body: '들어온 돈에서 나간 돈을 뺀 기준 순현금흐름의 ' + pct + '%를 남기는 배치를 찾아요. 두 유형 모두 같은 비율로 비교해요.',
         fit: '정산이 늦거나 매출이 들쭉날쭉하면 이 유형이 맞아요.',
         note: '다 남기지 못할 수도 있어요. 그때는 가장 가깝게 남기는 배치를 보여드려요.'
       },
@@ -2472,7 +2499,7 @@ const LFASSET = A;
         key: 'MAX_REVENUE',
         rule: '1년 동안 매출을 가장 많이',
         big: '매출',
-        body: '1년 매출이 가장 많아지는 배치를 먼저 찾아요. 매출이 같으면 통장에 돈이 더 많이 남는 배치를 앞에 둬요. 남길 돈에 얼마나 모자라는지도 함께 보여드려요.',
+        body: '매출을 늘리는 카드를 먼저 실행해 1년 매출이 가장 많아지는 배치를 찾아요. 남길 돈에 얼마나 모자라는지도 함께 보여드려요.',
         fit: '여윳돈이 있거나 대출을 받을 수 있을 때 고르세요.',
         note: '통장이 마이너스가 되는 배치는 빼고 보여드려요.'
       }
@@ -2496,42 +2523,6 @@ const LFASSET = A;
           </span>
         </div>
 
-        <span style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '18px 18px 16px', background: 'var(--ivory-100)' }}>
-          <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-달마다 남겨둘 비율
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            {[['−', -5], ['+', 5]].map(([lab, d], di) => (
-              <React.Fragment key={lab}>
-                {di === 1 ? (
-                  <span style={{ display: 'flex', alignItems: 'baseline', gap: 3, minWidth: 88, justifyContent: 'center' }}>
-                    <span style={{
-                      font: '700 34px/1 var(--font-num)', fontVariantNumeric: 'tabular-nums',
-                      color: 'var(--brand)'
-                    }}>{pct}</span>
-                    <span style={{ font: 'var(--fw-bold) 17px/1 var(--font-ui)', color: 'var(--brand)' }}>%</span>
-                  </span>
-                ) : null}
-                <button type="button" aria-label={d < 0 ? '남겨둘 비율 줄이기' : '남겨둘 비율 늘리기'} disabled={d < 0 ? pct <= RESERVE_PERCENT_MIN : pct >= RESERVE_PERCENT_MAX}
-                  onClick={() => bump(d)}
-                  style={{ all: 'unset',
-                    cursor: 'pointer', boxSizing: 'border-box', width: 40, height: 40,
-                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                    border: '1px solid var(--line-strong)', background: 'var(--white)',
-                    font: 'var(--fw-bold) 18px/1 var(--font-ui)',
-                    color: (d < 0 ? pct <= RESERVE_PERCENT_MIN : pct >= RESERVE_PERCENT_MAX) ? 'var(--ink-300)' : 'var(--text-title)'
-                  }}>{lab}</button>
-              </React.Fragment>
-            ))}
-          </span>
-          <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-그 달 기준 순현금흐름(들어온 돈 − 나간 돈)의 {pct}%를 남기는 것을 목표로 해요.
-          </span>
-          <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-두 유형 모두 이 비율을 써요. 달마다 얼마인지는 카드 배치 화면에서 계산해 보여드려요.
-          </span>
-        </span>
-
         <div className="simulation-type-columns" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16, alignItems: 'stretch' }}>
           {TYPES.map(t => {
             const on = sel === t.key;
@@ -2552,23 +2543,29 @@ const LFASSET = A;
                 </button>
 
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 18px 16px', background: 'var(--ivory-100)' }}>
-                  <span style={{ display: 'flex', alignItems: 'flex-end', gap: 14 }}>
-                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>
-이 유형이 먼저 보는 것
+                  {t.key === 'KEEP_RESERVE' ? (
+                    <span className="simulation-reserve-control" onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>달마다 남겨둘 비율 · 두 유형 공통</span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                        <button type="button" aria-label="남겨둘 비율 줄이기" disabled={pct <= RESERVE_PERCENT_MIN} onClick={() => bump(-5)} className="simulation-ratio-step">−</button>
+                        <span style={{ display: 'flex', alignItems: 'baseline', gap: 3, minWidth: 88, justifyContent: 'center', color: 'var(--brand)' }}>
+                          <span style={{ font: '700 34px/1 var(--font-num)', fontVariantNumeric: 'tabular-nums' }}>{pct}</span><span style={{ font: '700 17px/1 var(--font-ui)' }}>%</span>
+                        </span>
+                        <button type="button" aria-label="남겨둘 비율 늘리기" disabled={pct >= RESERVE_PERCENT_MAX} onClick={() => bump(5)} className="simulation-ratio-step">+</button>
+                        <span style={{ marginLeft: 'auto', font: 'var(--fw-bold) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-title)', textAlign: 'right' }}>기준 순현금흐름의 {pct}%<br/><span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>남길 돈</span></span>
                       </span>
-                      <span style={{
-                        font: '700 34px/1 var(--font-num)', fontVariantNumeric: 'tabular-nums',
-                        color: on ? 'var(--brand)' : 'var(--text-title)'
-                      }}>{t.big}</span>
                     </span>
-                    <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                      <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)', color: 'var(--text-title)' }}>{t.key === 'KEEP_RESERVE' ? '달마다 ' + pct + '% 남기기' : '1년 매출 가장 많이'}</span>
-                      <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>{t.key === 'KEEP_RESERVE' ? '남길 돈을 먼저 채워요' : '매출을 늘리는 카드를 먼저'}</span>
+                  ) : (
+                    <span style={{ display: 'flex', alignItems: 'flex-end', gap: 14, minHeight: 62 }}>
+                      <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)' }}>이 유형이 먼저 보는 것</span>
+                        <span style={{ font: '700 34px/1 var(--font-num)', color: on ? 'var(--brand)' : 'var(--text-title)' }}>매출</span>
+                      </span>
+                      <span style={{ textAlign: 'right', font: 'var(--fw-bold) var(--fs-xs)/1.5 var(--font-ui)', color: 'var(--text-title)' }}>1년 매출 가장 많이<br/><span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>남겨둘 비율 {pct}% 함께 비교</span></span>
                     </span>
-                  </span>
+                  )}
                   {/* 모양만 보여주는 예시 그림 — 금액이 아니다. 실제 목표는 4단계 Engine 값이다 (Spec 2026-09-25 §핵심 설계 2) */}
-                  <span aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                     <span style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3, height: 58, alignItems: 'flex-end' }}>
                       {TYPE_SHAPE.map((h, k) => t.key === 'KEEP_RESERVE' ? (
                         <span key={k} style={{ position: 'relative', height: h * 58, background: 'var(--ink-200)' }}>
@@ -2583,6 +2580,9 @@ const LFASSET = A;
                           <span style={{ height: h * 44, background: 'var(--ink-200)' }} />
                         </span>
                       ))}
+                    </span>
+                    <span className="simulation-type-months" style={{ display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gap: 3 }}>
+                      {(liveMonths || prototypeWindow.SIM_MONTHS).map(m => <span key={m} style={{ textAlign: 'center', font: '400 8px/1 var(--font-num)', color: 'var(--text-muted)' }}>{/^\d{4}-\d{2}$/.test(m) ? Number(m.slice(5)) : m.replace('월', '')}</span>)}
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                       {(t.key === 'KEEP_RESERVE' ? ['그 달 남는 돈', '남겨둘 몫'] : ['그 달 매출', '카드로 늘어나는 매출']).map((lab, li) => (

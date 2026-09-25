@@ -1,20 +1,13 @@
+import { publicPresetDisplay } from '@/features/card-library/publicCatalog'
+import { parseManWonInput } from '@/shared/lib/money'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
 import type { EditorScenario } from './scenarioEditorApi'
 export function cardCreateInput(preset: PublicCardPreset, amountMan: number | undefined) {
   const schema = preset.directInputSchema
-  const value = amountMan == null ? NaN : Math.abs(amountMan) * 10000
-  if (
-    !preset.actionType ||
-    !Number.isSafeInteger(value) ||
-    schema.valueUnit !== 'KRW' ||
-    schema.amountBasis === 'UNRESOLVED' ||
-    schema.direction === 'NONE' ||
-    schema.min == null ||
-    schema.max == null ||
-    value < schema.min ||
-    value > schema.max
-  )
-    throw new Error('카드의 입력 기준과 직접 입력한 금액을 확인해 주세요.')
+  const value = directInputValue(schema.valueUnit, amountMan)
+  if (!preset.actionType || !publicPresetDisplay(preset).editable || schema.min == null
+    || value < schema.min || schema.max != null && value > schema.max)
+    throw new Error('카드의 입력 기준과 직접 입력한 값을 확인해 주세요.')
   const recurring = schema.effectType.startsWith('RECURRING_')
   return {
     kind: preset.kind,
@@ -28,10 +21,10 @@ export function cardCreateInput(preset: PublicCardPreset, amountMan: number | un
         enabled: true,
         inputMode: 'DIRECT',
         value,
-        valueUnit: 'KRW',
+        valueUnit: schema.valueUnit,
         direction: schema.direction,
         valueOperation: 'DELTA',
-        rateBasis: null,
+        rateBasis: schema.rateBasis,
         scope: { type: 'STORE', referenceKey: null },
         changeCause: 'USER_ESTIMATE',
         costLink: null,
@@ -106,4 +99,14 @@ export function operatingPolicyInput(type: string, percent: number) {
     profileType: type === 'MAX_REVENUE' ? ('MAX_REVENUE' as const) : ('KEEP_RESERVE' as const),
     reserveRatio: percent / 100,
   }
+}
+
+/** UI uses 만원 for money and percent for rates; storage uses 원 and a ratio. */
+export function directInputValue(unit: string, display: number | undefined) {
+  if (display == null || !Number.isFinite(display)) throw Error('값을 입력해 주세요.')
+  const parsed = parseManWonInput(String(Math.abs(display)))
+  if (parsed.status !== 'OK') throw Error('소수 넷째 자리까지 입력해 주세요.')
+  if (unit === 'KRW') return parsed.won
+  if (unit === 'RATE') return parsed.won / 1000000
+  throw Error('지원하지 않는 입력 단위예요.')
 }
