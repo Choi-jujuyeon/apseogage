@@ -86,13 +86,13 @@ function mount(s = scope) {
   return { ...view, changeScope: (next: typeof scope) => view.rerender(tree(next)) }
 }
 async function openLink() {
-  fireEvent.click(screen.getByRole('button', { name: '대사 보정' }))
+  fireEvent.click(screen.getByRole('button', { name: '입금 연결 수정' }))
   fireEvent.click(await screen.findByRole('button', { name: '입금 후보 확인' }))
   fireEvent.click(screen.getByRole('radio'))
 }
 it('keeps sales, expected deposit, observed candidate and lag distinct', async () => {
   mount()
-  expect(await screen.findByText('금액 차이 · 미확정')).toBeInTheDocument()
+  expect(await screen.findByText('금액 차이 확인 필요')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '정산 상세 보기' }))
   const details = screen.getByRole('dialog')
   expect(within(details).getByText('10,000원')).toBeInTheDocument()
@@ -135,11 +135,11 @@ it('returns keyboard focus to the detail trigger when the dialog closes', async 
 })
 it('links exact events with reason then refreshes and marks Twin rebuild, never auto-runs it', async () => {
   mount()
-  await screen.findByText('금액 차이 · 미확정')
+  await screen.findByText('금액 차이 확인 필요')
   await openLink()
   fireEvent.change(screen.getByLabelText('연결 사유'), { target: { value: '입금 내역 확인' } })
   fireEvent.click(screen.getByRole('button', { name: '선택한 입금 연결' }))
-  expect(await screen.findByText(/새 Twin 분석이 필요해요/)).toBeInTheDocument()
+  expect(await screen.findByText(/새 분석이 필요해요/)).toBeInTheDocument()
   const post = requests.find((r) => r.init?.method === 'POST')!
   expect(JSON.parse(String(post.init!.body))).toEqual({
     expectedEventId: 'cfe_expected',
@@ -168,13 +168,13 @@ it('reuses the same key and body after uncertain failure and blocks edits until 
           200,
         )
   mount()
-  await screen.findByText('금액 차이 · 미확정')
+  await screen.findByText('금액 차이 확인 필요')
   await openLink()
   fireEvent.click(screen.getByRole('button', { name: '선택한 입금 연결' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('결과를 확인하지 못했어요')
   expect(screen.getByLabelText('연결 사유')).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '같은 요청 다시 확인' }))
-  await screen.findByText(/새 Twin 분석이 필요해요/)
+  await screen.findByText(/새 분석이 필요해요/)
   const posts = requests.filter((r) => r.init?.method === 'POST')
   expect(posts).toHaveLength(2)
   expect(posts[0]!.init?.body).toEqual(posts[1]!.init?.body)
@@ -185,13 +185,13 @@ it('reuses the same key and body after uncertain failure and blocks edits until 
 it('requires reason on 422 without losing selection or inventing success', async () => {
   mutation = async () => json({ code: 'RECONCILIATION_AMOUNT_MISMATCH', message: '사유 필요' }, 422)
   mount()
-  await screen.findByText('금액 차이 · 미확정')
+  await screen.findByText('금액 차이 확인 필요')
   await openLink()
   fireEvent.click(screen.getByRole('button', { name: '선택한 입금 연결' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('사유')
   expect(screen.getByRole('radio')).toBeChecked()
   expect(screen.getByLabelText('연결 사유')).not.toBeDisabled()
-  expect(screen.queryByText(/새 Twin 분석이 필요해요/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/새 분석이 필요해요/)).not.toBeInTheDocument()
 })
 it('provisional link offers unlink, not a fabricated candidate or confirmed match', async () => {
   recon = [
@@ -206,8 +206,8 @@ it('provisional link offers unlink, not a fabricated candidate or confirmed matc
     return new Response(null, { status: 204 })
   }
   mount()
-  await screen.findByText('금액 차이 · 미확정')
-  fireEvent.click(screen.getByRole('button', { name: '대사 보정' }))
+  await screen.findByText('금액 차이 확인 필요')
+  fireEvent.click(screen.getByRole('button', { name: '입금 연결 수정' }))
   fireEvent.click(await screen.findByRole('button', { name: '연결 해제' }))
   expect(screen.getByRole('dialog')).toHaveTextContent('미확정')
   fireEvent.click(screen.getByRole('button', { name: '해제 확인' }))
@@ -223,7 +223,7 @@ it('switching business unmounts old dialog and cannot apply a late response to t
       resolve = r
     })
   const v = mount()
-  await screen.findByText('금액 차이 · 미확정')
+  await screen.findByText('금액 차이 확인 필요')
   await openLink()
   fireEvent.click(screen.getByRole('button', { name: '선택한 입금 연결' }))
   await waitFor(() => expect(requests.some((r) => r.init?.method === 'POST')).toBe(true))
@@ -240,7 +240,7 @@ it('switching business unmounts old dialog and cannot apply a late response to t
     ),
   )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(screen.queryByText(/새 Twin 분석이 필요해요/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/새 분석이 필요해요/)).not.toBeInTheDocument()
 })
 it('recovers a lost unlink response followed by not-found without claiming a second deletion', async () => {
   recon = [
@@ -257,8 +257,8 @@ it('recovers a lost unlink response followed by not-found without claiming a sec
     return json({ code: 'RECONCILIATION_NOT_FOUND', message: '대사 없음' }, 404)
   }
   mount()
-  await screen.findByText('금액 차이 · 미확정')
-  fireEvent.click(screen.getByRole('button', { name: '대사 보정' }))
+  await screen.findByText('금액 차이 확인 필요')
+  fireEvent.click(screen.getByRole('button', { name: '입금 연결 수정' }))
   fireEvent.click(await screen.findByRole('button', { name: '연결 해제' }))
   fireEvent.click(screen.getByRole('button', { name: '해제 확인' }))
   fireEvent.click(await screen.findByRole('button', { name: '같은 요청 다시 확인' }))
@@ -266,7 +266,7 @@ it('recovers a lost unlink response followed by not-found without claiming a sec
   expect(await screen.findByRole('button', { name: '입금 후보 확인' })).toBeInTheDocument()
   expect(screen.getByText(/연결이 이미 없거나 변경됐어요/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '새 분석 확인하기' })).toBeInTheDocument()
-  expect(screen.queryByText('연결을 해제했어요. 새 Twin 분석이 필요해요.')).not.toBeInTheDocument()
+  expect(screen.queryByText('연결을 해제했어요. 새 분석이 필요해요.')).not.toBeInTheDocument()
 })
 it('read errors show retry without sample rows', async () => {
   vi.stubGlobal(
@@ -276,4 +276,25 @@ it('read errors show retry without sample rows', async () => {
   mount()
   expect(await screen.findByRole('alert')).toHaveTextContent('조회')
   expect(screen.queryByRole('button', { name: '정산 상세 보기' })).not.toBeInTheDocument()
+})
+it('shows settlements in plain words without internal ids or reconciliation jargon', async () => {
+  recon = [{ ...unmatched, eventId: 'cfe_done', status: 'MATCHED', candidateMatches: [] }, unmatched]
+  mount()
+  expect(await screen.findByText('금액 차이 확인 필요')).toBeInTheDocument()
+  expect(screen.getByText('POS 매출 → 정산 예정')).toBeInTheDocument()
+  expect(screen.getByText('카드·배달 매출이 언제 통장에 들어오는지 확인해요.')).toBeInTheDocument()
+  expect(
+    screen.getByText('합계는 조회 기간 전체 기준이에요. 정산 시차는 매출일부터 입금일까지 걸린 날이에요.'),
+  ).toBeInTheDocument()
+  for (const hidden of [/sch_/, /원장/, /Twin/, /현재 제공 범위/, /가용 현금/, /대사/])
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '입금 연결 수정' }))
+  const pick = await screen.findByRole('button', { name: '입금 후보 확인' })
+  const table = within(screen.getByRole('table'))
+  expect(table.getByText('입금 확인됨')).toBeInTheDocument()
+  expect(table.getByText('입금 확인 전')).toBeInTheDocument()
+  expect(screen.queryByText(/cfe_/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/대사/)).not.toBeInTheDocument()
+  fireEvent.click(pick)
+  expect(within(screen.getByRole('dialog')).queryByText(/cfe_/)).not.toBeInTheDocument()
 })

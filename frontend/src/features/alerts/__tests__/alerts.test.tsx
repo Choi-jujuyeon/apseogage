@@ -769,9 +769,104 @@ it('displays anomaly ratios, delay days and detector samples through the existin
   })
   expect(await screen.findByText('+30% → +34%')).toBeInTheDocument()
   expect(screen.getByText('0일 → 2일')).toBeInTheDocument()
-  expect(screen.getByText(/표본 2/)).toBeInTheDocument()
+  // 비교 기준을 모르는 탐지기는 표본 수만 문장으로 적고, 탐지기 코드·버전은 내지 않는다.
+  expect(screen.getByText('평소 값 2번과 비교했어요.')).toBeInTheDocument()
+  expect(screen.queryByText(/MATERIAL_COST_RATIO_SPIKE|anomaly-1\.0|표본/)).not.toBeInTheDocument()
   expect(screen.getByText(/이상 \+3%p/)).toBeInTheDocument()
   expect(screen.getByText(/이상 3배/)).toBeInTheDocument()
   expect(screen.getByText(/예정액과 입금액이 다름/)).toBeInTheDocument()
-  expect(screen.getByText('연결된 대상이 없어요.')).toBeInTheDocument()
+  expect(screen.queryByText('연결된 대상이 없어요.')).not.toBeInTheDocument()
+})
+
+it('explains a sales-drop anomaly in plain words without detector codes, ids or missing-value rows', async () => {
+  const sales = {
+    ...detail,
+    alertId: 'alt_real',
+    type: 'SALES_DROP',
+    title: '매출이 평소보다 줄었어요',
+    body: '최근 4주 같은 요일의 동일 POS 채널과 비교했어요.',
+    previousValue: { label: '비교 기준', amount: 956750 },
+    currentValue: { label: '현재 값', amount: 546000 },
+    changeRate: -0.4293,
+    causeEventIds: ['cfe_hidden_cause'],
+    relatedRef: null,
+    twinVersion: 2,
+    detector: {
+      name: 'SALES_DROP',
+      version: 'anomaly-1.0',
+      baselineWindow: 'RECENT_4W_SAME_WEEKDAY',
+      sampleCount: 4,
+      minimumSamples: 3,
+    },
+    evidence: [
+      { label: '비교 기준', amount: 956750 },
+      { label: '현재 값', amount: 546000 },
+    ],
+    changes: [{ metric: 'SALES_AMOUNT', before: 956750, after: 546000, unit: 'KRW' }],
+    appliedRule: {
+      version: 'anomaly-1.0',
+      conditions: [
+        { metric: 'SALES_AMOUNT', operator: 'LESS_THAN_OR_EQUAL', value: -0.15, unit: 'RATIO' },
+      ],
+    },
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string, init?: RequestInit) =>
+      Promise.resolve(
+        Response.json(
+          init?.method === 'PATCH'
+            ? { alertId: sales.alertId, read: true, unreadCount: 0 }
+            : path.includes('/alerts/alt_real')
+              ? sales
+              : page([sales as unknown as typeof alert]),
+        ),
+      ),
+    ),
+  )
+  const Dashboard = prototypeWindow.FirstDashboard
+  render(<Dashboard tab="평소와 다른 점" />, { wrapper })
+  expect(await screen.findByText('새로 확인할 알림이 1건 있어요.')).toBeInTheDocument()
+  // 값을 주는 API 가 없는 요약 카드는 "미제공" 으로 두지 않고 숨긴다.
+  expect(screen.queryByText(/이어지는 변화|한 번뿐인 일|이번 달 현금 영향/)).not.toBeInTheDocument()
+  expect(screen.getByText('평소: 956,750원')).toBeInTheDocument()
+  expect(screen.getByText('이번: 546,000원')).toBeInTheDocument()
+  const open = screen.getByRole('button', { name: sales.title })
+  await act(async () => {
+    open.click()
+  })
+  expect(await screen.findByText('최근 4주 같은 요일 4번과 비교했어요.')).toBeInTheDocument()
+  expect(screen.getByText('알림 기준')).toBeInTheDocument()
+  expect(screen.getByText('평소보다 15% 이상 줄면 알려드려요')).toBeInTheDocument()
+  // 전후 금액은 변화 줄에 한 번만 적는다.
+  expect(screen.getByText('956,750원 → 546,000원')).toBeInTheDocument()
+  expect(screen.queryByText(/비교 기준: |현재 값: /)).not.toBeInTheDocument()
+  for (const hidden of [
+    /SALES_DROP/,
+    /anomaly-1\.0/,
+    /RECENT_4W_SAME_WEEKDAY/,
+    /표본/,
+    /데이터 버전/,
+    /원인 이벤트/,
+    /cfe_hidden_cause/,
+    /연결된 대상이 없어요/,
+    /미제공/,
+    /날짜별 변화와 평소 범위/,
+  ])
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument()
+})
+
+it('hides comparison rows and says there is nothing new when values and unread alerts are absent', async () => {
+  const bare = {
+    ...alert,
+    previousValue: undefined,
+    currentValue: undefined,
+    changeRate: null,
+  } as unknown as typeof alert
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(page([bare], 0)))))
+  const Dashboard = prototypeWindow.FirstDashboard
+  render(<Dashboard tab="평소와 다른 점" />, { wrapper })
+  expect(await screen.findByText('새로 확인할 알림이 없어요.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: bare.title })).toBeInTheDocument()
+  expect(screen.queryByText(/이전과 차이|이전 결과와 비교|미제공/)).not.toBeInTheDocument()
 })

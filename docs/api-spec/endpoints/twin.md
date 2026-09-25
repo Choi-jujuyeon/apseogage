@@ -340,6 +340,12 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 | ...[].displayName | 동결된 거래처 표시명. 사용자 예정의 `counterparty`. 없으면 null | String \| null | O | `○○커피로스터스` |
 | ...[].description | 동결된 원본 설명. 사용자 예정은 등록 시 설명, 정산 예정은 `정산 예정 CARD 2026-09-23` 형식. V37 이전 버전은 null | String \| null | O | `9월 원두 발주대금` |
 | ...[].paymentChannel | 정산 예정의 결제 채널. `CARD` \| `DELIVERY` \| `EASY_PAY`. 사용자 예정·V40 이전 버전은 null. 화면이 "카드/배달/간편결제 매출 정산" 을 구분하는 데 쓴다 | String(ENUM) \| null | O | `CARD` |
+| upcomingEstimatedCashflows | 엔진(자동 기본 예상 또는 승인 예상)이 아는 **기준일 다음 날부터 30일 안의 주요 예정 항목**. 동결된 `futureCash` 에서 날짜순으로 고른다. **표시 전용** — 계산 입력이 아니며 가정 확인의 대체 선택 대상도 아니다. 일별 준비(`readiness.daily`)가 거짓이거나 예상이 없으면 `[]` | Array | O | `[{}]` |
+| ...[].date | 예정일(서울) | String(date) | O | `2026-10-20` |
+| ...[].direction | 유입·유출. `IN` \| `OUT` | String(ENUM) | O | `OUT` |
+| ...[].amount | 엔진 금액(원, 양의 정수). 같은 날·같은 대출 회차의 원금+이자만 한 줄로 합산 | number | O | 1125000 |
+| ...[].kind | `LOAN_REPAYMENT`(OUT) \| `CARD_BILL`(OUT, 청구 전 주기 포함) \| `TAX`(OUT) \| `SCHEDULED_EXPENSE`(OUT, 근거 문서 예정 지출) \| `SETTLEMENT`(IN). 매일·매주 추정 매출과 계좌 구매는 넣지 않는다 | String(ENUM) | O | `LOAN_REPAYMENT` |
+| ...[].label | 서버가 정한 표시 이름. `대출 상환` · `카드대금` · `세금 납부` · `예정 지출` · `카드·배달 정산 입금` | String | O | `대출 상환` |
 | settlementPattern.cardLagDays | 카드 정산 시차(일) | number | O | 2 |
 | settlementPattern.deliveryLagDays | 배달 정산 시차(일) | number | O | 3 |
 | settlementPattern.averageFeeRate | 평균 수수료율 | number | O | 0.022 |
@@ -364,6 +370,13 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
 2026-09-24 S15P21A308-492: 정산 예정 행에 `paymentChannel` 을 추가했다. Twin 생성 때
 `settlement_expectation.payment_channel` 을 복사(V40)하며 사용자 예정과 이전 버전은 null 이다.
 
+2026-09-26 S15P21A308-493: `upcomingEstimatedCashflows` 를 추가했다 (FR-TWIN-020 · FR-TWIN-011).
+엔진은 대출 상환·카드대금·보험료·세금·정산 입금을 항목별 `futureCash` 로 이미 알고 30일 그래프(일별 합계)에
+반영하지만 항목 목록은 공개 응답에 없었다. 공개 ID 가 없는 항목이라 `cfe_` 계약인 `scheduledCashflows` 와 섞지 않는
+별도 배열이다. 동결 스냅샷에서 읽으므로 같은 Twin 버전은 같은 목록이다. 근거 문서의 예정 지출 제목은 스냅샷에
+없어 `예정 지출` 로, 세금 고지는 종류가 없어 `세금 납부` 로 표시한다. Gateway 는 날짜·방향·kind 허용 목록·양의 안전
+정수 금액을 검증하고, 이 필드가 없는 이전 Financial 응답은 `[]` 로 전달한다.
+
 ```json
 {
   "twinVersion": 18,
@@ -384,6 +397,10 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/current
     { "scheduledCashflowId": "cfe_01JB6", "direction": "OUT", "category": "MATERIAL_COST", "amount": 1200000,
       "expectedAt": "2026-09-10T00:00:00+09:00", "source": "USER", "reconciliationStatus": "UNMATCHED",
       "displayName": "○○커피로스터스", "description": "9월 원두 발주대금", "paymentChannel": null }
+  ],
+  "upcomingEstimatedCashflows": [
+    { "date": "2026-09-08", "direction": "IN", "amount": 1170000, "kind": "SETTLEMENT", "label": "카드·배달 정산 입금" },
+    { "date": "2026-09-20", "direction": "OUT", "amount": 1125000, "kind": "LOAN_REPAYMENT", "label": "대출 상환" }
   ],
   "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
   "assumptions": {
@@ -519,6 +536,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}
 | recurringOutflows | 반복 지출 패턴 | Array | O | `[{}]` |
 | recurringInflows | 반복 수입 패턴 | Array | O | `[{}]` |
 | scheduledCashflows | 예정 수입·지출 | Array | O | `[{}]` |
+| upcomingEstimatedCashflows | 그 버전에 동결된 30일 주요 예정 항목. 형식·규칙은 TWIN-02 와 같다 (표시 전용) | Array | O | `[]` |
 | settlementPattern.cardLagDays | 카드 정산 시차(일) | number | O | 2 |
 | settlementPattern.deliveryLagDays | 배달 정산 시차(일) | number | O | 3 |
 | assumptions.revenueTrend | 매출 추세 가정 | Object | O | `{}` |
@@ -543,6 +561,7 @@ GET /api/v1/businesses/{businessId}/stores/{storeId}/twins/{twinVersion}
       "frequency": { "type": "BUSINESS_DAY" }, "source": "FINANCIAL_DATA" }
   ],
   "scheduledCashflows": [],
+  "upcomingEstimatedCashflows": [],
   "settlementPattern": { "cardLagDays": 2, "deliveryLagDays": 3, "averageFeeRate": 0.022 },
   "assumptions": {
     "revenueTrend": { "type": "FLAT", "monthlyGrowthRate": 0.0, "source": "SYSTEM_ESTIMATED", "userConfirmed": false },

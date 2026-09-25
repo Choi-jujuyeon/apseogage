@@ -859,7 +859,14 @@ const LFASSET = A;
     const SALES = live ? [] : prototypeWindow.SALES_M;
     const goalUnavailable = live && mode !== 'MAX_REVENUE' && live.goals?.length !== 12;
     const keepMode = mode !== 'MAX_REVENUE' && (!live || live.goals?.length === 12);
-    const TGT = live ? live.monthly.map(row => (live.goals?.find(goal => goal.month === row.month)?.targetBalance ?? 0) / 10000) : SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
+    /* live 목표(V8)는 그 달 순현금흐름 × 비율이라 월말 잔액 막대와 축이 다르다 — 잔액과 비교하지 않고
+       엔진이 판정한 shortfall 로 미달 달을 센다. 결과 화면의 goalEvaluation 과 같은 판정이다 (BR-046).
+       live 의 TGT 는 0원선(마이너스만 막기)만 남긴다. */
+    const TGT = live ? live.monthly.map(() => 0) : SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
+    const GOAL_SHORT = live && keepMode ? live.monthly.map(row => (live.goals.find(goal => goal.month === row.month)?.shortfall ?? 0) > 0) : null;
+    const below = (v, m) => (GOAL_SHORT ? GOAL_SHORT[m] : v < TGT[m]);
+    /* live 목표는 기본 예상(기준) 순현금흐름 × 비율 (BR-046). 오프라인 샘플은 매출 기준 그림을 그대로 쓴다. */
+    const GOAL_RULE = (live ? '기준 순현금흐름의 ' : '매출의 ') + (pct || 30) + '%';
     const FLOOR = Math.round(TGT.reduce((s2, v) => s2 + v, 0) / 12);
     const BASE = live ? live.monthly.map(row => row.endingBalance / 10000) : [1000, 1080, 1110, 1150, 1120, 1220, 1140, 1230, 930, 1010, 1090, 1160];
     const COST = live ? (live.amounts ?? amounts ?? {}) : amounts || prototypeWindow.SIM_MONEY;
@@ -1085,7 +1092,7 @@ const LFASSET = A;
     const curve = React.useMemo(() => balance(span), [span, balance]);
     const low = curve.length ? Math.min(...curve) : null;
     const lowM = curve.indexOf(low);
-    const breaks = curve.filter((v, m) => v < TGT[m]).length;
+    const breaks = curve.filter(below).length;
     /* 0을 기준으로 위아래로 그립니다 — 마이너스 달이 아래로 내려가게 */
     const chTop = Math.max(...curve, FLOOR, 0) * 1.14;
     const chBot = Math.min(...curve, 0) * 1.14;
@@ -1140,7 +1147,7 @@ const LFASSET = A;
     /* 추천 두 안 — 유형 정하기에서 고른 기준을 그대로 씁니다 */
     const shortOf = c => c.reduce((s2, v, m) => s2 + Math.max(0, TGT[m] - v), 0);
     const REC_DEFS = [
-      ['KEEP_RESERVE', (live ? '기준 순현금흐름의 ' : '매출의 ') + (pct || 30) + '%를 최대한 남기게',
+      ['KEEP_RESERVE', GOAL_RULE + '를 최대한 남기게',
         c => shortOf(c) * 100 - Math.min.apply(null, c)],
       ['MAX_REVENUE', '1년 매출이 가장 많아지게',
         (c, st) => Math.max(0, -Math.min.apply(null, c)) * 5000 - c.reduce((s2, v) => s2 + v, 0) + st * 40]
@@ -1413,8 +1420,8 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px', background: '#F4F5F7', borderRadius: 14 }}>
                 {[
-                  ['가장 적은 잔액', (low > 0 ? '+' : '') + Math.round(low).toLocaleString('ko-KR') + '만원 · ' + WHEN_MONTHS[lowM], breaks > 0],
-                  [goalUnavailable ? '목표 평가' : keepMode ? (live ? '기준 순현금흐름의 ' : '매출의 ') + (pct || 30) + '% 남기기' : '마이너스만 막기', goalUnavailable ? '목표 자료 없음' : breaks > 0 ? breaks + '개월 부족' : '12개월 모두 지킴', !goalUnavailable && breaks > 0],
+                  ['가장 적은 잔액', (low > 0 ? '+' : '') + Math.round(low).toLocaleString('ko-KR') + '만원 · ' + monthText(WHEN_MONTHS[lowM], 0), breaks > 0],
+                  [goalUnavailable ? '목표 평가' : keepMode ? GOAL_RULE + ' 남기기' : '마이너스만 막기', goalUnavailable ? '목표 자료 없음' : breaks > 0 ? (keepMode ? '목표 미달 ' + breaks + '개월' : breaks + '개월 부족') : '12개월 모두 지킴', !goalUnavailable && breaks > 0],
                   ['1년 뒤 잔액', (curve[11] > 0 ? '+' : '') + Math.round(curve[11]).toLocaleString('ko-KR') + '만원', false],
                   ['카드', CARDS.length + '장 · 고정 ' + lockCount + '장', false]
                 ].map(([k, v, bad]) => (
@@ -1479,7 +1486,7 @@ const LFASSET = A;
               <span className="preview-balance-heading" style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6 }}>
                 <span style={{ font: '700 17px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>달마다 통장에 남는 돈</span>
                 <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.' : keepMode ? '점선은 그 달에 남기려는 돈이에요.' : null}
+                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.' : keepMode ? (live ? '빨간 막대는 그 달 순현금흐름이 ' + GOAL_RULE + ' 목표에 못 미친 달이에요.' : '점선은 그 달에 남기려는 돈이에요.') : null}
                 </span>
                 <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>단위: 만원</span>
               </span>
@@ -1496,13 +1503,13 @@ const LFASSET = A;
                 }}>0</span>
                 <span style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)' }}>
                   {curve.map((v, k) => {
-                    const bad = v < TGT[k];
+                    const bad = below(v, k) || v < 0;
                     const neg = v < 0;
                     const h = Math.max(3, (Math.abs(v) / chSpan) * H_CH);
                     const tgtY = ((chTop - TGT[k]) / chSpan) * H_CH;
                     return (
                       <span key={k} style={{ position: 'relative', height: '100%', padding: '0 4px', boxSizing: 'border-box' }}>
-                        {keepMode ? (
+                        {keepMode && !live ? (
                           <span aria-hidden="true" style={{
                             position: 'absolute', left: 1, right: 1, top: tgtY,
                             borderTop: '1px dashed ' + (bad ? '#D92D20' : 'var(--line-strong)')

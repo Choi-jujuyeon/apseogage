@@ -99,8 +99,13 @@ const previewBody = (over: Record<string, unknown> = {}) => ({
   inputVersion: 3,
   scenarioVersion: 3,
   twinVersion: 7,
+  // shortfall 은 엔진 값이다 — V8 은 max(0, 목표 − 그 달 순현금흐름) (BR-046). 화면은 다시 계산하지 않는다.
   goalEvaluation: {
-    monthly: MONTHS.map((month) => ({ month, targetBalance: 4_000_000 })),
+    monthly: MONTHS.map((month, i) => ({
+      month,
+      targetBalance: 4_000_000,
+      shortfall: i === 0 ? 6_000_000 : 3_500_000,
+    })),
     limitations: ['후보 일부만 탐색했어요.'],
   },
   monthly: MONTHS.map((month, i) => ({
@@ -112,16 +117,16 @@ const previewBody = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('인수 ④ 목표 미달과 현금 부족을 구분한다', () => {
-  it('월말 잔액 300만원은 목표 400만원에 미달이지만 현금 부족이 아니다', () => {
+  it('엔진이 목표 미달로 판정한 달이어도 월말 잔액이 0원 이상이면 현금 부족이 아니다', () => {
     const preview = checkedEditorPreview(previewBody(), 3, 7)
     const first = preview.monthly[0]!
-    const target = preview.goalEvaluation!.monthly[0]!.targetBalance
+    const goal = preview.goalEvaluation!.monthly[0]!
 
     // 기초 현금 500만 + 월 순현금 -200만 = 월말 300만 (인수 기준 7번).
     expect(first.netCashFlow).toBe(-2_000_000)
     expect(first.endingBalance).toBe(3_000_000)
 
-    expect(first.endingBalance).toBeLessThan(target) // 목표 미달
+    expect(goal.shortfall).toBeGreaterThan(0) // 목표 미달 — 엔진 판정
     expect(first.endingBalance).toBeGreaterThanOrEqual(0) // 현금 부족은 아니다
     // 음수 순현금흐름만으로 Cash Gap 이라고 말하지 않는다.
     expect(first.netCashFlow).toBeLessThan(0)
@@ -142,7 +147,7 @@ describe('인수 ④ 목표 미달과 현금 부족을 구분한다', () => {
 
     const shortfall = preview.monthly.filter((m) => m.endingBalance < 0).map((m) => m.month)
     const belowTarget = preview.monthly
-      .filter((m, i) => m.endingBalance >= 0 && m.endingBalance < preview.goalEvaluation!.monthly[i]!.targetBalance)
+      .filter((m, i) => m.endingBalance >= 0 && preview.goalEvaluation!.monthly[i]!.shortfall > 0)
       .map((m) => m.month)
 
     expect(belowTarget).toEqual(['2026-09', '2026-10'])
@@ -258,6 +263,7 @@ describe('인수 ⑤ 기준이 다른 Preview 는 저장·표시하지 않는다
         monthly: MONTHS.map((_, i) => ({
           month: MONTHS[(i + 1) % 12]!,
           targetBalance: 4_000_000,
+          shortfall: 0,
         })),
         limitations: [],
       },

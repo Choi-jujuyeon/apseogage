@@ -41,8 +41,8 @@
     {
       "path": "raw/bank-transactions.json",
       "scope": "INPUT",
-      "sha256": "d4bd727f61ee50fa72dca71460090092b74631420617516da28e021c5ed2409b",
-      "bytes": 411671
+      "sha256": "4b284e2d0df52dd573d3281295c037c507cf0b371a96eeab107b5a9c46832969",
+      "bytes": 411693
     },
     {
       "path": "raw/business-evidence.json",

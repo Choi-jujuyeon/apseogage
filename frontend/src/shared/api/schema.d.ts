@@ -3122,6 +3122,17 @@ export interface components {
             /** Format: int32 */
             transactionCount?: number;
         };
+        TwinUpcomingEstimatedCashflow: {
+            /** Format: date */
+            date: string;
+            /** @enum {string} */
+            direction: "IN" | "OUT";
+            /** Format: int64 */
+            amount: number;
+            /** @enum {string} */
+            kind: "LOAN_REPAYMENT" | "CARD_BILL" | "TAX" | "SCHEDULED_EXPENSE" | "SETTLEMENT";
+            label: string;
+        };
         TwinViewResponse: {
             businessId?: string;
             storeId?: string;
@@ -3153,6 +3164,8 @@ export interface components {
             calculation?: components["schemas"]["TwinBaselineCalculation"];
             estimatedAssumptions?: components["schemas"]["EstimatedAssumptions"];
             estimationProvenance?: components["schemas"]["EstimationProvenance"];
+            /** @description 엔진이 아는 기준일 다음 날부터 30일 안의 주요 예정 항목. 표시 전용이며 계산 입력·대체 선택 대상이 아니다 */
+            upcomingEstimatedCashflows?: components["schemas"]["TwinUpcomingEstimatedCashflow"][];
         };
         Versions: {
             classificationVersion?: string;

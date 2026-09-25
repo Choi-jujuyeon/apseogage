@@ -405,6 +405,56 @@ class SimulationJobWorkerCardEffectsTest {
 		}
 	}
 
+	/**
+	 * 배치 화면 확인 창(미리보기 goalEvaluation)과 결과 화면(최종 goalEvaluation)이 같은 배치에서 목표 미달
+	 * 달을 다르게 말하면 안 된다 (BR-046, FR-SIM-019). V8 은 그 달 순현금흐름을 목표와 비교한다 —
+	 * 두 경로 모두 순수 Twin 으로 기준 순현금흐름을 재고 같은 {@code GoalEvaluation.evaluate} 를 쓴다.
+	 *
+	 * <p>Stub Twin 은 달마다 −30만원이라 기준이 음수다 → 목표는 기준값 그대로(−30만원). 카드가 실행 월에
+	 * 100만원을 더 내보내 그 달만 −130만원이 되고 100만원 미달이다. 화면이 이 판정 대신 "월말 잔액 ≥ 목표"로
+	 * 세던 것이 2026-09-26 확인 창·결과 화면 불일치의 원인이었다 — 화면은 이 {@code shortfall} 을 그대로 쓴다.
+	 */
+	@Test
+	@DisplayName("V8 지키기형 — 미리보기와 최종 실행이 같은 배치에서 같은 목표 미달 달·금액을 낸다 (BR-046, FR-SIM-019)")
+	void previewAndFinalAgreeOnNetCashflowGoalEvaluation() throws Exception {
+		ScenarioFixture scenario = emptyScenario();
+		jdbc.update("UPDATE simulation.scenario_version SET operating_policy = ?::jsonb WHERE scenario_version_id = ?",
+				"{\"profileType\":\"KEEP_RESERVE\",\"reserveRatio\":0.30,\"basis\":\"BASELINE_NET_CASHFLOW\","
+						+ "\"targetMetric\":\"MONTH_NET_CASHFLOW\",\"policyVersion\":\"V8_20260924\"}",
+				scenario.versionId());
+		long card = insertCard(scenario.versionId(), "card-goal-a", "간판 교체", "USER_SELECTED", true, true);
+		insertAmountEffect(card, "간판 교체비", "OUT", "ONE_TIME", 1_000_000L, "NONE", 0, 1, 0, "eff_goal_a");
+		String jobId = accept(scenario, "w-card-goal-parity");
+
+		worker.dispatch(jobId);
+
+		SimulationResult result = results.findByJobId(job(jobId).getSimulationJobId()).orElseThrow();
+		var finalGoal = objectMapper.readTree(result.getProfileEvaluation());
+		ScenarioPreviewService.Preview preview = previewService.preview(
+				new CardStorageService.Scope(7L, BUSINESS_ID, STORE_ID),
+				scenario.scenarioPublicId(), 18L, null, 1L, java.util.List.of(), "req-card-goal-parity");
+		var previewGoal = objectMapper.valueToTree(preview.goalEvaluation());
+
+		int executionIndex = (int) ChronoUnit.MONTHS.between(
+				YearMonth.from(StubTwinSnapshotPort.BASE_DATE), EXECUTION_MONTH);
+		assertThat(finalGoal.get("status").asText()).isEqualTo("TARGET_SHORTFALL");
+		assertThat(finalGoal.get("shortfallMonthCount").asInt())
+				.as("카드가 든 실행 월 하나만 그 달 순현금흐름 목표에 못 미친다").isEqualTo(1);
+		assertThat(finalGoal.get("monthly").get(executionIndex).get("shortfall").asLong()).isEqualTo(1_000_000L);
+
+		assertThat(previewGoal.get("status").asText()).isEqualTo(finalGoal.get("status").asText());
+		assertThat(previewGoal.get("shortfallMonthCount").asInt())
+				.isEqualTo(finalGoal.get("shortfallMonthCount").asInt());
+		for (int i = 0; i < 12; i++) {
+			var p = previewGoal.get("monthly").get(i);
+			var f = finalGoal.get("monthly").get(i);
+			assertThat(p.get("month").asText()).isEqualTo(f.get("month").asText());
+			assertThat(p.get("targetBalance").asLong()).as("%d번째 달 목표", i).isEqualTo(f.get("targetBalance").asLong());
+			assertThat(p.get("netCashflow").asLong()).as("%d번째 달 순현금흐름", i).isEqualTo(f.get("netCashflow").asLong());
+			assertThat(p.get("shortfall").asLong()).as("%d번째 달 미달액", i).isEqualTo(f.get("shortfall").asLong());
+		}
+	}
+
 	@Test
 	@DisplayName("대출 카드는 실행 현금 유입·이후 원리금 상환 유출이 함께 반영된다 (FR-SIM-020, BR-032 유입·상환 2요소 —"
 			+ " 신규 부채 반영은 미구현이라 이 테스트에 넣지 않는다)")

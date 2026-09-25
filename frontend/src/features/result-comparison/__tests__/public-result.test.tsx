@@ -69,7 +69,7 @@ const report = {
   ],
   dataBasis: { limitations: ['과거 실적은 미제공'] },
 }
-function stub(read: () => Promise<Response> = async () => Response.json(report)) {
+function stub(read: () => Promise<Response> = async () => Response.json(report), explain?: () => Promise<Response>) {
   const fetcher = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/businesses'))
@@ -86,7 +86,7 @@ function stub(read: () => Promise<Response> = async () => Response.json(report))
         }),
       )
     if (url.endsWith('/explanation'))
-      return Promise.resolve(Response.json({ code: 'AI_UNAVAILABLE' }, { status: 503 }))
+      return explain ? explain() : Promise.resolve(Response.json({ code: 'AI_UNAVAILABLE' }, { status: 503 }))
     if (url.endsWith('/daily'))
       return Promise.resolve(
         Response.json({
@@ -175,8 +175,9 @@ it('reads SIM-02 independently of AI failures and renders stored cash metrics wi
   const fetcher = stub()
   show()
   expect(await screen.findByText('서버가 계산한 최소 유지 잔액 미달')).toBeVisible()
-  expect(screen.getByTitle('345,678원')).toHaveTextContent('34.5678만원')
-  expect(screen.getByTitle('456,789원')).toHaveTextContent('45.6789만원')
+  // 만원 단위로 반올림해 적고, 정확한 원 단위는 title 에 남긴다.
+  expect(screen.getByTitle('345,678원')).toHaveTextContent(/^35만원$/)
+  expect(screen.getByTitle('456,789원')).toHaveTextContent(/^46만원$/)
   expect(screen.getByText('계산된 카드 영향')).toBeVisible()
   expect(screen.getByText('-654,321원')).toBeVisible()
   expect(screen.getByText('저장된 개선안')).toBeVisible()
@@ -201,7 +202,7 @@ it.each([
   show()
   const scenes = within(screen.getByRole('region', { name: '잔액 세 장면' }))
   expect(await scenes.findByTitle(expected)).toBeVisible()
-  expect(scenes.getByText(/2026-09-04까지 확인된 현금 잔액/)).toBeVisible()
+  expect(scenes.getByText(/9월 4일까지 확인된 현금 잔액/)).toBeVisible()
   expect(fetcher.mock.calls.some(([url]) => String(url).includes('/twins/current'))).toBe(false)
 })
 it('uses the date portion of a frozen ISO timestamp without shifting the observed day', async () => {
@@ -216,7 +217,7 @@ it('uses the date portion of a frozen ISO timestamp without shifting the observe
   show()
   const scenes = within(screen.getByRole('region', { name: '잔액 세 장면' }))
   expect(await scenes.findByTitle('6,300,001원')).toBeVisible()
-  expect(scenes.getByText(/2026-09-04까지 확인된 현금 잔액/)).toBeVisible()
+  expect(scenes.getByText(/9월 4일까지 확인된 현금 잔액/)).toBeVisible()
 })
 it.each([
   ['missing amount', { actualCashOut: null }],
@@ -240,6 +241,54 @@ it.each([
   const first = screen.getByText('마지막으로 확인한 통장 잔액').closest('.rc-cash-card')!
   expect(within(first as HTMLElement).getByText('자료 없음')).toBeVisible()
   expect(within(first as HTMLElement).getByText('마지막 확인 잔액은 제공되지 않았어요.')).toBeVisible()
+})
+it('hides internal limitation codes and refs, maps known backend sentences and says dates in words', async () => {
+  stub(async () =>
+    Response.json({
+      ...report,
+      dailyRisk: {
+        ...report.dailyRisk,
+        minimumBalanceAt: '2026-10-12',
+        riskBasis: {
+          ...report.dailyRisk.riskBasis,
+          limitations: ['CURRENT_DAY_COVERAGE_UNKNOWN', 'HELD_CARD_RECONCILIATION_UNCONFIRMED'],
+        },
+      },
+      monthlyRisk: {
+        ...report.monthlyRisk,
+        riskBasis: { ...report.monthlyRisk.riskBasis, limitations: ['TWELVE_MONTH_ACCURACY_NOT_VALIDATED'] },
+      },
+      dataBasis: {
+        limitations: [
+          'AUTOMATIC_ESTIMATE_NOT_USER_APPROVAL',
+          '부채 상환의 원금·이자 분리를 제공하지 않습니다. 상환 방식별 상각 규칙이 계약에 없어 추정하지 않았습니다. 잔액·이율·월 상환액으로 직접 전개하십시오',
+          '반복 현금흐름이 비어 있습니다. 상대방명 정규화 규칙이 없어 반복 후보가 만들어지지 않습니다',
+          '카드 정산 입금일은 과거 평균으로 잡았어요 (OI-053)',
+        ],
+      },
+    }),
+  )
+  show()
+  await screen.findByText('서버가 계산한 최소 유지 잔액 미달')
+  // 코드뿐인 목록은 한 줄로만 알린다.
+  expect(screen.getAllByText('자동 예상이라 실제와 다를 수 있어요.')).toHaveLength(1)
+  expect(screen.getByText('대출 상환액은 원금과 이자를 나누지 않고 한 번에 반영했어요.')).toBeInTheDocument()
+  expect(screen.getByText('매달 반복되는 거래는 아직 따로 묶지 않았어요.')).toBeInTheDocument()
+  expect(screen.getByText('카드 정산 입금일은 과거 평균으로 잡았어요')).toBeInTheDocument()
+  for (const hidden of [
+    /CURRENT_DAY_COVERAGE_UNKNOWN/,
+    /HELD_CARD_RECONCILIATION_UNCONFIRMED/,
+    /TWELVE_MONTH_ACCURACY_NOT_VALIDATED/,
+    /AUTOMATIC_ESTIMATE_NOT_USER_APPROVAL/,
+    /OI-053/,
+    /직접 전개하십시오/,
+    /정규화 규칙/,
+  ])
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument()
+  expect(screen.getByText('2026년 9월 기준 · 최종 결과')).toBeInTheDocument()
+  expect(screen.getByText('10월 12일 · 30일 일별 최저 잔액')).toBeInTheDocument()
+  expect(screen.getByText('2027년 8월 · 월말 잔액')).toBeInTheDocument()
+  expect(screen.queryByText(/기준월 2026-09/)).not.toBeInTheDocument()
 })
 it('loads stored SIM-03 daily details only when opened', async () => {
   const fetcher = stub()
@@ -302,6 +351,30 @@ it('does not label an unevaluable goal as zero shortfall months', async () => {
   expect(await screen.findByText('평가에 필요한 자료가 부족해요.')).toBeVisible()
   expect(screen.queryByText('목표 미달 0개월')).not.toBeInTheDocument()
 })
+it('names the net-cashflow reserve goal for V8 results instead of the month-end balance goal (BR-046)', async () => {
+  stub(async () =>
+    Response.json({
+      ...report,
+      operatingPolicy: {
+        profileType: 'KEEP_RESERVE',
+        reserveRatio: 0.3,
+        basis: 'BASELINE_NET_CASHFLOW',
+        targetMetric: 'MONTH_NET_CASHFLOW',
+        policyVersion: 'V8_20260924',
+      },
+      goalEvaluation: {
+        status: 'TARGET_SHORTFALL',
+        riskResolution: 'MONTHLY',
+        shortfallMonthCount: 5,
+        limitations: [],
+      },
+    }),
+  )
+  show()
+  expect(await screen.findByText('그 달 순현금흐름이 남길 목표에 못 미친 달이 있어요.')).toBeVisible()
+  expect(screen.getByText('목표 미달 5개월')).toBeVisible()
+  expect(screen.queryByText('월말 보유 목표에 미달하는 달이 있어요.')).not.toBeInTheDocument()
+})
 it('logout suppresses a late financial response', async () => {
   let resolve!: (r: Response) => void
   const fetcher = stub(
@@ -315,4 +388,26 @@ it('logout suppresses a late financial response', async () => {
   act(() => useSession.getState().clear())
   await act(async () => resolve(Response.json(report)))
   expect(screen.queryByText('계산된 카드 영향')).not.toBeInTheDocument()
+})
+
+// 운영 응답 그대로: dataSyncedAt null, whatIf 빈 문자열. 이 모양을 거절해 "결과 설명을 불러오지 못했어요" 가 떴다.
+it('shows a verified explanation even when the data sync time is missing', async () => {
+  stub(undefined, async () =>
+    Response.json({
+      resultId: id,
+      explanationStatus: 'VERIFIED',
+      when: '최저 잔액 시점: 2026-09-10',
+      howMuch: '최저 잔액은 345,678원이며, 최대 부족액은 0원입니다.',
+      why: [{ cardId: 'card_real', label: '계산된 카드 영향', impactAmount: -654321, share: 1 }],
+      whatIf: '',
+      basis: { twinVersion: 3, scenarioVersion: 2, engineVersion: '1', dataSyncedAt: null, assumptions: [] },
+      verification: { checkedFigures: 4, mismatchCount: 0 },
+      limitations: ['이 설명은 시뮬레이션 결과에 기반한 것입니다.'],
+      notice: '개선안은 아직 제공되지 않습니다.',
+    }),
+  )
+  show()
+  expect(await screen.findByText(/최저 잔액 시점: 2026-09-10/)).toBeVisible()
+  expect(screen.queryByText('결과 설명을 불러오지 못했어요.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/자료 기준/)).not.toBeInTheDocument()
 })

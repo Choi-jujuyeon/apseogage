@@ -62,6 +62,11 @@ public class TwinViewService {
                 "expectedAt",r.dueAt(),"source","USER","reconciliationStatus",r.reconciliation().name(),
                 "displayName",pf.displayName(),"description",pf.description(),"paymentChannel",null);}).toList());
         result.put("scheduledCashflows",scheduled);
+        // 공개 ID 가 없는 엔진 예정 항목이라 cfe_ 배열과 섞지 않는다 (S15P21A308-493). 일별 준비 전이면 빈 배열.
+        var future=f.estimated()!=null?(f.estimated().readiness().daily()?f.estimated().futureCash():null)
+                :f.approved()!=null && f.approved().readiness().daily()?f.approved().futureCash():null;
+        result.put("upcomingEstimatedCashflows",future==null?List.of():UpcomingEstimatedCash.of(future,date(h.asOf())).stream()
+                .map(r->map("date",r.date(),"direction",r.direction(),"amount",r.amount(),"kind",r.kind(),"label",r.label())).toList());
         result.put("settlementPattern",null);result.put("assumptions",f.approved()==null?null:f.approved().assumptions());
         result.put("versions",map("classificationVersion",null,"patternVersion",null,"forecastVersion",null,"schemaVersion",null));
         result.put("sourceWatermark",h.sourceSyncedAt());result.put("diagnostic",diagnostic(p));

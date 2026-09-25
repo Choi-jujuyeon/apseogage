@@ -86,6 +86,8 @@ const reportSchema = z.object({
     .object({
       profileType: z.enum(['KEEP_RESERVE', 'MAX_REVENUE']),
       reserveRatio: z.number().min(0).max(1).nullish(),
+      // 목표 문구를 정책 버전에 맞춘다 — V7·V8 은 그 달 순현금흐름, V6 은 월말 잔액 (BR-046)
+      targetMetric: z.string().nullish(),
     })
     .nullish(),
   goalEvaluation: z

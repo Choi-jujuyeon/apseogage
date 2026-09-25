@@ -8,7 +8,15 @@ const previewSchema = z.object({
   goalEvaluation: z
     .object({
       monthly: z
-        .array(z.object({ month: z.string(), targetBalance: z.number().int().safe() }))
+        // shortfall 은 엔진이 정책 버전의 비교 대상(V7·V8: 그 달 순현금흐름)으로 판정한 미달액이다.
+        // 화면은 이 값으로 미달 달을 센다 — 월말 잔액과 목표를 다시 비교하지 않는다 (BR-046).
+        .array(
+          z.object({
+            month: z.string(),
+            targetBalance: z.number().int().safe(),
+            shortfall: z.number().int().safe().min(0),
+          }),
+        )
         .length(12),
       limitations: z.array(z.string()).default([]),
     })

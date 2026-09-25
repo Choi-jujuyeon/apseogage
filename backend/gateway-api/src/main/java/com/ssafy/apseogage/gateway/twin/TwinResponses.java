@@ -86,7 +86,14 @@ public final class TwinResponses {
         List<Recurring> recurringInflows,List<Scheduled> scheduledCashflows,@Schema(types={"null"}) Object settlementPattern,
         @Schema(implementation=Object.class,anyOf={BaselineAssumptions.class,NullValue.class}) BaselineAssumptions assumptions,
         Versions versions,OffsetDateTime sourceWatermark,Diagnostic diagnostic,Readiness readiness,Calculation calculation,
-        EstimatedAssumptions estimatedAssumptions,EstimationProvenance estimationProvenance) {}
+        EstimatedAssumptions estimatedAssumptions,EstimationProvenance estimationProvenance,
+        @Schema(description="엔진이 아는 기준일 다음 날부터 30일 안의 주요 예정 항목. 표시 전용이며 계산 입력·대체 선택 대상이 아니다")
+        List<UpcomingEstimated> upcomingEstimatedCashflows) {}
+    /** 동결된 기본 예상의 예정 항목 한 줄. 공개 ID 가 없어 scheduledCashflows(cfe_) 와 섞지 않는다 (S15P21A308-493). */
+    @JsonIgnoreProperties(ignoreUnknown=true)
+    @Schema(name="TwinUpcomingEstimatedCashflow",requiredProperties={"date","direction","amount","kind","label"})
+    public record UpcomingEstimated(LocalDate date,@Schema(allowableValues={"IN","OUT"}) String direction,long amount,
+        @Schema(allowableValues={"LOAN_REPAYMENT","CARD_BILL","TAX","SCHEDULED_EXPENSE","SETTLEMENT"}) String kind,String label) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record TrainingPeriod(LocalDate from,LocalDate through) {}
     @JsonIgnoreProperties(ignoreUnknown=true) public record DataQuality(String revenueCoverage,Boolean currentMonthComplete,
         String costCoverage,String cashCoverage) {}

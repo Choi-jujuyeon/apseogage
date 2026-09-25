@@ -366,28 +366,39 @@ it('aborts pending work when leaving the screen and never restores the old conve
   expect(screen.queryByText(answer.answer)).not.toBeInTheDocument()
 })
 
-it('keeps plan suggestions out of the sales category', async () => {
-  const sales = '2026-08 매출은 얼마야?'
-  const { fetcher } = setup((path) =>
-    Response.json(
-      path.endsWith('/context')
-        ? {
-            ...context,
-            suggestedQuestions: [
-              '「겨울 확장 계획」에서 가장 위험한 달은 언제야?',
-              sales,
-              '2026-08 재료비 비중은 어때?',
-            ],
-          }
-        : answer,
-    ),
-  )
-  const tile = await screen.findByRole('button', { name: /매출과 남는 돈/ })
-  await waitFor(() => expect(tile).toHaveTextContent(sales))
-  fireEvent.click(tile)
-  await screen.findByText(answer.answer)
-  const request = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
-  expect(JSON.parse(String(request[1]?.body)).content).toBe(sales)
+it.each([
+  ['2026-09-26T12:00:00+09:00', '8월 매출은 얼마야?', '8월 재료비 비중은 어때?'],
+  ['2027-01-05T12:00:00+09:00', '2026년 8월 매출은 얼마야?', '2026년 8월 재료비 비중은 어때?'],
+])('keeps plan suggestions out of the sales category and says the month in words (today %s)', async (today, sales, material) => {
+  // 서버 추천 질문의 "2026-08" 은 화면과 보내는 질문 모두 "8월"(다른 해면 "2026년 8월")로 바뀐다.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(today))
+  try {
+    const { fetcher } = setup((path) =>
+      Response.json(
+        path.endsWith('/context')
+          ? {
+              ...context,
+              suggestedQuestions: [
+                '「겨울 확장 계획」에서 가장 위험한 달은 언제야?',
+                '2026-08 매출은 얼마야?',
+                '2026-08 재료비 비중은 어때?',
+              ],
+            }
+          : answer,
+      ),
+    )
+    const tile = await screen.findByRole('button', { name: /매출과 남는 돈/ })
+    await waitFor(() => expect(tile).toHaveTextContent(sales))
+    expect(screen.getByRole('button', { name: /지출 구조/ })).toHaveTextContent(material)
+    expect(screen.queryByText(/2026-08/)).not.toBeInTheDocument()
+    fireEvent.click(tile)
+    await screen.findByText(answer.answer)
+    const request = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+    expect(JSON.parse(String(request[1]?.body)).content).toBe(sales)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('sends a settlement question without a server suggestion', async () => {

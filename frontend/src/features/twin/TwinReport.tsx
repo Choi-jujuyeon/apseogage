@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ApiError } from '@/shared/api'
-import { money, twinScopeKey } from './model'
+import { analysisDateLabel, money, twinScopeKey } from './model'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
 import { useTwin } from './useTwin'
 import styles from './twin.module.css'
@@ -54,15 +54,18 @@ export function TwinNotice({ state, compact = false }: { state: ReturnType<typeo
    * 이 기능의 계약이라, 번호를 알려면 그 계약을 깨야 한다. **어느 버전을 보고 있는지와
    * 빠져나올 길**만 있으면 사용자가 갇히지 않는다.
    */
-  if (state.pinnedVersion !== undefined)
+  if (state.pinnedVersion !== undefined) {
+    // 버전 번호(Twin N)는 사장님 말이 아니다. 그 분석의 기준 날짜로 말한다 (OQ-060).
+    const date = analysisDateLabel(state.data?.twin.asOf)
     return (
       <p role="status" className={styles.note}>
-        지금은 분석 결과(Twin {state.pinnedVersion}) 기준으로 보고 있어요.{' '}
+        {date ? `${date} 분석 기준이에요.` : '이전 분석 기준이에요.'}{' '}
         <button className={styles.retry} onClick={state.viewLatestVersion}>
           최신 기준으로 보기
         </button>
       </p>
     )
+  }
   return null
 }
 export function TwinSection({
@@ -283,13 +286,18 @@ export function TwinReport({
                 : d?.monthlyAverageCashOutByCategory?.length === 0 && d.monthlyAverageCashOut === 0 ? '없음'
                 : d?.monthlyAverageCashOutByCategory === null ? '자료 부족' : '집계 미제공',
                 largest && d?.monthlyAverageCashIn != null && d.monthlyAverageCashIn > 0
-                  ? `관측 유입의 ${(largest.monthlyAverage / d.monthlyAverageCashIn * 100).toFixed(1)}%`
+                  ? `들어온 돈의 ${(largest.monthlyAverage / d.monthlyAverageCashIn * 100).toFixed(1)}%`
                   : '완료된 달의 월평균 기준'],
-              [
-                '반복으로 잡힌 항목',
-                d?.recurringPatternCount == null ? '자료 부족' : `${d.recurringPatternCount}개`,
-                '저장된 반복 흐름 기준',
-              ],
+              // 0개면 "0개" 를 적지 않고 줄을 두지 않는다 (사용자 승인).
+              ...(d?.recurringPatternCount === 0
+                ? []
+                : [
+                    [
+                      '반복으로 잡힌 항목',
+                      d?.recurringPatternCount == null ? '자료 부족' : `${d.recurringPatternCount}개`,
+                      '저장된 반복 흐름 기준',
+                    ],
+                  ]),
               [
                 '분석 기간',
                 d?.analysisStart && d.analysisEnd

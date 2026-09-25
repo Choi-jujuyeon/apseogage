@@ -355,7 +355,10 @@ function ScopedTransactionReview({
                         <strong>{counterpartyOf(row)}</strong>
                         <small>
                           {transactionTime(row.occurredAt ?? row.expectedAt)} ·{' '}
-                          {sourceTypeLabel(row.sourceType)} · {eventTypeLabel(row.eventType)}
+                          {/* 계좌 출처의 계좌 거래는 같은 말을 두 번 적지 않는다. POS·정산 구분은 그대로 둔다. */}
+                          {row.sourceType === 'BANK' && row.eventType === 'BANK_TRANSACTION'
+                            ? sourceTypeLabel(row.sourceType)
+                            : `${sourceTypeLabel(row.sourceType)} · ${eventTypeLabel(row.eventType)}`}
                         </small>
                       </span>
                       {row.excluded && <em className="tr-flag">분석 제외</em>}

@@ -362,3 +362,27 @@ it('uses the shared focus trap, keyboard escape and opener focus restoration', a
   await waitFor(() => expect(opener).toHaveFocus())
   opener.remove()
 })
+// 엔진 예정 항목은 공개 ID 가 없는 표시 전용이라 대체 선택지가 아니다 (S15P21A308-493).
+it('never offers upcoming estimated cashflows as a replaceable scheduled payment', () => {
+  const payment: PaymentDraft = { id: 'pay_1', category: 'OTHER', amount: '1', dueDate: '2026-10-20', state: 'PENDING' }
+  render(
+    <PaymentFields
+      payment={payment}
+      update={vi.fn()}
+      remove={vi.fn()}
+      twin={
+        {
+          scheduledCashflows: [
+            { scheduledCashflowId: 'cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG', direction: 'OUT', category: 'RENT', amount: 500000, expectedAt: '2026-10-05T00:00:00Z', reconciliationStatus: 'UNMATCHED' },
+          ],
+          upcomingEstimatedCashflows: [
+            { date: '2026-10-20', direction: 'OUT', amount: 1125000, kind: 'LOAN_REPAYMENT', label: '대출 상환' },
+          ],
+        } as never
+      }
+    />,
+  )
+  const options = within(screen.getByLabelText('대체할 예정 지급')).getAllByRole('option')
+  expect(options.map((option) => option.getAttribute('value'))).toEqual(['', 'cfe_01JAV8Q3M7XKPZ9WY2RTBCDEFG'])
+  expect(screen.queryByText(/대출 상환|1125000/)).not.toBeInTheDocument()
+})

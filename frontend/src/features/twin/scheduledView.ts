@@ -5,6 +5,7 @@ import type { Twin } from './model'
 
 export type Scheduled = NonNullable<Twin['scheduledCashflows']>[number]
 export type Recurring = NonNullable<Twin['recurringOutflows']>[number]
+export type UpcomingEstimated = NonNullable<Twin['upcomingEstimatedCashflows']>[number]
 
 /** 카드 한 행. 등록 예정과 반복 예상을 같은 모양으로 맞춘다. */
 export type CardRow = {
@@ -17,6 +18,8 @@ export type CardRow = {
   amount: number | null
   /** 분석이 잡은 반복 패턴에서 온 예상 행 */
   recurring: boolean
+  /** 엔진 기본 예상의 예정 항목(대출·카드대금·세금·보험·정산). "예상" 표시를 붙인다 */
+  estimated?: boolean
 }
 
 export const seoulDate = (iso: string) =>
@@ -108,6 +111,26 @@ export function recurringRows(
       subtitle: '반복 지출 · 최근 평균',
       amount: pattern.amount ?? pattern.averageAmount ?? null,
       recurring: true,
+    }))
+}
+
+/* 엔진 기본 예상이 아는 30일 예정 항목 (S15P21A308-493). 이름·금액은 서버 값 그대로다.
+   등록 예정과 같은 날·같은 금액·같은 방향이면 이미 보이는 항목이라 뺀다. */
+export function estimatedRows(
+  items: UpcomingEstimated[] | null | undefined,
+  registered: readonly CardRow[],
+): CardRow[] {
+  const shown = new Set(registered.map((row) => `${row.direction}|${row.date}|${row.amount}`))
+  return (items ?? [])
+    .filter((item) => !shown.has(`${item.direction}|${item.date}|${item.amount}`))
+    .map((item, index) => ({
+      key: `estimated-${index}`,
+      direction: item.direction === 'IN' ? 'IN' : 'OUT',
+      date: item.date,
+      name: item.label,
+      amount: item.amount,
+      recurring: false,
+      estimated: true,
     }))
 }
 

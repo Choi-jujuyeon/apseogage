@@ -50,5 +50,5 @@ it('marks the lowest cumulative day with a label above the chart instead of a fo
   expect(label).toHaveTextContent('5월 12일 · -371만원')
   expect(label.style.left).toContain('%')
   expect(screen.queryByText(/가장 적게 남은 날 2026-05-12/)).not.toBeInTheDocument()
-  expect(screen.getByText('관측된 거래만 합산한 흐름으로, 통장 잔액과는 달라요.')).toBeVisible()
+  expect(screen.getByText('연결한 계좌 거래만 합산한 흐름으로, 통장 잔액과는 달라요.')).toBeVisible()
 })

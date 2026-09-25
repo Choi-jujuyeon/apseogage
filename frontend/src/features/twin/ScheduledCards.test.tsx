@@ -102,7 +102,7 @@ it('renders two cards with signed sums and the original row wording', () => {
       ]}
     />,
   )
-  const out = screen.getByRole('region', { name: '이번 달 나갈 돈' })
+  const out = screen.getByRole('region', { name: '앞으로 30일 나갈 돈' })
   expect(within(out).getByText('-2,880,000원')).toBeInTheDocument()
   expect(within(out).queryByText(/건$/)).not.toBeInTheDocument()
   expect(within(out).getByText('8.15')).toBeInTheDocument()
@@ -113,7 +113,7 @@ it('renders two cards with signed sums and the original row wording', () => {
   expect(within(out).getByText('-2,500,000원')).toBeInTheDocument()
   expect(within(out).getByRole('button', { name: /예정 추가/ })).toBeEnabled()
 
-  const incoming = screen.getByRole('region', { name: '들어올 돈' })
+  const incoming = screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })
   expect(within(incoming).getByText('+2,080,000원')).toBeInTheDocument()
   expect(within(incoming).getByText('+1,680,000원')).toBeInTheDocument()
   expect(within(incoming).getAllByText('정산 확인 필요')).toHaveLength(2)
@@ -132,6 +132,64 @@ it('keeps the empty notes per direction and hides the sum', () => {
   expect(screen.getByText('현재 등록된 입금 예정이 없어요.')).toBeInTheDocument()
   expect(screen.queryByText(/원$/)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: /예정 추가/ })).toBeDisabled()
+})
+
+it('keeps the empty note only for a card with no registered, recurring or estimated rows', () => {
+  render(
+    <ScheduledCards
+      baseDate="2026-09-26"
+      rows={[]}
+      upcomingEstimated={[
+        { date: '2026-09-29', direction: 'IN', amount: 1170000, kind: 'SETTLEMENT', label: '카드·배달 정산 입금' },
+      ]}
+    />,
+  )
+  expect(screen.getByRole('region', { name: '앞으로 30일 나갈 돈' })).toHaveTextContent(
+    '현재 등록된 지급 예정이 없어요.',
+  )
+  const incoming = screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })
+  expect(within(incoming).queryByText(/예정이 없어요/)).not.toBeInTheDocument()
+  expect(within(incoming).getByRole('listitem')).toHaveTextContent('카드·배달 정산 입금예상')
+})
+
+// 9/26 리허설: 엔진은 대출·카드대금·보험·세금·정산을 알지만 카드가 비어 있었다 (S15P21A308-493).
+it('merges engine-known upcoming items with an estimate tag, in date order, without repeating registered rows', () => {
+  render(
+    <ScheduledCards
+      baseDate="2026-09-26"
+      rows={[
+        { scheduledCashflowId: 'cfe_ins', direction: 'OUT', category: 'FIXED_OPEX', amount: 560000, expectedAt: '2026-10-14T15:00:00Z', source: 'USER', reconciliationStatus: 'UNMATCHED', description: '화재보험료', displayName: null },
+      ]}
+      recurringOutflows={[
+        { patternId: 'rp_rent', label: '망원빌딩', category: 'FIXED_OPEX', amount: 1800000, nextExpectedAt: '2026-10-01' },
+      ]}
+      upcomingEstimated={[
+        { date: '2026-09-29', direction: 'IN', amount: 1170000, kind: 'SETTLEMENT', label: '카드·배달 정산 입금' },
+        { date: '2026-10-13', direction: 'OUT', amount: 1234567, kind: 'CARD_BILL', label: '카드대금' },
+        // 등록 예정(화재보험료)과 같은 날·같은 금액·같은 방향이라 한 번만 보인다.
+        { date: '2026-10-15', direction: 'OUT', amount: 560000, kind: 'SCHEDULED_EXPENSE', label: '예정 지출' },
+        { date: '2026-10-20', direction: 'OUT', amount: 1125000, kind: 'LOAN_REPAYMENT', label: '대출 상환' },
+      ]}
+    />,
+  )
+  const out = screen.getByRole('region', { name: '앞으로 30일 나갈 돈' })
+  const outItems = within(out).getAllByRole('listitem')
+  expect(outItems.map((item) => item.querySelector('b')?.textContent)).toEqual(['10.1', '10.13', '10.15', '10.20'])
+  expect(outItems[1]).toHaveTextContent('카드대금예상')
+  expect(outItems[1]).toHaveTextContent('-1,234,567원')
+  expect(outItems[2]).toHaveTextContent('화재보험료')
+  expect(within(outItems[2]!).queryByText('예상')).not.toBeInTheDocument()
+  expect(outItems[3]).toHaveTextContent('대출 상환예상')
+  expect(outItems[3]).toHaveTextContent('-1,125,000원')
+  expect(within(out).queryByText('예정 지출')).not.toBeInTheDocument()
+  expect(within(out).getAllByText('예상')).toHaveLength(2)
+  expect(within(out).getByText('-4,719,567원')).toBeInTheDocument()
+
+  const incoming = screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })
+  expect(within(incoming).getByRole('listitem')).toHaveTextContent('9.29')
+  expect(within(incoming).getByText('예상')).toBeInTheDocument()
+  expect(within(incoming).getAllByText('+1,170,000원')).toHaveLength(2)
+  expect(screen.queryByRole('region', { name: /이번 달/ })).not.toBeInTheDocument()
 })
 
 it('lists categories as horizontal bars with share, amount and count', () => {
@@ -209,7 +267,7 @@ it('fills the outgoing card with recurring estimates, includes them in the sum, 
       assumptions={null}
     />,
   )
-  const out = screen.getByRole('region', { name: '이번 달 나갈 돈' })
+  const out = screen.getByRole('region', { name: '앞으로 30일 나갈 돈' })
   const outItems = within(out).getAllByRole('listitem')
   expect(outItems).toHaveLength(2)
   expect(outItems[0]).toHaveTextContent('9.30')
@@ -222,7 +280,7 @@ it('fills the outgoing card with recurring estimates, includes them in the sum, 
   expect(within(out).getByText('-2,180,000원')).toBeInTheDocument()
   expect(within(out).getByText('반복 예상 1건 포함')).toBeInTheDocument()
 
-  const incoming = screen.getByRole('region', { name: '들어올 돈' })
+  const incoming = screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })
   expect(within(incoming).getAllByRole('listitem')).toHaveLength(1)
   expect(within(incoming).getByText('배달 매출 정산')).toBeInTheDocument()
   expect(within(incoming).queryByText(/반복/)).not.toBeInTheDocument()
