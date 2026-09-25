@@ -29,7 +29,7 @@ const card = {
   status: 'READY',
   locked: false,
   scheduleMode: 'AUTO_PLACED',
-  executionMonths: [months[0], months[2]],
+  executionMonths: [months[0]],
   allowedMonths: months,
   runDurationMonths: 1,
   effects: [],
@@ -38,54 +38,49 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   sessionStorage.clear()
+  localStorage.clear()
 })
-it('only stores full server approval after confirmation and reloads the actual draft', async () => {
-  let version = 1
-  let savedCard = { ...card }
+it('searches once on entry, puts the draft type 1등 on the board, and switches types without searching or saving (F-1 · F-4 · F-5)', async () => {
   const writes: unknown[] = []
-  const moves = [
-    {
-      cardId: 'card_1',
-      scheduleMode: 'AUTO_PLACED',
-      executionMonths: [months[1], months[3]],
-      allowedMonths: months,
-      runDurationMonths: 1,
-    },
+  const previewBodies: unknown[] = []
+  let searches = 0
+  const move = (month: string) => [
+    { cardId: 'card_1', scheduleMode: 'AUTO_PLACED', executionMonths: [month], allowedMonths: months, runDurationMonths: 1 },
   ]
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
-    if (url.endsWith('/operating-profile')) return Response.json({ optimizationId: 'opt_1' })
+    if (url.endsWith('/operating-profile')) {
+      searches++
+      return Response.json({ optimizationId: 'opt_1' })
+    }
     if (url.includes('/optimizations/'))
       return Response.json({
         optimizationId: 'opt_1',
         scenarioId: 'scn_1',
         scenarioVersion: 1,
         twinVersion: 3,
-        resultState: 'BEST_IN_REDUCED',
+        resultState: 'OPTIMAL',
         feasible: true,
         plans: [
-          {
-            planId: 'cand_1',
-            perspective: 'KEEP_RESERVE',
-            approval: { source, operatingPolicy: policy, moves },
-          },
+          { planId: 'k1', perspective: 'KEEP_RESERVE', approval: { source, operatingPolicy: policy, moves: move(months[1]!) } },
+          { planId: 'm1', perspective: 'MAX_REVENUE', approval: { source, operatingPolicy: { ...policy, profileType: 'MAX_REVENUE' }, moves: move(months[4]!) } },
         ],
       })
-    if (url.endsWith('/timeline')) {
-      writes.push(JSON.parse(String(init?.body)))
-      version++
-      savedCard = { ...savedCard, executionMonths: [months[1], months[3]] }
-      return Response.json({ scenarioVersion: version })
+    if (init?.method === 'PATCH' || url.endsWith('/timeline')) {
+      writes.push(url)
+      return Response.json({})
     }
-    if (url.endsWith('/preview'))
+    if (url.endsWith('/preview')) {
+      previewBodies.push(JSON.parse(String(init?.body)))
       return Response.json({
         resultKind: 'PREVIEW',
         previewStatus: 'READY',
-        inputVersion: version,
-        scenarioVersion: version,
+        inputVersion: 1,
+        scenarioVersion: 1,
         twinVersion: 3,
         monthly: months.map((month) => ({ month, endingBalance: 12000, netCashFlow: 1000 })),
       })
+    }
     if (url.includes('?status=DRAFT'))
       return Response.json({
         content: [{ scenarioId: 'scn_1' }],
@@ -96,13 +91,13 @@ it('only stores full server approval after confirmation and reloads the actual d
         scenarioId: 'scn_1',
         name: '계획',
         status: 'DRAFT',
-        scenarioVersion: version,
+        scenarioVersion: 1,
         twinVersion: 3,
         horizonMonths: 12,
-        cards: [savedCard],
+        cards: [card],
         operatingPolicy: policy,
       },
-      { headers: { ETag: `"${version}"` } },
+      { headers: { ETag: '"1"' } },
     )
   })
   vi.stubGlobal('fetch', fetch)
@@ -115,14 +110,21 @@ it('only stores full server approval after confirmation and reloads the actual d
       months={months}
     />,
   )
-  await userEvent.click(await screen.findByRole('button', { name: /매출의 30%를 최대한 남기게/ }))
-  expect(await screen.findByRole('dialog')).toBeVisible()
-  expect(screen.getByText(/전체 최적을 보장하지/)).toBeVisible()
-  expect(writes).toHaveLength(0)
-  await userEvent.click(screen.getByRole('button', { name: '이 추천 반영하기' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(writes).toEqual([{ source, operatingPolicy: policy, moves, expectedScenarioVersion: 1 }])
   expect(await screen.findByRole('button', { name: /광고 배치 1회차 · 2026-10/ })).toBeVisible()
+  expect(searches).toBe(1)
+  await userEvent.click(screen.getByRole('button', { name: /1년 매출이 가장 많아지게/ }))
+  expect(screen.getByRole('button', { name: /광고 배치 1회차 · 2027-01/ })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: /매출의 30%를 최대한 남기게/ }))
+  expect(screen.getByRole('button', { name: /광고 배치 1회차 · 2026-10/ })).toBeVisible()
+  // 유형을 오가도 다시 탐색하거나 저장하지 않는다 — 그래프만 저장 안 한 판으로 다시 그린다
+  await waitFor(() =>
+    expect(previewBodies).toContainEqual(
+      expect.objectContaining({ placements: [{ cardId: 'card_1', executionMonth: months[1] }] }),
+    ),
+  )
+  expect(searches).toBe(1)
+  expect(writes).toEqual([])
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 it('allows explicit auto delegation over all months while keeping the chosen candidates for undo', async () => {
   const { prototypeWindow } = await import('@/shared/lib/prototype-runtime')

@@ -40,7 +40,7 @@ const expenseCard = (type = 'ONE_TIME_EXPENSE'): EditorCard => ({
   ],
 })
 it('shows one-time payment spans rather than the configured effect duration', () => {
-  for (const [mode, duration, upfrontRate, from, to] of [
+  for (const [mode, duration, upfrontRate, startOffset, endOffset] of [
     ['LUMP_SUM', 3, 0, 0, 0],
     ['INSTALLMENT', 1, 0.2, 0, 2],
     ['INSTALLMENT', 1, 0, 1, 2],
@@ -52,7 +52,7 @@ it('shows one-time payment spans rather than the configured effect duration', ()
       paymentTerms: { mode, installmentMonths: mode === 'INSTALLMENT' ? 3 : 1, upfrontRate },
     }
     expect(storedEffectBands(expense, months)).toEqual([
-      expect.objectContaining({ from, to, label: '지출 총 120,000원 증가' }),
+      expect.objectContaining({ startOffset, endOffset, label: '지출 총 120,000원 증가' }),
     ])
   }
 })
@@ -144,8 +144,19 @@ it('keeps disabled values and IDs rather than deleting the effect', () => {
 it('shows confirmed zero-rate periods but omits disabled effects', () => {
   expect(
     storedEffectBands({ ...card, effects: [{ ...card.effects[0]!, value: 0 }] }, months),
-  ).toEqual([expect.objectContaining({ from: 0, to: 1, label: '지출 0% 증가' })])
+  ).toEqual([expect.objectContaining({ startOffset: 0, endOffset: 1, label: '지출 0% 증가' })])
   expect(
     storedEffectBands({ ...card, effects: [{ ...card.effects[0]!, enabled: false }] }, months),
   ).toEqual([])
+})
+
+it('returns bands relative to the first execution month and keeps ones past the horizon', () => {
+  const later = { ...card, effects: [{ ...card.effects[0]!, startOffsetMonths: 3, durationMonths: 3 }] }
+  const band = { id: 'e1', startOffset: 3, endOffset: 5, label: '지출 10% 증가' }
+  // 같은 효과는 첫 실행 월이 어디든 같은 상대값이다 — 화면이 카드 위치에 더해 그린다 (OQ-060).
+  expect(storedEffectBands(later, months)).toEqual([band])
+  // 1년(여기서는 3칸) 밖으로 나가도 버리지 않는다 — 잘라 보이기는 화면이 한다 (BR-047).
+  expect(storedEffectBands({ ...later, executionMonths: ['2026-12'] }, months)).toEqual([band])
+  // 첫 실행 월을 모르면 그릴 기준이 없다.
+  expect(storedEffectBands({ ...later, executionMonths: ['2027-05'] }, months)).toEqual([])
 })

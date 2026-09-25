@@ -97,21 +97,22 @@ class CardExecutionValidatorTest {
                 "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
     }
 
-    @Test void effectRunningPastHorizonIsNotAnErrorButEffectStartingPastItIs() {
+    // BR-047 · OQ-059 D3 · OQ-060: the part outside the window is not calculated, never rejected.
+    @Test void effectRunningOrStartingPastHorizonIsNotAnError() {
         var effect = CardStorageServiceTest.butterfly().toBuilder().enabled(true).startOffsetMonth(1).durationMonths(3).build();
         var input = card().toBuilder().effects(List.of(CardStorageServiceTest.direct(), effect)).build();
         assertThat(check(input)).isEmpty();
         var tooLong = effect.toBuilder().durationMonths(11).build(); // November + 11 runs past August.
         assertThat(check(input.toBuilder().effects(List.of(tooLong)).build())).isEmpty();
         var startsOutside = effect.toBuilder().startOffsetMonth(11).build(); // October + 11 = next September.
-        has(check(input.toBuilder().effects(List.of(startsOutside)).build()), "INVALID_EXECUTION_MONTHS", "effects[0].startOffsetMonths");
+        assertThat(check(input.toBuilder().effects(List.of(startsOutside)).build())).isEmpty();
     }
 
     @ParameterizedTest @ValueSource(ints = {1, Integer.MAX_VALUE})
-    void eachExecutionEffectOffsetCannotEscapeHorizonOrOverflow(int offset) {
+    void eachExecutionEffectOffsetPastHorizonIsNotAnErrorAndDoesNotOverflow(int offset) {
         var effect = CardStorageServiceTest.direct().toBuilder().startOffsetMonth(offset).build();
         var input = card().toBuilder().executionMonths(List.of(month(2027, 8))).effects(List.of(effect)).build();
-        has(check(input), "INVALID_EXECUTION_MONTHS", "effects[0].startOffsetMonths");
+        assertThat(check(input)).isEmpty();
     }
 
     @Test void automaticPlacementRequiresAllowedStartAndUserConfirmation() {
@@ -121,6 +122,16 @@ class CardExecutionValidatorTest {
         var unconfirmed = new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 10), "AUTO_PLACED", false, null, null, 0, null);
         has(check(input.toBuilder().executionMonths(List.of(unconfirmed)).build()),
                 "INCOMPLETE_CARD_EXISTS", "executionMonths[0].confirmed");
+    }
+
+    @Test void lockedAutomaticCardMayStartOutsideCandidates() {
+        var outside = new CardSnapshot.ExecutionMonth(YearMonth.of(2026, 10), "AUTO_PLACED", true, null, null, 0, null);
+        var input = card().toBuilder().scheduleMode("AUTO_PLACED")
+                .allowedMonths(List.of(new CardSnapshot.AllowedMonth(YearMonth.of(2026, 11), null)))
+                .executionMonths(List.of(outside)).build();
+        has(check(input), "INVALID_EXECUTION_MONTHS", "executionMonths[0].month");
+        assertThat(check(input.toBuilder().locked(true).build()))
+                .extracting(CardExecutionValidator.Issue::field).doesNotContain("executionMonths[0].month");
     }
 
     @Test void missingLegacyMetadataIsNotInferredFromCurrentDraft() {

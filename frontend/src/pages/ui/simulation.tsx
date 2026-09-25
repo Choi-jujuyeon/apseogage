@@ -814,7 +814,7 @@ const LFASSET = A;
   };
 
   prototypeWindow.SimPlace = function SimPlace({ onNext, onBack, picked, spans, plans, autos, amounts, placement, placementSource = {}, inputVersion = 0, onPlacementChange, draftName, onManageDraft, type = 'KEEP_RESERVE', pct = 30, onType, onRipples, executionBlocked = false, executionStatus, live = null, recommendationContext = null, confirmedDirectEffects = null }) {
-    const LIVE_REASON = '일정 변경은 이전 단계에서 할 수 있어요. 추천 배치·고정·배치 메모·효과 편집은 아직 준비 중이에요.';
+    const LIVE_REASON = '계산하는 동안에는 바꿀 수 없어요. 시작 달 후보와 기간은 이전 단계에서 바꿀 수 있어요.';
     const previewReady = !live || (live.previewReady !== false && live.monthly.length === 12);
     const scheduleReady = !live || live.scheduleReady !== false;
     const WHEN_MONTHS = live ? (live.months ?? live.monthly.map(row => row.month)) : prototypeWindow.SIM_MONTHS;
@@ -845,9 +845,10 @@ const LFASSET = A;
     const inRun = (n, m) => runsOf(SPAN, n).some(([ra, rb]) => m >= ra && m <= rb);
     const initial = () => spans || (live ? {} : Object.fromEntries(CARDS.map((n, k) => [n, [2 + (k % 6), 3 + (k % 6)]])));
     const [restoredPlacement] = React.useState(() => live ? {span: live.editedLayout?.span ?? initial(), locks: live.editedLayout?.locks ?? live.locks ?? {}, rip: {}} : reconcilePlacement(CARDS, initial(), placementSource, prototypeWindow.ripConfig(CARDS), placement));
-    const [layout, dispatchLayout] = React.useReducer(layoutHistory, null, () => createLayoutHistory({ span: restoredPlacement.span, locks: restoredPlacement.locks }));
+    const [layout, dispatchLayout] = React.useReducer(layoutHistory, null, () => createLayoutHistory({ span: restoredPlacement.span, locks: restoredPlacement.locks }, live?.versions ?? []));
     const { span, locks } = layout.present;
-    const liveEditable = !!live?.onSave && scheduleReady && !live.busy && !live.error;
+    /* live 판은 저장 없이 옮긴다 — 초안에는 다시 찾기·결과 보기·이전을 누를 때만 올린다 (Spec 2026-09-25 F-10) */
+    const liveEditable = !!live && scheduleReady && !live.busy && !live.error;
     const liveDirty = !!live && CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]);
     const { past, future, memos: saves, activeMemoId: vAct } = layout;
     const setSpan = value => dispatchLayout({ type: 'change', layout: { span: value, locks } });
@@ -869,8 +870,9 @@ const LFASSET = A;
     const [busy, setBusy] = React.useState(false);
     const [tip, setTip] = React.useState(null);
     const [ripOpen, setRipOpen] = React.useState(0);
-    const liveEffectsBlocked = !!live && (live.busy || live.error || CARDS.some(n => JSON.stringify(span[n]) !== JSON.stringify(initial()[n]) || !!locks[n] !== !!live.locks?.[n]));
-    const editLiveEffects = n => { if (!liveEffectsBlocked) live?.onEditEffects?.(n); };
+    const liveEffectsBlocked = !!live && (live.busy || live.error);
+    /* 효과를 저장하면 초안 버전이 바뀌므로 지금 판을 먼저 올린다 */
+    const editLiveEffects = n => { if (!liveEffectsBlocked) live?.onEditEffects?.(n, { span, locks }); };
 
     const [ripModal, setRipModal] = React.useState(null);
     const [hover, setHover] = React.useState(null);
@@ -896,19 +898,35 @@ const LFASSET = A;
       return Math.max(0, Math.min(11 - w - spread, to));
     };
     const move = (n, to) => {
-      if ((live && !liveEditable) || locks[n]) return;
+      if ((live && !liveEditable) || (!live && locks[n])) return;
       setNote(null);
       const w = span[n][1] - span[n][0], na = clampStart(n, to);
-      setSpan({ ...span, [n]: [na, na + w] });
+      /* live 는 옮긴 카드를 잠근다 — 잠금은 "다시 찾기 때 이 자리에 고정"이다 (Spec 2026-09-25 F-6) */
+      dispatchLayout({ type: 'change', layout: { span: { ...span, [n]: [na, na + w] }, locks: live ? { ...locks, [n]: true } : locks } });
     };
     const cancelDrag = () => { pointerDrag.current = null; setDragPreview(null); };
     /* 끄는 동안에는 미리보기 자리에 그린다 — 줄 배치(lanes)는 원래 자리 기준이라 카드가 줄을 옮겨 다니지 않는다 */
     const shownSpan = dragPreview ? { ...span, [dragPreview.card]: [dragPreview.start, dragPreview.start + span[dragPreview.card][1] - span[dragPreview.card][0]] } : span;
-    const toggleLock = n => (!live || liveEditable) && dispatchLayout({ type: 'change', layout: { span, locks: { ...locks, [n]: !locks[n] } } });
+    /* 후보 밖에 잠가 둔 카드를 풀면 가장 가까운 후보 달(같으면 이른 달)로 돌아간다 (BR-041) */
+    const [snapNote, setSnapNote] = React.useState(null);
+    const toggleLock = n => {
+      if (live && !liveEditable) return;
+      let next = span;
+      const cands = live && locks[n] && span[n] ? live.candidates?.[n] : null;
+      if (cands?.length && !cands.includes(span[n][0])) {
+        const at = span[n][0];
+        const to = cands.reduce((b, m) => Math.abs(m - at) < Math.abs(b - at) || (Math.abs(m - at) === Math.abs(b - at) && m < b) ? m : b);
+        next = { ...span, [n]: [to, to + span[n][1] - span[n][0]] };
+        setSnapNote(label(n) + ' 카드가 후보 달(' + WHEN_MONTHS[to] + ')로 돌아왔어요.');
+      } else setSnapNote(null);
+      dispatchLayout({ type: 'change', layout: { span: next, locks: { ...locks, [n]: !locks[n] } } });
+    };
 
     /* 나비효과 — 항목마다 비율(%)과 기간(달)을 사장님이 정합니다 */
     const [rip, setRip] = React.useState(() => restoredPlacement.rip);
     React.useEffect(() => { onPlacementChange?.({ span, locks, rip }); }, [span, locks, rip]);
+    /* live 그래프는 판이 바뀔 때마다 서버가 다시 그린다 — 저장하지 않는 미리보기 (F-7) */
+    React.useEffect(() => { live?.onLayout?.({ span, locks }); }, [span, locks]);
     /* 지문이 담는 기준 실행 월. 찍는 곳과 대조하는 곳이 **같은 값**을 봐야 확정이 살아남는다 —
        두 곳에서 따로 세면 확정이 영영 맞지 않는다 (S15P21A308-462). */
     const ripAnchorOf = n => {
@@ -1081,7 +1099,13 @@ const LFASSET = A;
       }, 900);
     };
 
-    const save = () => dispatchLayout({ type: 'save', basis: String(inputVersion) });
+    const save = () => {
+      /* live 는 같은 판(자리·잠금)을 다시 저장하면 새 버전을 만들지 않고 있던 버전을 고른다 (F-11) */
+      const same = live && saves.find(m => JSON.stringify(m.layout) === JSON.stringify(layout.present));
+      if (same) dispatchLayout({ type: 'restore', id: same.id, validate: () => true });
+      else dispatchLayout({ type: 'save', basis: String(inputVersion) });
+    };
+    React.useEffect(() => { live?.onVersions?.(saves); }, [saves]);
     const restore = sv => dispatchLayout({ type: 'restore', id: sv.id, validate: value => validPreviewLayout(value, CARDS, initial(), plans) });
 
     const lockCount = CARDS.filter(n => locks[n]).length;
@@ -1098,7 +1122,7 @@ const LFASSET = A;
         (c, st) => Math.max(0, -Math.min.apply(null, c)) * 5000 - c.reduce((s2, v) => s2 + v, 0) + st * 40]
     ];
     const RECS = React.useMemo(() => {
-      if (live) return REC_DEFS.map(([key,why]) => ({key, label: profileLabel(key), why:live.onRecommend ? why : '추천 배치 준비 중', span: initial()}));
+      if (live) return REC_DEFS.map(([key, why]) => ({ key, label: profileLabel(key), why, span: { ...initial(), ...live.recs?.[key]?.span } }));
       const base = initial();
       const WID = Object.fromEntries(CARDS.map(n => [n, prototypeWindow.simRunLen(base, plans, n) - 1]));
       /* 고정한 카드는 지금 자리를 그대로 지킵니다 */
@@ -1130,7 +1154,7 @@ const LFASSET = A;
         return { key, label: profileLabel(key), why, span: best, curve: c, low: lo, lowM: c.indexOf(lo), end: c[11],
           kept: c.filter((v, m) => v >= TGT[m]).length, sum: c.reduce((s2, v) => s2 + v, 0) };
       });
-    }, [CARDS.join(), pct, mode, rip, locks, CARDS.map(n => span[n]?.[0]).join(','), live]);
+    }, [CARDS.join(), pct, mode, rip, locks, CARDS.map(n => span[n]?.[0]).join(','), live, live?.recStamp]);
     const [recPick, setRecPick] = React.useState(null);
     /* 추천 배치로 갈아탈 때 — 계산하는 동안 보여주는 화면 */
     const [recLoad, setRecLoad] = React.useState(null);
@@ -1149,8 +1173,31 @@ const LFASSET = A;
       return () => { clearTimeout(t0); clearTimeout(t); };
     }, [recSig]);
     const aiSpan = recPick != null ? RECS[recPick].span : null;
+    /* live 유형 버튼 — 받아 둔 그 유형 1등으로 판과 잠금을 통째로 바꾼다. 계산하지 않는다 (F-5) */
+    const applyLiveRec = key => {
+      const r = live?.recs?.[key];
+      if (!r) return;
+      setRecPick(REC_DEFS.findIndex(d => d[0] === key));
+      setSnapNote(null);
+      dispatchLayout({ type: 'change', layout: { span: { ...span, ...r.span }, locks: { ...r.locks } } });
+      live.onRecType?.(key);
+    };
+    /* 새 탐색 결과가 오면 고른 유형의 1등을 판에 올린다. 화면을 다시 그렸을 뿐이면 올리지 않는다 (F-4) */
+    const seenStamp = React.useRef(live?.recStamp ?? null);
+    React.useEffect(() => {
+      if (!live?.recStamp || live.recStamp === seenStamp.current) return;
+      seenStamp.current = live.recStamp;
+      const key = live.recs?.[live.recType] ? live.recType : REC_DEFS.map(d => d[0]).find(k => live.recs?.[k]);
+      if (key) applyLiveRec(key);
+    }, [live?.recStamp]);
+    const liveStale = !!live && live.recBasis != null && live.lockSignature?.({ span, locks }) !== live.recBasis;
+    const liveFree = !!live && CARDS.some(n => (live.candidates?.[n]?.length ?? 0) > 0 && !locks[n]);
+    const researchReason = !live ? null : !CARDS.some(n => (live.candidates?.[n]?.length ?? 0) > 0)
+      ? '맡긴 카드가 없어 다시 찾을 배치가 없어요.'
+      : !liveFree ? '모든 카드가 고정돼 있어요. 하나 이상 고정을 풀면 다시 찾을 수 있어요.'
+      : live.recBasis != null && !liveStale ? '카드를 옮기거나 고정을 바꾸면 다시 찾을 수 있어요.' : null;
     const applyRec = i => {
-      if (live) return;
+      if (live) return applyLiveRec(REC_DEFS[i][0]);
       setRecPick(i);
       setSpan(Object.assign({}, RECS[i].span));
       setMode(RECS[i].key);
@@ -1191,7 +1238,7 @@ const LFASSET = A;
     const RecStat = ({ r }) => (
       <span style={{ display: 'flex', flexDirection: 'column' }}>
         {[
-          ['가장 적은 잔액', (r.low > 0 ? '+' : '') + r.low.toLocaleString(undefined, {maximumFractionDigits: 4}) + '만원 · ' + WHEN_MONTHS[r.lowM], r.low < r.floor],
+          ['가장 적은 잔액', (r.low > 0 ? '+' : '') + Math.round(r.low).toLocaleString('ko-KR') + '만원 · ' + WHEN_MONTHS[r.lowM], r.low < r.floor],
           ['남기려던 만큼 남은 달', r.kept + ' / 12개월', r.kept < 12],
           ['1년 합계', r.sum.toLocaleString() + '만원', false]
         ].map(([k, v, bad], idx) => (
@@ -1211,8 +1258,9 @@ const LFASSET = A;
 
     const lanes = React.useMemo(() => {
       const rows = [];
+      /* live 는 고른 카드 순서 그대로 — 옮겨도 줄이 바뀌지 않는다 (Spec 2026-09-25-live-ripple-relative-period-and-fixed-lanes §D) */
       CARDS.filter(n => Array.isArray(span[n]) && span[n].length === 2)
-        .sort((x, y) => (span[x][0] - span[y][0]) || (span[x][1] - span[y][1]))
+        .sort((x, y) => live ? 0 : (span[x][0] - span[y][0]) || (span[x][1] - span[y][1]))
         .forEach(n => {
           /* live 는 카드마다 한 줄 — 나비효과 띠가 항상 자기 카드 바로 아래에 붙게 한다 (Spec §B) */
           let row = !live && rows.find(r => r.every(m => span[n][1] < span[m][0] || span[n][0] > span[m][1]));
@@ -1228,8 +1276,8 @@ const LFASSET = A;
     return (
       <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* 추천 배치를 계산하는 동안 — 카드가 돌며 자리를 찾는 화면 */}
-        {recLoad ? (
-          <span style={{
+        {recLoad || live?.searching ? (
+          <span role="dialog" aria-modal="true" aria-label="최적 배치 계산" style={{
             position: 'fixed', inset: 0, zIndex: 420, background: 'rgba(12,11,10,.72)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24,
             animation: 'lfFlip .2s ease both'
@@ -1296,17 +1344,19 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center' }}>
                 <span style={{ font: '700 19px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
-                  {recLoad.label}에 맞춰 배치 중
+                  {live?.searching ? '최적 배치를 찾고 있어요' : recLoad.label + '에 맞춰 배치 중'}
                 </span>
-                <span key={loadStep} style={{
+                <span key={loadStep} role="status" style={{
                   font: 'var(--fw-regular) 13px/1.6 var(--font-ui)', color: 'var(--text-muted)',
                   animation: 'lfStep .26s ease both'
                 }}>
-                  {['카드 순서를 바꿔보는 중이에요', '달마다 남는 돈을 계산하는 중이에요', '가장 좋은 배치를 고르는 중이에요'][loadStep]}
+                  {live?.searching ? live.searching.message : ['카드 순서를 바꿔보는 중이에요', '달마다 남는 돈을 계산하는 중이에요', '가장 좋은 배치를 고르는 중이에요'][loadStep]}
                 </span>
               </span>
 
-              {/* 진행 단계 */}
+              {live?.searching ? (
+                live.searching.onCancel ? <Button variant="secondary" size="sm" onClick={() => void live.searching.onCancel()}>추천 계산 취소</Button> : null
+              ) : /* 진행 단계 */ (
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {[0, 1, 2].map(k => (
                   <span key={k} style={{
@@ -1316,6 +1366,7 @@ const LFASSET = A;
                   }} />
                 ))}
               </span>
+              )}
             </span>
           </span>
         ) : null}
@@ -1340,9 +1391,9 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '18px 20px', background: '#F4F5F7', borderRadius: 14 }}>
                 {[
-                  ['가장 적은 잔액', (low > 0 ? '+' : '') + low.toLocaleString(undefined, {maximumFractionDigits: 4}) + '만원 · ' + WHEN_MONTHS[lowM], breaks > 0],
+                  ['가장 적은 잔액', (low > 0 ? '+' : '') + Math.round(low).toLocaleString('ko-KR') + '만원 · ' + WHEN_MONTHS[lowM], breaks > 0],
                   [goalUnavailable ? '목표 평가' : keepMode ? '매출의 ' + (pct || 30) + '% 남기기' : '마이너스만 막기', goalUnavailable ? '목표 자료 없음' : breaks > 0 ? breaks + '개월 부족' : '12개월 모두 지킴', !goalUnavailable && breaks > 0],
-                  ['1년 뒤 잔액', (curve[11] > 0 ? '+' : '') + curve[11].toLocaleString(undefined, {maximumFractionDigits: 4}) + '만원', false],
+                  ['1년 뒤 잔액', (curve[11] > 0 ? '+' : '') + Math.round(curve[11]).toLocaleString('ko-KR') + '만원', false],
                   ['카드', CARDS.length + '장 · 고정 ' + lockCount + '장', false]
                 ].map(([k, v, bad]) => (
                   <span key={k} style={{ display: 'flex', alignItems: 'baseline', gap: 12 }}>
@@ -1357,7 +1408,7 @@ const LFASSET = A;
 
               <span style={{ display: 'flex', gap: 8 }}>
                 <Button variant="secondary" size="lg" full onClick={() => setConfirm(false)}>더 손보기</Button>
-                <Button variant="primary" size="lg" full disabled={executionBlocked || !previewReady || !scheduleReady || ripBlocked || liveDirty || !!live?.busy || !!live?.error} onClick={() => { setConfirm(false); onNext && onNext(); }}>이 배치로 확정</Button>
+                <Button variant="primary" size="lg" full disabled={executionBlocked || !previewReady || !scheduleReady || ripBlocked || !!live?.busy || !!live?.error} onClick={() => { setConfirm(false); if (live?.onConfirm) live.onConfirm({ span, locks }); else if (onNext) onNext(); }}>이 배치로 확정</Button>
               </span>
             </span>
           </PrototypeDialog>
@@ -1372,10 +1423,11 @@ const LFASSET = A;
             </span>
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '0 0 auto' }}>
-            {live?.onSchedule && <Button variant="secondary" size="sm" disabled={liveDirty || !!live.busy} onClick={live.onSchedule}>실행 월·기간</Button>}
+            {live?.onSchedule && <Button variant="secondary" size="sm" disabled={!!live.busy} onClick={() => live.onSchedule({ span, locks })}>실행 월·기간</Button>}
             {onManageDraft && <Button variant="secondary" size="sm" onClick={onManageDraft}>초안 관리</Button>}
-            <Button variant="secondary" size="lg" icon="‹" disabled={liveDirty || !!live?.busy} onClick={onBack}>이전</Button>
-            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || !previewReady || !scheduleReady || ripBlocked || liveDirty || !!live?.busy || !!live?.error} onClick={() => setConfirm(true)}>결과 보기</Button>
+            {/* live 는 판을 초안에 올린 뒤 나간다 — 판에서 건 잠금을 이전 단계에서도 지킨다 (FR-SCN-026, OQ-060) */}
+            <Button variant="secondary" size="lg" icon="‹" disabled={!!live?.busy} onClick={live?.onBack ? () => live.onBack({ span, locks }) : onBack}>이전</Button>
+            <Button variant="primary" size="lg" trailing="›" disabled={executionBlocked || !previewReady || !scheduleReady || ripBlocked || !!live?.busy || !!live?.error} onClick={() => setConfirm(true)}>결과 보기</Button>
           </span>
         </div>
 
@@ -1395,7 +1447,7 @@ const LFASSET = A;
 
         {executionStatus}
         <span style={{ font: '400 12px/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
-          {draftName && <><strong>{draftName}</strong> · </>}{live ? (live.onSave ? (liveDirty ? '저장 전 결과 · 변경 미반영. 지금 배치를 저장한 뒤 새 미리보기를 확인해 주세요.' : '저장된 계획의 배치예요. 배치 메모와 서버 저장은 달라요.') : LIVE_REASON) : '화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.'}
+          {draftName && <><strong>{draftName}</strong> · </>}{live ? (liveDirty ? '아직 초안에 올리지 않은 배치예요. 결과 보기·다시 찾기·이전을 누르면 이 배치가 초안에 올라가요.' : '저장된 계획의 배치예요.') : '화면 확인용 예시예요. 서버에 저장되지 않아요. 배치 메모는 배치 화면을 벗어나면 사라져요.'}
         </span>
         {/* 달마다 통장에 남는 돈 — 화면 위쪽 메인 자리 */}
         <div style={{
@@ -1406,12 +1458,12 @@ const LFASSET = A;
               <span className="preview-balance-heading" style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6 }}>
                 <span style={{ font: '700 17px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>달마다 통장에 남는 돈</span>
                 <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : keepMode ? '점선은 그 달에 남기려는 돈이에요.' : '마이너스가 되면 빨갛게 표시돼요.'}
+                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.' : keepMode ? '점선은 그 달에 남기려는 돈이에요.' : '마이너스가 되면 빨갛게 표시돼요.'}
                 </span>
                 <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>단위: 만원</span>
               </span>
 
-              {previewReady ? <div className="preview-balance-scroll" role="region" aria-label="월별 예상 잔액 그래프 스크롤" tabIndex={0}><div className="preview-balance-plot">
+              {previewReady ? <div className="preview-balance-scroll" role="region" aria-label="월별 예상 잔액 그래프 스크롤" aria-busy={!!live?.previewPending} tabIndex={0} style={{ opacity: live?.previewPending || live?.previewFailed ? 0.55 : 1, transition: 'opacity .2s' }}><div className="preview-balance-plot">
               <span style={{ position: 'relative', display: 'block', height: H_CH, marginTop: 44 }}>
                 {/* 0원 선 */}
                 <span aria-hidden="true" style={{
@@ -1523,6 +1575,7 @@ const LFASSET = A;
               <span style={{ font: 'var(--fw-regular) 11px/1 var(--font-num)', color: 'var(--text-muted)' }}>{CARDS.length}장 · 고정 {lockCount}</span>
             </span>
 
+            {snapNote ? <span role="status" style={{ padding: '8px 12px', borderRadius: 12, background: '#FFFBE0', font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: '#6B5B00' }}>{snapNote}</span> : null}
             {recPick != null && diffCount ? (
               <span style={{
                 display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: 12,
@@ -1531,7 +1584,7 @@ const LFASSET = A;
                 <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
                   {RECS[recPick].label}안과 {diffCount}곳 달라요. 점선이 추천 위치예요.
                 </span>
-                <button type="button" onClick={() => applyRec(recPick)} style={{
+                <button type="button" disabled={!!live && !liveEditable} onClick={() => applyRec(recPick)} style={{
                   all: 'unset', cursor: 'pointer', whiteSpace: 'nowrap',
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-title)', textDecoration: 'underline'
                 }}>되돌리기</button>
@@ -1608,7 +1661,7 @@ const LFASSET = A;
             <span style={{ display: 'flex', alignItems: 'flex-start', gap: 7, padding: '11px 12px', background: '#F4F5F7', borderRadius: 12 }}>
               <span style={{ display: 'inline-flex', flex: '0 0 auto', marginTop: 1, color: 'var(--brand)' }}>{prototypeWindow.lineIcon('lock', 13)}</span>
               <span style={{ font: 'var(--fw-regular) 11px/1.6 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>
-                고정한 카드는 다시 배치해도 그 자리에 남아요.
+                {live ? '옮긴 카드는 자동으로 고정돼요. 고정한 카드는 다시 찾아도 그 자리에 남아요.' : '고정한 카드는 다시 배치해도 그 자리에 남아요.'}
               </span>
             </span>
           </div>
@@ -1626,7 +1679,7 @@ const LFASSET = A;
             <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>AI 추천 배치</span>
-                {recFresh ? (
+                {recFresh && !live ? (
                   <span style={{
                     display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap', boxSizing: 'border-box',
                     padding: '4px 9px', borderRadius: 999, background: '#FFFBE0',
@@ -1635,7 +1688,7 @@ const LFASSET = A;
                   }}>방금 다시 계산했어요</span>
                 ) : (
                   <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {live ? (live.onRecommend ? '허용한 시작 달 안에서 추천을 확인하고 반영해요' : '추천 배치는 아직 준비 중이에요') : '배치를 고치면 바로 다시 계산해요'}
+                    {live ? '계산해 둔 유형별 1등을 바로 보여줘요' : '배치를 고치면 바로 다시 계산해요'}
                   </span>
                 )}
               </span>
@@ -1651,7 +1704,7 @@ const LFASSET = A;
                   font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: future.length ? 'var(--text-body)' : 'var(--ink-300)'
                 }}>다시 실행</button>
 
-                <button type="button" onClick={() => live?.onSave ? live.onSave({span,locks}) : save()} disabled={!!live && (!liveEditable || !liveDirty)} title={live ? "편집한 배치를 서버 초안에 저장해요." : "현재 화면에서만 쓸 배치 메모를 남겨요"}
+                <button type="button" onClick={save} disabled={!!live && !liveEditable} title={live ? '지금 판을 버전으로 남겨요. 이 브라우저에만 보관돼요.' : '현재 화면에서만 쓸 배치 메모를 남겨요'}
                   onMouseDown={e => { e.currentTarget.style.transform = 'translateY(3px)'; e.currentTarget.style.boxShadow = '0 1px 0 var(--brand-deep)'; }}
                   onMouseUp={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
                   onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 0 var(--brand-deep), 0 8px 16px rgba(232,68,44,.24)'; }}
@@ -1676,7 +1729,7 @@ const LFASSET = A;
               {RECS.map((r, i) => {
                 const on = recPick === i;
                 return (
-                  <button type="button" key={r.key} disabled={!!live && (!previewReady || !scheduleReady || !live.onRecommend || live.busy || live.error || liveDirty)} title={live ? (liveDirty ? '먼저 지금 배치를 저장해 주세요.' : undefined) : undefined} onClick={() => live?.onRecommend ? live.onRecommend(r.key) : setRecLoad({ i: i, label: r.label })}
+                  <button type="button" key={r.key} aria-pressed={live ? on : undefined} disabled={!!live && (!live.recs?.[r.key] || !liveEditable)} title={live ? live.recReasons?.[r.key] ?? undefined : undefined} onClick={() => live ? applyLiveRec(r.key) : setRecLoad({ i: i, label: r.label })}
                     onMouseDown={e => { e.currentTarget.style.transform = 'translateY(2px)'; }}
                     onMouseUp={e => { e.currentTarget.style.transform = 'none'; }}
                     onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
@@ -1694,23 +1747,38 @@ const LFASSET = A;
                       color: on ? 'rgba(255,255,255,.7)' : 'var(--text-muted)',
                       overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
                     }}>{r.why}</span>
+                    {liveStale && live.recs?.[r.key] ? <span style={{
+                      flex: '0 0 auto', padding: '4px 8px', borderRadius: 8, whiteSpace: 'nowrap',
+                      background: on ? 'rgba(255,255,255,.16)' : '#FFFBE0', color: on ? 'var(--white)' : '#6B5B00',
+                      font: 'var(--fw-bold) 10px/1 var(--font-ui)'
+                    }}>이전 조건 추천</span> : null}
                     <span style={{
                       flex: '0 0 auto', padding: '6px 11px', borderRadius: 9, whiteSpace: 'nowrap', boxSizing: 'border-box',
                       background: on ? 'rgba(255,255,255,.16)' : '#F4F5F7',
                       color: on ? 'var(--white)' : 'var(--text-body)',
                       font: 'var(--fw-bold) 11px/1 var(--font-ui)'
-                    }}>{live?.onRecommend ? '추천 확인' : on ? '적용 중' : '적용'}</span>
+                    }}>{on ? '적용 중' : '적용'}</span>
                   </button>
                 );
               })}
             </span>
+
+            {/* live — 잠금이 바뀌었을 때만 켜지는 다시 찾기 · 막힌 이유는 글로 보인다 (Spec 2026-09-25 F-8 · F-14) */}
+            {live ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <Button variant="secondary" size="sm" disabled={!liveEditable || !!researchReason} onClick={() => live.onResearch?.({ span, locks })}>다시 최적 경우의수 찾기</Button>
+                <span role="status" style={{ flex: 1, minWidth: 0, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                  {[...new Set([researchReason, ...REC_DEFS.map(d => live.recReasons?.[d[0]])].filter(Boolean))].join(' ')}
+                </span>
+              </span>
+            ) : null}
 
             {saves.length ? (
               <span style={{
                 display: 'flex', alignItems: 'center', gap: 8,
                 paddingTop: 10, borderTop: '1px solid var(--line-soft)'
               }}>
-                <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap', flex: '0 0 auto' }}>배치 메모</span>
+                <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)', whiteSpace: 'nowrap', flex: '0 0 auto' }}>{live ? '저장한 배치' : '배치 메모'}</span>
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
                 {saves.map(sv => {
                   const on = vAct === sv.id;
@@ -1725,8 +1793,8 @@ const LFASSET = A;
                           color: on ? 'var(--white)' : 'var(--text-body)',
                           boxShadow: on ? '0 2px 0 #000' : 'inset 0 0 0 1px var(--line)',
                           font: 'var(--fw-bold) 12px/1 var(--font-ui)'
-                        }}>메모 {sv.id}</button>
-                      <button type="button" aria-label={'배치 메모 ' + sv.id + ' 삭제'}
+                        }}>{live ? '버전 ' : '메모 '}{sv.id}</button>
+                      <button type="button" aria-label={(live ? '배치 버전 ' : '배치 메모 ') + sv.id + ' 삭제'}
                         onClick={() => { dispatchLayout({ type: 'remove', id: sv.id }); setHover(null); }}
                         style={{
                           all: 'unset', cursor: 'pointer', position: 'absolute', top: 6, right: 7,
@@ -1742,6 +1810,11 @@ const LFASSET = A;
                 </span>
               </span>
             ) : null}
+            {live && (saves.length || live.versionsNote) ? (
+              <span style={{ font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                {live.versionsNote ?? '저장한 배치는 이 브라우저에만 보관돼요.'}
+              </span>
+            ) : null}
             {layout.error && <span role="alert" style={{ fontSize: 12 }}>{layout.error}</span>}
           </div>
 
@@ -1753,7 +1826,7 @@ const LFASSET = A;
               <span style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 14 }}>
                 <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>1년 배치</span>
                 <span id="placement-keyboard-help" style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {live && !liveEditable ? '저장된 일정이에요. 이전 단계에서 시작 달과 기간을 바꿀 수 있어요.' : '카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.'}
+                  {live && !liveEditable ? LIVE_REASON : live ? '카드를 끌면 그 자리에 고정돼요. 첫 회차 카드에서 ← → 키로도 옮길 수 있어요.' : '카드를 끌거나, 첫 회차 카드에서 ← → 키로 시작 달을 옮겨보세요.'}
                 </span>
               </span>
 
@@ -1775,7 +1848,15 @@ const LFASSET = A;
               }}>
                 {laneShown.map((lane, li) => {
                   const ripList = lane.filter(n => ripOnOf(n));
-                  const liveBands = live ? lane.flatMap(n => (live.effectBands?.[n] ?? []).map(band => ({...band,card:n}))) : [];
+                  /* live 띠는 첫 실행 기준 상대값이다 — 지금 보이는 카드 자리(끄는 중 포함)에 더해 그리고, 8월에서 자른다.
+                     1년 밖에서 시작하는 효과는 띠 대신 안내 칩 하나로 알린다 (BR-047 · Spec §C) */
+                  const liveBands = live ? lane.flatMap(n => {
+                    const a = (runsOf(shownSpan, n)[0] || [])[0];
+                    if (a == null) return [];
+                    const all = (live.effectBands?.[n] ?? []).map(band => ({ ...band, card: n, a, from: a + band.startOffset, to: Math.min(11, a + band.endOffset), clipped: a + band.endOffset > 11 }));
+                    const inside = all.filter(band => band.from <= 11);
+                    return inside.length < all.length ? [...inside, { id: 'outside', card: n, a, outside: true }] : inside;
+                  }) : [];
                   const laneH = Math.max(62, 36 + (live ? liveBands.length : ripList.length) * 24);
                   return (
                   <span key={li}
@@ -1803,7 +1884,7 @@ const LFASSET = A;
                           if (ri !== 0 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
                           e.preventDefault();
                           keyboardTarget.current = null;
-                          if (lock) return;
+                          if (lock && !live) return;
                           const [from, to] = span[n];
                           const next = Math.max(0, Math.min(11 - (to - from), from + (e.key === 'ArrowRight' ? 1 : -1)));
                           if (next === from) return;
@@ -1813,7 +1894,7 @@ const LFASSET = A;
                         }} key={n + '-' + ri}
                           onPointerDown={e => {
                             skipClick.current = false;
-                            if (e.button !== 0 || ri !== 0 || lock || (live && !liveEditable)) return;
+                            if (e.button !== 0 || ri !== 0 || (lock && !live) || (live && !liveEditable)) return;
                             const col = e.currentTarget.parentElement.getBoundingClientRect().width / 12;
                             if (!(col > 0)) return;
                             pointerDrag.current = { card: n, x: e.clientX, from: span[n][0], col, moved: false };
@@ -1847,7 +1928,7 @@ const LFASSET = A;
                             left: 'calc(' + (a / 12) * 100 + '% + 2px)',
                             width: 'calc(' + ((b - a + 1) / 12) * 100 + '% - 4px)',
                             display: 'flex', alignItems: 'center', gap: 6, padding: '0 11px', boxSizing: 'border-box',
-                            cursor: lock ? 'default' : ri === 0 ? 'grab' : 'pointer', borderRadius: 8,
+                            cursor: lock && !live ? 'default' : ri === 0 ? 'grab' : 'pointer', borderRadius: 8,
                             background: lock ? 'var(--brand)' : SHADES[ri % SHADES.length],
                             boxShadow: on ? '0 0 0 2px var(--white), 0 0 0 4px var(--ink-900)' : '0 1px 3px rgba(23,21,20,.16)',
                             color: !lock && ri % 4 === 3 ? 'var(--ink-900)' : 'var(--white)',
@@ -1864,11 +1945,27 @@ const LFASSET = A;
                     })}
                     {/* live 나비효과 — 카드 첫 실행 달에서 ㄱ자 점선으로 띠까지 잇는다. 띠는 글자 폭 알약 + 기간 점선 화살표 (Spec §B) */}
                     {liveBands.map((band, index) => {
-                      const a = (runsOf(span, band.card)[0] || [band.from])[0];
+                      const a = band.a;
                       const top = 36 + index * 24;
                       const legX = ((a + 0.5) / 12) * 100;
                       const fade = band.card === sel ? 1 : 0.6;
                       const line = '1.5px dashed #C9B400';
+                      if (band.outside) return (
+                        <React.Fragment key={band.card + ':outside'}>
+                          <span aria-hidden="true" style={{ position: 'absolute', top: 30, height: top - 30, left: 'calc(' + legX + '% - 1px)', borderLeft: '1.5px dashed var(--line-strong)', pointerEvents: 'none', opacity: fade }} />
+                          <button type="button" disabled={liveEffectsBlocked} onClick={() => editLiveEffects(band.card)}
+                            aria-label={label(band.card) + ' 나비효과가 1년 밖에서 시작돼 이번 계산에서 빠져요'}
+                            style={{
+                              all: 'unset', cursor: 'pointer', position: 'absolute', zIndex: 2, top, height: 20, boxSizing: 'border-box',
+                              ...(a > 7 ? { right: 3 } : { left: 'calc(' + (a / 12) * 100 + '% + 3px)' }),
+                              display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 8px',
+                              background: '#F4F5F7', border: '1.5px dashed var(--line-strong)', borderRadius: 6, whiteSpace: 'nowrap',
+                              font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-body)', opacity: fade
+                            }}>
+                            {prototypeWindow.lineIcon('butterfly', 12)}나비효과가 1년 밖에서 시작돼 이번 계산에서 빠져요
+                          </button>
+                        </React.Fragment>
+                      );
                       return (
                         <React.Fragment key={band.card + ':' + band.id}>
                           <span aria-hidden="true" style={{ position: 'absolute', top: 30, height: (band.from > a ? top + 10 : top) - 30, left: 'calc(' + legX + '% - 1px)', borderLeft: line, pointerEvents: 'none', opacity: fade }} />
@@ -1880,7 +1977,7 @@ const LFASSET = A;
                             <span style={{ flex: '0 0 auto', width: 0, height: 0, borderTop: '4px solid transparent', borderBottom: '4px solid transparent', borderLeft: '6px solid #C9B400' }} />
                           </span>
                           <button type="button" disabled={liveEffectsBlocked} onClick={() => editLiveEffects(band.card)}
-                            aria-label={label(band.card) + ' 나비효과, ' + band.label + ', ' + WHEN_MONTHS[band.from] + '부터 ' + WHEN_MONTHS[band.to] + '까지'}
+                            aria-label={label(band.card) + ' 나비효과, ' + band.label + ', ' + WHEN_MONTHS[band.from] + '부터 ' + WHEN_MONTHS[band.to] + '까지' + (band.clipped ? ', ' + WHEN_MONTHS[band.to] + ' 이후는 계산에서 빠져요' : '')}
                             style={{
                               all: 'unset', cursor: 'pointer', position: 'absolute', zIndex: 2, top, height: 20, boxSizing: 'border-box',
                               left: 'calc(' + (band.from / 12) * 100 + '% + 3px)', display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 8px',

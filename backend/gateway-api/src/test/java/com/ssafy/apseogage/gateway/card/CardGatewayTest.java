@@ -189,6 +189,19 @@ class CardGatewayTest {
 	}
 
 	@Test
+	@DisplayName("CARD-08 저장하지 않은 배치(placements)는 본문 그대로 Simulation 에 전달된다 (Spec 2026-09-25 B-1)")
+	void previewForwardsUnsavedPlacementsUntouched() throws Exception {
+		String sent = "{\"inputVersion\":3,\"scenarioVersion\":3,\"placements\":[{\"cardId\":\"card_a\",\"executionMonth\":\"2026-11\"}]}";
+		mvc.perform(post(BASE + "/preview").contentType(MediaType.APPLICATION_JSON).content(sent)
+						.requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE, "usr_own"))
+				.andExpect(status().isOk());
+
+		assertThat(method).isEqualTo("POST");
+		assertThat(path).isEqualTo("/internal/scenarios/scn_1/preview");
+		assertThat(JSON.readTree(body)).isEqualTo(JSON.readTree(sent));
+	}
+
+	@Test
 	@DisplayName("남의 매장은 404 이고 Simulation 을 부르지 않는다 — 없는 것과 구분하지 않는다")
 	void foreignStoreNeverReachesSimulation() throws Exception {
 		mvc.perform(patch("/api/v1/businesses/biz_own/stores/str_other/scenarios/scn_1/timeline")

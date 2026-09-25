@@ -101,7 +101,7 @@ it('starts both rates empty and saves a confirmed revenue butterfly effect', asy
   const apply = screen.getByRole('button', { name: '시뮬레이션에 적용하기' })
   expect(apply).toBeDisabled()
   await user.type(screen.getByLabelText('매출 효과 비율 (%)'), '15')
-  await user.selectOptions(screen.getByLabelText('매출 효과 종료 달'), '4')
+  await user.selectOptions(screen.getByLabelText('매출 효과 기간'), '4')
   await user.click(apply)
   expect(onSave).toHaveBeenCalledWith([
     expect.objectContaining({
@@ -158,12 +158,65 @@ it('shows a dash for the total when no basis is given', async () => {
   expect(screen.getByLabelText('매출 1년 합계')).toHaveTextContent('—')
 })
 
-it('offers no start month before the first execution month', () => {
+it('asks the period relative to the card start, not as calendar months', () => {
   open()
-  const start = screen.getByLabelText('매출 효과 시작 달')
-  expect(start).toHaveValue('1')
-  expect(start.querySelectorAll('option')).toHaveLength(11)
-  expect(screen.queryByRole('option', { name: '10월' })).not.toBeInTheDocument()
+  const start = screen.getByLabelText('매출 효과 시작')
+  expect(start).toHaveValue('0')
+  expect(start.querySelectorAll('option')).toHaveLength(12)
+  expect(start.querySelector('option')).toHaveTextContent('시작한 달부터')
+  // 새 칸 기본 기간은 첫 실행 달부터 마지막 달까지의 길이다 (2026-11 ~ 2027-09).
+  expect(screen.getByLabelText('매출 효과 기간')).toHaveValue('11')
+  expect(screen.getAllByText('지금 배치로는 11월~9월')).toHaveLength(2)
+})
+
+it('saves the chosen offset and length as startOffsetMonths and durationMonths', async () => {
+  const user = userEvent.setup()
+  const { onSave } = open()
+  await user.type(screen.getByLabelText('매출 효과 비율 (%)'), '12')
+  await user.selectOptions(screen.getByLabelText('매출 효과 시작'), '2')
+  await user.selectOptions(screen.getByLabelText('매출 효과 기간'), '4')
+  expect(screen.getByText('지금 배치로는 1월~4월')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '시뮬레이션에 적용하기' }))
+  expect(onSave).toHaveBeenCalledWith([
+    expect.objectContaining({ startOffsetMonths: 2, durationMonths: 4, confirmedByUser: true }),
+  ])
+})
+
+it('does not block effects that leave the one-year window and says what is left out', async () => {
+  const user = userEvent.setup()
+  const basis: RippleBasis = {
+    twinVersion: 1,
+    months: months.map((month) => ({ month, revenue: 1_000_000, operatingExpense: 500_000 })),
+    costItems: {},
+  }
+  const { onSave } = open({ basis, card: { ...card, executionMonths: ['2027-08'] } })
+  await user.type(screen.getByLabelText('매출 효과 비율 (%)'), '10')
+  await user.selectOptions(screen.getByLabelText('매출 효과 기간'), '3')
+  expect(screen.getByText('지금 배치로는 8월~9월까지 계산돼요 · 이후는 1년 밖이라 빠져요')).toBeInTheDocument()
+  // 기간 안 두 달만 더한다.
+  expect(screen.getByLabelText('매출 1년 합계')).toHaveTextContent('+20만원')
+  await user.selectOptions(screen.getByLabelText('매출 효과 시작'), '3')
+  expect(screen.getByText('지금 배치로는 1년 밖에서 시작해 이번 계산에서 빠져요')).toBeInTheDocument()
+  expect(screen.getByLabelText('매출 1년 합계')).toHaveTextContent('—')
+  const apply = screen.getByRole('button', { name: '시뮬레이션에 적용하기' })
+  expect(apply).toBeEnabled()
+  await user.click(apply)
+  expect(onSave).toHaveBeenCalledWith([
+    expect.objectContaining({ startOffsetMonths: 3, durationMonths: 3 }),
+  ])
+})
+
+it('keeps a saved period that reaches past the window instead of shortening it', async () => {
+  const user = userEvent.setup()
+  const { onSave } = open({
+    card: { ...card, executionMonths: ['2027-08'], effects: [revenue({ startOffsetMonths: 14, durationMonths: 15 })] },
+  })
+  expect(screen.getByLabelText('매출 효과 시작')).toHaveValue('14')
+  expect(screen.getByLabelText('매출 효과 기간')).toHaveValue('15')
+  await user.click(screen.getByRole('button', { name: '시뮬레이션에 적용하기' }))
+  expect(onSave).toHaveBeenCalledWith([
+    expect.objectContaining({ startOffsetMonths: 14, durationMonths: 15 }),
+  ])
 })
 
 it('restores saved rates and keeps other butterfly effects untouched', async () => {
@@ -174,8 +227,8 @@ it('restores saved rates and keeps other butterfly effects untouched', async () 
   const effects = [direct, revenue({ resolvedBasis: { x: 1 } }), second, expense] as EditorEffect[]
   const { onSave } = open({ card: { ...card, effects } })
   expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveValue('10')
-  expect(screen.getByLabelText('매출 효과 시작 달')).toHaveValue('2')
-  expect(screen.getByLabelText('매출 효과 종료 달')).toHaveValue('3')
+  expect(screen.getByLabelText('매출 효과 시작')).toHaveValue('1')
+  expect(screen.getByLabelText('매출 효과 기간')).toHaveValue('2')
   expect(screen.getByText('적용 중')).toBeInTheDocument()
   expect(screen.getByText('다른 나비효과 2개는 그대로 유지돼요.')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: '매출 효과 비율 늘리기' }))

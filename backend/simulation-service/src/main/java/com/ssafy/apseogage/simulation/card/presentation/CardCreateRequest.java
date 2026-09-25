@@ -39,7 +39,7 @@ public record CardCreateRequest(
 	CardSnapshot toDomain(OffsetDateTime now) {
 		if (!SCHEDULE_MODES.contains(scheduleMode)) invalid();
 		var schedule = CardStorageService.schedule(scheduleMode, months(executionMonths), months(allowedMonths),
-				runDurationMonths, now);
+				runDurationMonths, Boolean.TRUE.equals(locked), now);
 		var stored = new ArrayList<com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot>();
 		for (int i = 0; i < effects.size(); i++) stored.add(effects.get(i).toDomain(i));
 		return CardSnapshot.builder()

@@ -80,7 +80,7 @@ class ScenarioPreviewPersistenceTest {
 		Map<String, Long> before = counts();
 
 		Preview result = preview.preview(new Scope(USER_ID, BUSINESS_ID, STORE_ID), SCENARIO_ID,
-				TWIN_VERSION, VERSION_NO, 7L, "req-persistence");
+				TWIN_VERSION, VERSION_NO, 7L, List.of(), "req-persistence");
 
 		// 계산은 실제로 됐다 — "아무 일도 안 일어나서 행이 안 늘었다" 가 아니다.
 		assertThat(result.resultKind()).isEqualTo("PREVIEW");

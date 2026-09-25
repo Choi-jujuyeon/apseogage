@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import {
   recommendationApi,
   type RecommendationResult,
-  type RecommendationPlan,
 } from './recommendationApi'
+import type { PlacementLayout } from './livePlacementInput'
 import { operatingPolicyInput } from './editorInput'
 import type { DraftScope } from './scenarioDraftStore'
 import type { EditorScenario } from './scenarioEditorApi'
@@ -22,13 +22,15 @@ function delay(signal: AbortSignal) {
     if (signal.aborted) abort()
   })
 }
-export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
-  const identity = JSON.stringify([
-    scope,
-    draft.scenarioId,
-    draft.scenarioVersion,
-    draft.twinVersion,
-  ])
+/**
+ * 배치 추천 탐색 (CARD-06 → JOB-01 → OPT-02).
+ *
+ * <p>`searchKey` 는 탐색 결과를 바꾸는 입력(운영 유형·카드 구성·효과)이다. 판을 초안에 올리면 초안 버전은
+ * 오르지만 이 값은 그대로라 받아 둔 1등이 남는다 (Spec 2026-09-25-placement-recommendation-flow F-3).
+ * 결과는 탐색한 순간의 판(`basis`)과 함께 둔다 — 화면은 이것으로 "이전 조건 추천" 여부를 가린다.
+ */
+export function useRecommendations(scope: DraftScope, draft: EditorScenario, searchKey: string) {
+  const identity = JSON.stringify([scope, draft.scenarioId, draft.twinVersion, searchKey])
   const active = useRef<AbortController | null>(null)
   const retry = useRef<{ fingerprint: string; key: string; jobId?: string }>()
   const [value, setValue] = useState<{
@@ -39,6 +41,7 @@ export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
     type: string
     error: string | null
     jobId?: string
+    basis?: PlacementLayout
   }>({ identity, busy: false, message: '', result: null, type: '', error: null })
   useEffect(
     () => () => {
@@ -49,13 +52,14 @@ export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
     [identity],
   )
   const current = value.identity === identity ? value : null
-  const request = async (type: string) => {
+  const request = async (type: string, basis?: PlacementLayout) => {
     if (active.current) return
     const percent = (draft.operatingPolicy?.reserveRatio ?? 0.3) * 100
     const policy = operatingPolicyInput(type, percent)
     const controller = new AbortController()
     active.current = controller
-    const fingerprint = identity + JSON.stringify(policy)
+    // 같은 조건이라도 판을 올려 초안 버전이 바뀌었으면 새 탐색이다 — 옛 Job 을 재사용하지 않는다.
+    const fingerprint = identity + draft.scenarioVersion + JSON.stringify(policy)
     if (retry.current?.fingerprint !== fingerprint)
       retry.current = { fingerprint, key: crypto.randomUUID() }
     const attempt = retry.current
@@ -67,6 +71,7 @@ export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
       error: null,
       message: '추천 배치를 계산하고 있어요.',
       jobId: attempt.jobId,
+      basis,
     })
     try {
       const a = attempt.jobId
@@ -106,7 +111,7 @@ export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
       if (!optId) throw Error('추천 결과를 확인하지 못했어요.')
       const result = await recommendationApi.result(scope, draft, optId, controller.signal)
       controller.signal.throwIfAborted()
-      setValue({ identity, busy: false, message: '', result, type, error: null })
+      setValue({ identity, busy: false, message: '', result, type, error: null, basis })
     } catch (e) {
       if (!controller.signal.aborted)
         setValue((v) => ({
@@ -146,18 +151,13 @@ export function useRecommendations(scope: DraftScope, draft: EditorScenario) {
       }))
     }
   }
-  const close = () => setValue((v) => ({ ...v, result: null, error: null }))
-  const chosen: RecommendationPlan | undefined =
-    current?.result?.plans.find((p) => p.perspective === current.type) ??
-    current?.result?.plans.find((p) => p.approval?.operatingPolicy.profileType === current.type)
   return {
     busy: current?.busy ?? false,
     message: current?.message ?? '',
     error: current?.error,
     result: current?.result,
-    chosen,
+    basis: current?.basis,
     request,
     cancel: current?.jobId ? cancel : undefined,
-    close,
   }
 }

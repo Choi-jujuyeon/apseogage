@@ -274,6 +274,31 @@ class CardEffectExpanderTest {
 	}
 
 	@Test
+	@DisplayName("평가 기간 밖에서 시작하는 나비효과는 오류 없이 계산에서 빠진다 — 아주 큰 시작 오프셋도 같다 (BR-047 · OQ-060)")
+	void rateEffectStartingPastCoverageWindowContributesNothing() {
+		for (int offset : new int[] {1, Integer.MAX_VALUE}) {
+			CardEffectSnapshot effect = base()
+					.effectId("eff_rate")
+					.effectRole("BUTTERFLY")
+					.effectType("SALES_RATE")
+					.unit("RATE")
+					.direction("IN")
+					.rate(new BigDecimal("0.10"))
+					.periodAnchor("FIRST_EXECUTION")
+					.startOffsetMonth(offset)
+					.durationMonths(3)
+					.build();
+
+			var result = CardEffectExpander.expand(
+					List.of(effect), List.of(YearMonth.of(2026, 12)), YearMonth.of(2026, 12),
+					Map.of(YearMonth.of(2026, 12), Money.of(1_000_000L)), null);
+
+			assertThat(result.entries()).isEmpty();
+			assertThat(result.unresolvedEffectIds()).isEmpty();
+		}
+	}
+
+	@Test
 	@DisplayName("ONE_TIME + LUMP_SUM 은 한 달에 전액이 유출된다")
 	void oneTimeLumpSumIsSingleEntry() {
 		CardEffectSnapshot effect = base()

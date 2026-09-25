@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.YearMonth;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -80,8 +82,11 @@ public class InternalScenarioPreviewController {
 			throw BusinessException.notFound();
 		}
 		Scope scope = new Scope(context.userId(), context.businessId(), context.storeId());
+		List<ScenarioPreviewService.PlacementOverride> placements = request.placements() == null ? List.of()
+				: request.placements().stream().map(p -> new ScenarioPreviewService.PlacementOverride(
+						p.cardId(), YearMonth.parse(p.executionMonth()))).toList();
 		return preview.preview(scope, scenarioId, request.twinVersion(), request.scenarioVersion(),
-				request.inputVersion(), traceId(requestId));
+				request.inputVersion(), placements, traceId(requestId));
 	}
 
 	private static String traceId(String value) {

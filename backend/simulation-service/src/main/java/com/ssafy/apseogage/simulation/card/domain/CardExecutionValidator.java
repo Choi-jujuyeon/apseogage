@@ -42,11 +42,8 @@ public final class CardExecutionValidator {
             issues.add(new Issue(origin == InputOrigin.LEGACY ? LEGACY_CARD_RECONFIRMATION_REQUIRED
                     : INCOMPLETE_CARD_EXISTS, "allowedMonthRangeReview"));
         }
-        var starts = checkRuns(card, baseMonth, issues);
-        for (int i = 0; i < card.effects().size(); i++) {
-            var effect = card.effects().get(i);
-            if (!Boolean.FALSE.equals(effect.enabled())) checkPeriod(effect, i, starts, issues);
-        }
+        // BR-047 · OQ-059 D3: an effect starting or running past the window is not an error — those months are not calculated.
+        checkRuns(card, baseMonth, issues);
         return List.copyOf(issues);
     }
 
@@ -58,10 +55,7 @@ public final class CardExecutionValidator {
                 "rateBasis", "effectTypeReview", "unitReview").contains(field.substring(dot + 1));
     }
 
-    private record Start(long offset, int index) {}
-
-    private static List<Start> checkRuns(CardSnapshot card, YearMonth baseMonth, Set<Issue> issues) {
-        var starts = new ArrayList<Start>();
+    private static void checkRuns(CardSnapshot card, YearMonth baseMonth, Set<Issue> issues) {
         var allowed = new HashSet<YearMonth>();
         for (var month : card.allowedMonths()) if (month.month() != null) allowed.add(month.month());
         Integer duration = card.runDurationMonths();
@@ -76,27 +70,10 @@ public final class CardExecutionValidator {
                 continue;
             }
             long offset = ChronoUnit.MONTHS.between(baseMonth, month);
-            starts.add(new Start(offset, i));
             if (offset < 0 || offset >= 12
-                    || ("AUTO_PLACED".equals(card.scheduleMode()) && !allowed.isEmpty() && !allowed.contains(month))) {
+                    // 잠근 카드는 후보 밖 달에 둘 수 있다 (BR-041, 2026-09-25) — 탐색은 잠긴 카드를 고정으로 둔다.
+                    || ("AUTO_PLACED".equals(card.scheduleMode()) && !card.locked() && !allowed.isEmpty() && !allowed.contains(month))) {
                 issues.add(new Issue(INVALID_EXECUTION_MONTHS, field));
-            }
-        }
-        starts.sort(Comparator.comparingLong(Start::offset));
-        return starts;
-    }
-
-    private static void checkPeriod(CardEffectSnapshot effect, int index, List<Start> starts, Set<Issue> issues) {
-        Integer offset = effect.startOffsetMonth(), duration = effect.durationMonths();
-        if (offset == null || duration == null || offset < 0 || duration < 1 || starts.isEmpty()) return;
-        if (!"FIRST_EXECUTION".equals(effect.periodAnchor()) && !"EACH_EXECUTION".equals(effect.periodAnchor())) return;
-        int count = "FIRST_EXECUTION".equals(effect.periodAnchor()) ? 1 : starts.size();
-        for (int i = 0; i < count; i++) {
-            // Long arithmetic avoids integer wraparound; no huge YearMonth.plusMonths or generated month lists.
-            // BR-047: a duration running past the window is not an error — those months are not calculated.
-            long from = starts.get(i).offset() + offset;
-            if (from < 0 || from >= 12) {
-                issues.add(new Issue(INVALID_EXECUTION_MONTHS, "effects[" + index + "].startOffsetMonths"));
             }
         }
     }

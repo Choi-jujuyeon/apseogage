@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api'
 import { scenarioEditorApi, type EditorScenario } from './scenarioEditorApi'
 import type { DraftScope } from './scenarioDraftStore'
+import { placementVersionsKey } from './livePlacementInput'
 
 /**
  * 저장 실패를 사용자에게 설명한다.
@@ -175,6 +176,12 @@ export function useLiveScenario(
           throw error
         }
         if (current.current === identity) creation.current = null
+        // 지운 초안의 배치 버전은 다시 쓸 곳이 없다 (Spec 2026-09-25 F-11).
+        try {
+          localStorage.removeItem(placementVersionsKey(scope, draft.scenarioId))
+        } catch {
+          /* 보관소를 못 쓰면 지울 것도 없다 */
+        }
         return null
       })
     },

@@ -622,5 +622,19 @@ class SimulationJobIntakeTest {
 			assertThat(result.status()).isEqualTo(JobStatus.QUEUED);
 			assertThat(jobs.count()).isEqualTo(1);
 		}
+
+		@Test
+		@DisplayName("효과가 12개월 계산 기간 밖에서 시작해도 422 없이 접수한다 — 그 부분은 계산에서만 빠진다 (BR-047 · OQ-060)")
+		void acceptsWhenEffectStartsPastTheWindow() {
+			var card = cardWithExecutionMonths("card_effect_outside_0001", List.of(java.time.YearMonth.of(2026, 11)));
+			card = card.toBuilder()
+					.effects(List.of(card.effects().getFirst().toBuilder().startOffsetMonth(12).build())).build();
+			cardRepository.insert(scenarioVersionId(), card, java.time.OffsetDateTime.now());
+
+			IntakeResult result = intake.accept(command("effect-outside-key"));
+
+			assertThat(result.status()).isEqualTo(JobStatus.QUEUED);
+			assertThat(jobs.count()).isEqualTo(1);
+		}
 	}
 }

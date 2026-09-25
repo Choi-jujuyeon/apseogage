@@ -104,6 +104,11 @@
 .preview-balance-table :is(th, td):first-child {
   text-align: left;
 }
+/* 배치 화면 — all: unset 버튼도 막히면 막힌 것처럼 보인다 (Spec 2026-09-25-placement-recommendation-flow F-14) */
+.placement-columns button:disabled {
+  opacity: .45 !important;
+  cursor: not-allowed !important;
+}
 .placement-columns > * {
   min-width: 0;
 }

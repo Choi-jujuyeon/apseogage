@@ -2,7 +2,7 @@ export interface Layout {
   span: Record<string, [number, number]>
   locks: Record<string, boolean>
 }
-interface Memo {
+export interface Memo {
   id: number
   basis: string
   layout: Layout
@@ -23,12 +23,13 @@ type Action =
   | { type: 'remove'; id: number }
   | { type: 'restore'; id: number; validate: (layout: Layout) => boolean }
 
-export const createLayoutHistory = (layout: Layout): LayoutHistory => ({
+/** `memos` 는 브라우저에 보관해 둔 배치 버전이다 (Spec 2026-09-25-placement-recommendation-flow F-11). */
+export const createLayoutHistory = (layout: Layout, memos: Memo[] = []): LayoutHistory => ({
   present: structuredClone(layout),
   past: [],
   future: [],
-  memos: [],
-  nextMemoId: 1,
+  memos: structuredClone(memos),
+  nextMemoId: memos.reduce((max, m) => Math.max(max, m.id), 0) + 1,
   activeMemoId: null,
   error: null,
 })

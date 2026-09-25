@@ -263,7 +263,7 @@ class OperatingProfileServiceTest {
 		setFrozenPolicy(version);
 		if (withCard) cards.insert(version, frozenRateCard(), java.time.OffsetDateTime.now());
 		var shown = preview.preview(new com.ssafy.apseogage.simulation.card.application.CardStorageService.Scope(7L, BUSINESS_ID, STORE_ID),
-				id, 18L, 1L, 1L, "frozen-preview");
+				id, 18L, 1L, 1L, java.util.List.of(), "frozen-preview");
 		var json = mapper.valueToTree(shown.goalEvaluation());
 		assertThat(json.path("monthly").size()).isEqualTo(12);
 		assertThat(json.at("/monthly/0/baselineRevenue").asLong()).isEqualTo(2_000_000);

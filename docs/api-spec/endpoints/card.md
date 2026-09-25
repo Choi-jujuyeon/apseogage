@@ -579,7 +579,7 @@ Query: `category=ALL|STAFF|FACILITY|MARKETING|FINANCE|OPERATION|EXTERNAL`, `indu
 | 422 | INVALID_EXECUTION_MONTHS | 실행 월 2개 이상·실행 월 규칙 위반 (기간 초과는 오류가 아니다 — 2026-09-25) |
 | 422 | OVERLAPPING_EFFECTS_REQUIRE_CONFIRMATION | 비용 연동/나비효과 중복. **BR-042 근거 · 판정 미구현 — 후속 이슈** (2026-09-15) |
 | 422 | LEGACY_CARD_RECONFIRMATION_REQUIRED | 구형 분모/기간 재확인 필요 |
-| 422 | CARD_LOCKED | 잠긴 카드를 자동 이동하려 함 |
+| 422 | CARD_LOCKED | 잠긴 카드의 일정을 같은 요청에 `locked` 없이 바꾸려 함. `locked` 를 함께 보내면 잠긴 카드도 옮긴다 — 잠금은 자동 이동 금지다 (2026-09-25) |
 
 ### 4. 프런트 처리
 
@@ -1289,10 +1289,20 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 | inputVersion | 편집 세션의 입력 버전. **서버는 해석하지 않고 응답에 그대로 돌려준다** — 프론트가 자기 최신 값과 다른 응답을 버려 늦게 도착한 과거 응답이 최신 그래프를 덮지 않게 한다 | integer | O | 7 |
 | scenarioVersion | 이 요청이 딛고 선 시나리오 버전. 실제 계산 버전과 다르면 `previewStatus=STALE` 이다. 없으면 대조하지 않는다 | number | X | 6 |
 | twinVersion | 기준 Twin 버전. 미지정 시 최신 확정 Twin | number | X | 18 |
+| placements | **저장하지 않은 배치.** 목록에 있는 카드만 저장된 시작 월 대신 이 달로 계산한다. 없으면 저장된 배치 그대로다. 결과를 저장하지 않는다 | Array | X | `[{}]` |
+| placements[].cardId | 이 초안의 계산 대상 카드 ID. 없는 카드·꺼 둔 카드·중복이면 `400 VALIDATION_ERROR` | String | O | `card_01JG2M7XKPZ9WY2RTBCDEF` |
+| placements[].executionMonth | 계산할 시작 월 `YYYY-MM`. 기준 12개월 밖이면 `422 INVALID_EXECUTION_MONTHS`. **후보 월 포함 여부는 보지 않는다** — 잠긴 카드는 후보 밖에 있을 수 있다(BR-041) | String | O | `2026-11` |
 
 ```json
 { "inputVersion": 7, "scenarioVersion": 6, "twinVersion": 18 }
 ```
+
+```json
+{ "inputVersion": 7, "scenarioVersion": 6, "twinVersion": 18,
+  "placements": [{ "cardId": "card_01JG2M7XKPZ9WY2RTBCDEF", "executionMonth": "2026-11" }] }
+```
+
+> **2026-09-25 추가 (Spec 2026-09-25-placement-recommendation-flow B-1).** 배치 화면에서 카드를 끌 때마다 저장하지 않고 그래프를 다시 그린다. 계산 경로는 저장된 배치와 같다 — 저장된 카드의 복사본에 시작 월만 바꿔 끼운다.
 
 > **2026-09-14 추가 (BE-044).** `inputVersion`·`scenarioVersion` 행이 없어 응답의 `inputVersion`·`previewStatus`가 돌려줄 값의 출처를 갖지 못했다 — 계약 자체의 모순이었다.
 
@@ -1411,8 +1421,9 @@ monthly는 첫 월과 현금 부족 월만 발췌했다. 실제는 12개월이�
 | status | response content |
 | --- | --- |
 | 200 | 계산 성공 |
+| 400 | `VALIDATION_ERROR` · `placements` 형식 오류, 없는·꺼 둔·중복 카드 |
 | 409 | `TWIN_NOT_READY` |
-| 422 | `INCOMPLETE_CARD_EXISTS` · `details`에 `cardId`와 누락 필드 |
+| 422 | `INCOMPLETE_CARD_EXISTS` · `details`에 `cardId`와 누락 필드 / `INVALID_EXECUTION_MONTHS` · `placements` 의 달이 기준 12개월 밖 |
 | 503 | `ENGINE_UNAVAILABLE` |
 
 ---
