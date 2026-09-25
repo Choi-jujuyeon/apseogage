@@ -72,6 +72,14 @@ class CardInputValidatorTest {
                 .allowedMonths(List.of(new CardSnapshot.AllowedMonth(java.time.YearMonth.of(2026,11),null))).build();
         assertThatThrownBy(() -> CardInputValidator.prepare(input)).isInstanceOf(BusinessException.class);
     }
+    @Test void lockedAutomaticPlacementMayStayOutsideAllowedMonths() {
+        // BR-041 (2026-09-25): 잠근 카드는 후보 밖 달에 둘 수 있다 — 다시 찾기 전 판 올리기가 400 이 되던 회귀
+        var input=card(CardStorageServiceTest.direct()).toBuilder().scheduleMode("AUTO_PLACED").locked(true)
+                .allowedMonths(List.of(new CardSnapshot.AllowedMonth(java.time.YearMonth.of(2026,11),null))).build();
+        assertThat(input.executionMonths()).isNotEmpty()
+                .noneMatch(month -> month.month().equals(java.time.YearMonth.of(2026,11)));
+        assertThatCode(() -> CardInputValidator.prepare(input)).doesNotThrowAnyException();
+    }
     @Test void rateEffectCannotCarryMoneyAndMoneyEffectCannotCarryRate() {
         var moneyAsRate=CardStorageServiceTest.direct().toBuilder().effectType("COST_RATE").build();
         assertThatThrownBy(() -> CardInputValidator.prepare(card(moneyAsRate))).isInstanceOf(BusinessException.class);
