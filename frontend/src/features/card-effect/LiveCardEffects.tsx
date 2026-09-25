@@ -1,42 +1,73 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { EditorCard, EditorEffect } from '@/features/scenario-draft/scenarioEditorApi'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { useRecommendation } from '@/features/card-library/useRecommendation'
-import { SOURCE_LABELS, type EffectSuggestion } from '@/features/card-library/recommendation'
 import './liveCardEffects.css'
-import { useCardImpact } from './useCardImpact'
-import type { CardImpactEffect } from './impactApi'
-import {
-  editableEffect,
-  isAmountExpense,
-  effectInputs,
-  storedEffects,
-  type StoredEffectInput,
-} from './storedEffects'
+import { basisAmount, rippleAmount, type RippleBasis } from './rippleBasis'
+import { editableEffect } from './storedEffects'
 
-const names: Record<string, string> = {
-  REVENUE_RATE_CHANGE: '매출 변화',
-  EXPENSE_RATE_CHANGE: '지출 변화',
-  ONE_TIME_EXPENSE: '일회성 지출',
-  RECURRING_EXPENSE: '반복 지출',
-  ONE_TIME_INCOME: '일회성 수입',
-  RECURRING_INCOME: '반복 수입',
-  SETTLEMENT_DELAY: '입금 지연',
+type Side = 'up' | 'down'
+interface SideInput {
+  /** `''` 은 미입력이며 0 과 다르다 (FR-SCN-014). */
+  pct: string
+  from: number
+  to: number
 }
-const field: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 6,
+
+/* 매출이 오르는 칸과 지출이 늘어나는 칸. 분모가 서로 다르다 (BR-034). */
+const SIDES = {
+  up: {
+    effectType: 'REVENUE_RATE_CHANGE',
+    rateBasis: 'BASELINE_REVENUE',
+    changeCause: 'USER_ESTIMATE',
+    noun: '매출',
+    heading: '매출이 늘어요',
+    unit: '기본 예상 매출의 몇 %만큼',
+    sign: '+',
+    color: 'var(--money-in)',
+    bg: '#EDF7F2',
+    edge: 'rgba(26,107,71,.18)',
+  },
+  down: {
+    effectType: 'EXPENSE_RATE_CHANGE',
+    rateBasis: 'BASELINE_OPERATING_EXPENSE',
+    changeCause: 'COST_CHANGE',
+    noun: '지출',
+    heading: '지출이 늘어요',
+    unit: '기본 예상 대상 운영비의 몇 %만큼',
+    sign: '−',
+    color: '#D92D20',
+    bg: '#FDF0EE',
+    edge: 'rgba(217,45,32,.18)',
+  },
+} as const
+const SIDE_KEYS: Side[] = ['up', 'down']
+const MAX_PCT = 60
+const note: CSSProperties = {
   font: 'var(--fw-regular) 12px/1.5 var(--font-ui)',
+  color: 'var(--text-muted)',
 }
-const button: CSSProperties = {
-  border: '1px solid var(--line)',
-  borderRadius: 8,
-  padding: '10px 16px',
-  background: 'var(--white)',
-  color: 'var(--text-title)',
-  cursor: 'pointer',
-}
+const monthLabel = (month: string) => Number(month.slice(5, 7)) + '월'
+const Wing = ({ size, color }: { size: number; color: string }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ flex: '0 0 auto' }}>
+    <g fill="none" stroke={color} strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">
+      <path d="M12 8v9" />
+      <path d="M12 9C9.6 4.6 4 3.6 3.2 7.4c-.8 3.8 3.4 5 4.4 5.6-2 .3-4 1.6-3.4 3.6.7 2.2 5.8 1.6 7.8-3.6" />
+      <path d="M12 9c2.4-4.4 8-5.4 8.8-1.6.8 3.8-3.4 5-4.4 5.6 2 .3 4 1.6 3.4 3.6-.7 2.2-5.8 1.6-7.8-3.6" />
+    </g>
+  </svg>
+)
+
+/** 칸에 올릴 저장 효과. 같은 칸 효과가 여럿이면 첫 번째만 — 합치지 않는다 (BR-042). */
+const sideIndex = (effects: EditorEffect[], side: Side) =>
+  effects.findIndex(
+    (effect) =>
+      editableEffect(effect) &&
+      effect.effectType === SIDES[side].effectType &&
+      effect.direction === 'INCREASE' &&
+      effect.valueUnit === 'RATE' &&
+      effect.rateBasis === SIDES[side].rateBasis,
+  )
 
 /** Saved-card variant of the prototype ripple dialog. All writes use the caller's CARD-03/ETag. */
 export function LiveCardEffects({
@@ -44,6 +75,7 @@ export function LiveCardEffects({
   months,
   scope,
   twinVersion,
+  basis,
   busy,
   onSave,
   onClose,
@@ -53,31 +85,44 @@ export function LiveCardEffects({
   months: string[]
   scope: { businessId: string; storeId: string }
   twinVersion: number
+  /** 1년 합계 어림값의 분모. 모르면 `null` 이고 금액 대신 `—` 를 보여준다. */
+  basis?: RippleBasis | null
   busy: boolean
   onSave: (effects: EditorEffect[]) => Promise<boolean>
   onClose: () => void
   onReload?: () => void
 }) {
-  const [effects, setEffects] = useState(card.effects)
-  const [inputs, setInputs] = useState(() => effectInputs(card.effects))
+  const starts = card.executionMonths.map((month) => months.indexOf(month))
+  const first = starts.length && starts.every((start) => start >= 0) ? Math.min(...starts) : -1
+  const index = { up: sideIndex(card.effects, 'up'), down: sideIndex(card.effects, 'down') }
+  const [inputs, setInputs] = useState<Record<Side, SideInput>>(() => {
+    const read = (side: Side): SideInput => {
+      const saved = card.effects[index[side]]
+      const offset = typeof saved?.startOffsetMonths === 'number' ? saved.startOffsetMonths : 0
+      const from = Math.min(Math.max(first, first + offset), months.length - 1)
+      const to =
+        typeof saved?.durationMonths === 'number'
+          ? Math.min(from + saved.durationMonths - 1, months.length - 1)
+          : months.length - 1
+      return {
+        pct: saved?.value == null ? '' : String(Number((saved.value * 100).toFixed(4))),
+        from,
+        to: Math.max(from, to),
+      }
+    }
+    return { up: read('up'), down: read('down') }
+  })
   const [error, setError] = useState<string | null>(null)
-  const edit = (index: number, patch: Partial<StoredEffectInput>) => {
-    setInputs((current) =>
-      current.map((input, i) => (i === index ? { ...input, confirmed: false, ...patch } : input)),
-    )
+  const edit = (side: Side, patch: Partial<SideInput>) => {
+    setInputs((current) => ({ ...current, [side]: { ...current[side], ...patch } }))
     setError(null)
   }
-  let confirmed: EditorEffect[] = []
-  try {
-    confirmed = storedEffects({ ...card, effects }, inputs, months)
-  } catch {
-    /* Incomplete input cannot be summarized. */
-  }
+
   const advice = useRecommendation({
     context: { ...scope, twinVersion },
     presetId: card.presetId,
     title: card.title,
-    directEffects: effects
+    directEffects: card.effects
       .filter((effect) => effect.effectRole === 'DIRECT' && effect.enabled)
       .map((effect) => ({
         effectType: effect.effectType,
@@ -85,91 +130,286 @@ export function LiveCardEffects({
         rateBasis: typeof effect.rateBasis === 'string' ? effect.rateBasis : null,
       })),
   })
-  // CARD-09 cannot carry payment terms; never describe an installment plan as a lump sum.
-  const hasInstallment = confirmed.some(
-    (effect) =>
-      effect.enabled &&
-      isAmountExpense(effect) &&
-      typeof effect.paymentTerms === 'object' &&
-      effect.paymentTerms !== null &&
-      'mode' in effect.paymentTerms &&
-      effect.paymentTerms.mode === 'INSTALLMENT',
-  )
-  const impact = useCardImpact({
-    context: scope,
-    card: card.title,
-    effects: (hasInstallment ? [] : confirmed)
-      .filter((effect) => effect.enabled && effect.confirmedByUser)
-      .map(
-        (effect) =>
-          ({
-            effectRole: effect.effectRole,
-            effectType: effect.effectType,
-            enabled: true,
-            inputMode: effect.inputMode,
-            value: effect.value ?? undefined,
-            valueUnit: effect.valueUnit,
-            direction: effect.direction,
-            valueOperation:
-              typeof effect.valueOperation === 'string' ? effect.valueOperation : undefined,
-            rateBasis: typeof effect.rateBasis === 'string' ? effect.rateBasis : undefined,
-            recurrence: typeof effect.recurrence === 'string' ? effect.recurrence : undefined,
-            startOffsetMonths:
-              typeof effect.startOffsetMonths === 'number' ? effect.startOffsetMonths : undefined,
-            durationMonths:
-              typeof effect.durationMonths === 'number' ? effect.durationMonths : undefined,
-          }) satisfies CardImpactEffect,
-      ),
-    months: card.executionMonths,
-    scheduleMode: card.scheduleMode === 'AUTO_PLACED' ? 'AUTO_PLACED' : 'USER_SELECTED',
-  })
-  const add = (suggestion?: EffectSuggestion, manualType = 'REVENUE_RATE_CHANGE') => {
-    const type = suggestion?.effectType ?? manualType
-    const effect: EditorEffect = {
-      effectRole: 'BUTTERFLY',
-      effectType: type,
-      enabled: true,
-      inputMode: 'DIRECT',
-      value: null,
-      valueUnit: type.endsWith('_RATE_CHANGE')
-        ? 'RATE'
-        : type === 'SETTLEMENT_DELAY'
-          ? 'DAY'
-          : 'KRW',
-      direction: suggestion?.direction ?? 'INCREASE',
-      rateBasis:
-        suggestion?.rateBasis ??
-        (type === 'EXPENSE_RATE_CHANGE'
-          ? 'BASELINE_OPERATING_EXPENSE'
-          : type === 'REVENUE_RATE_CHANGE'
-            ? 'BASELINE_REVENUE'
-            : null),
-      periodAnchor: 'FIRST_EXECUTION',
-      startOffsetMonths: null,
-      durationMonths: null,
-      confirmedByUser: false,
-      source: suggestion ? 'AI_SUGGESTION' : 'USER_INPUT',
-      scope: { type: 'STORE', referenceKey: null },
-      valueOperation: 'DELTA',
-      recurrence: type.startsWith('RECURRING') ? 'MONTHLY' : 'NONE',
-      changeCause: type.includes('EXPENSE') ? 'COST_CHANGE' : 'USER_ESTIMATE',
+  const { request, unavailable } = advice
+  useEffect(() => {
+    /* 카드를 열면 한 번 묻는다. key={cardId} 로 카드마다 새로 마운트된다. */
+    if (!unavailable) void request()
+  }, [request, unavailable])
+
+  const blocked = first < 0
+  const empty = SIDE_KEYS.every((side) => inputs[side].pct === '')
+  const kept = card.effects.filter(
+    (effect, i) => effect.effectRole === 'BUTTERFLY' && i !== index.up && i !== index.down,
+  ).length
+  const applied = SIDE_KEYS.some((side) => card.effects[index[side]]?.enabled)
+
+  /** 1년 합계 어림값(원). 분모나 비율을 모르면 `null` — 0 으로 메우지 않는다. */
+  const total = (side: Side) => {
+    const input = inputs[side]
+    if (input.pct === '' || blocked) return null
+    let sum = 0
+    for (let m = input.from; m <= input.to; m++) {
+      const row = basis ? basis.months.findIndex((b) => b.month === months[m]) : -1
+      const won = rippleAmount(
+        row < 0 ? null : basisAmount(basis ?? null, row, SIDES[side].rateBasis),
+        Number(input.pct),
+      )
+      if (won == null) return null
+      sum += won
     }
-    setEffects((current) => [...current, effect])
-    setInputs((current) => [...current, ...effectInputs([effect])])
+    return sum
+  }
+
+  /* CARD-03 은 배열을 통째로 바꾼다. 두 칸 밖의 효과는 그대로 싣는다. */
+  const payload = (apply: boolean): EditorEffect[] => {
+    const out = card.effects.map((effect) => {
+      const { resolvedBasis: _basis, resolvedPeriod: _period, ...original } = effect
+      return original as EditorEffect
+    })
+    for (const side of SIDE_KEYS) {
+      const i = index[side]
+      const input = inputs[side]
+      if (!apply || input.pct === '') {
+        if (i >= 0) out[i] = { ...out[i]!, enabled: false }
+        continue
+      }
+      const fields = {
+        enabled: true,
+        value: Number((Number(input.pct) / 100).toFixed(6)),
+        startOffsetMonths: input.from - first,
+        durationMonths: input.to - input.from + 1,
+        // 누르는 순간이 사장님 확정이다 (FR-SCN-014 · BR-042).
+        confirmedByUser: true,
+      }
+      if (i >= 0) out[i] = { ...out[i]!, ...fields }
+      else
+        out.push({
+          effectRole: 'BUTTERFLY',
+          effectType: SIDES[side].effectType,
+          inputMode: 'DIRECT',
+          valueUnit: 'RATE',
+          direction: 'INCREASE',
+          rateBasis: SIDES[side].rateBasis,
+          periodAnchor: 'FIRST_EXECUTION',
+          source: 'USER_INPUT',
+          scope: { type: 'STORE', referenceKey: null },
+          valueOperation: 'DELTA',
+          recurrence: 'NONE',
+          changeCause: SIDES[side].changeCause,
+          ...fields,
+        })
+    }
+    return out
   }
   const close = () => {
     if (!busy) onClose()
   }
-  const save = async () => {
+  const save = async (apply: boolean) => {
+    if (!apply && index.up < 0 && index.down < 0) return onClose()
     try {
-      const payload = storedEffects({ ...card, effects }, inputs, months)
-      if (await onSave(payload)) onClose()
+      if (await onSave(payload(apply))) onClose()
       else
         setError('저장하지 못했어요. 입력은 유지했어요. 최신 초안을 확인한 뒤 다시 시도해 주세요.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '입력을 확인해 주세요.')
     }
   }
+
+  const renderSide = (side: Side) => {
+    const s = SIDES[side]
+    const input = inputs[side]
+    const off = busy || blocked
+    const sum = total(side)
+    const pct = input.pct === '' ? null : Number(input.pct)
+    const bump = (label: string, disabled: boolean, next: () => number) => (
+      <button
+        type="button"
+        disabled={off || disabled}
+        aria-label={s.noun + ' 효과 비율 ' + (label === '+' ? '늘리기' : '줄이기')}
+        onClick={() => edit(side, { pct: String(next()) })}
+        style={{
+          all: 'unset',
+          cursor: off || disabled ? 'default' : 'pointer',
+          flex: '0 0 auto',
+          width: 32,
+          height: 32,
+          borderRadius: 999,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: disabled ? '#F4F5F7' : 'var(--white)',
+          border: '1px solid ' + (disabled ? 'transparent' : s.edge),
+          font: 'var(--fw-bold) 16px/1 var(--font-ui)',
+          color: disabled ? 'var(--ink-300)' : 'var(--text-title)',
+        }}
+      >
+        {label}
+      </button>
+    )
+    const monthPick = (label: string, value: number, min: number, onPick: (m: number) => void) => (
+      <select
+        aria-label={s.noun + ' 효과 ' + label}
+        value={value}
+        disabled={off}
+        onChange={(event) => onPick(Number(event.target.value))}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          appearance: 'none',
+          textAlign: 'center',
+          padding: '10px 8px',
+          borderRadius: 10,
+          border: '1px solid ' + s.edge,
+          boxSizing: 'border-box',
+          background: 'var(--white)',
+          color: 'var(--text-title)',
+          font: 'var(--fw-bold) 13px/1 var(--font-ui)',
+        }}
+      >
+        {months.map((month, k) =>
+          k < min ? null : (
+            <option key={month} value={k}>
+              {monthLabel(month)}
+            </option>
+          ),
+        )}
+      </select>
+    )
+    return (
+      <div
+        key={side}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+          padding: 20,
+          borderRadius: 18,
+          boxSizing: 'border-box',
+          background: s.bg,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span
+              aria-hidden="true"
+              style={{ width: 7, height: 7, borderRadius: 999, background: s.color }}
+            />
+            <span style={{ font: 'var(--fw-bold) 12px/1 var(--font-ui)', color: s.color }}>
+              {s.heading}
+            </span>
+          </span>
+          <span
+            aria-label={s.noun + ' 1년 합계'}
+            style={{
+              font: '700 30px/1.05 var(--font-num)',
+              fontVariantNumeric: 'tabular-nums',
+              letterSpacing: '-.02em',
+              color: s.color,
+            }}
+          >
+            {sum == null
+              ? '—'
+              : (side === 'up' ? '+' : '-') +
+                Math.round(sum / 10_000).toLocaleString('ko-KR') +
+                '만원'}
+          </span>
+          {!blocked && (
+            <span style={{ ...note, fontSize: 11 }}>
+              1년 합계 · {monthLabel(months[input.from]!)}~{monthLabel(months[input.to]!)}
+            </span>
+          )}
+        </div>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            paddingTop: 16,
+            borderTop: '1px solid ' + s.edge,
+          }}
+        >
+          <span style={{ ...note, fontSize: 11 }}>{s.unit}</span>
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: 4,
+              borderRadius: 12,
+              background: 'var(--white)',
+              border: '1px solid ' + s.edge,
+            }}
+          >
+            {bump('−', pct == null || pct <= 0, () => Math.max(0, pct! - 1))}
+            <span
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                font: 'var(--fw-bold) 18px/1 var(--font-num)',
+                fontVariantNumeric: 'tabular-nums',
+                color: s.color,
+              }}
+            >
+              <span aria-hidden="true">{s.sign}</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                disabled={off}
+                value={input.pct}
+                placeholder="—"
+                aria-label={s.noun + ' 효과 비율 (%)'}
+                onChange={(event) => {
+                  const text = event.target.value.trim()
+                  if (text === '') edit(side, { pct: '' })
+                  else if (/^\d{1,2}$/.test(text))
+                    edit(side, { pct: String(Math.min(MAX_PCT, Number(text))) })
+                }}
+                style={{
+                  width: 44,
+                  minWidth: 0,
+                  textAlign: 'center',
+                  padding: 0,
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  font: 'inherit',
+                  color: 'inherit',
+                }}
+              />
+              <span aria-hidden="true">%</span>
+            </span>
+            {bump('+', pct != null && pct >= MAX_PCT, () =>
+              pct == null ? 1 : Math.min(MAX_PCT, pct + 1),
+            )}
+          </span>
+          <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+            <span style={{ ...note, flex: 1, fontSize: 11 }}>효과가 이어지는 기간</span>
+            {!blocked && (
+              <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-body)' }}>
+                {input.to - input.from + 1}달
+              </span>
+            )}
+          </span>
+          {!blocked && (
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {monthPick('시작 달', input.from, first, (m) =>
+                edit(side, { from: m, to: Math.max(m, input.to) }),
+              )}
+              <span style={note}>~</span>
+              {monthPick('종료 달', input.to, input.from, (m) => edit(side, { to: m }))}
+            </span>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  const status = advice.state.status
   return (
     <PrototypeDialog
       label={card.title + '을 하면 따라오는 일'}
@@ -202,358 +442,154 @@ export function LiveCardEffects({
         }}
       >
         <div className="ripple-heading" style={{ display: 'flex', gap: 12, alignItems: 'start' }}>
-          <div style={{ flex: 1 }}>
-            <span
-              style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}
-            >
-              나비효과 <span className="live-ripple-badge">{inputs.some((input, index) => effects[index]?.effectRole === 'BUTTERFLY' && input.enabled) ? '적용 중' : '적용 안 함'}</span>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Wing size={15} color="#4A3E00" />
+              <span style={{ font: 'var(--fw-bold) 11px/1 var(--font-ui)', color: 'var(--text-muted)' }}>
+                나비효과
+              </span>
+              <span
+                style={{
+                  padding: '3px 8px',
+                  borderRadius: 999,
+                  background: applied ? '#FAE100' : '#F4F5F7',
+                  border: '1px solid ' + (applied ? '#C9B400' : 'var(--line)'),
+                  font: 'var(--fw-bold) 10px/1.3 var(--font-ui)',
+                  color: applied ? 'var(--text-title)' : 'var(--text-muted)',
+                }}
+              >
+                {applied ? '적용 중' : '적용 안 함'}
+              </span>
             </span>
-            <PrototypeDialogTitle style={{ margin: '8px 0', font: '700 20px/1.35 var(--font-ui)' }}>
+            <PrototypeDialogTitle style={{ margin: 0, font: '700 20px/1.35 var(--font-ui)' }}>
               {card.title}을 하면 따라오는 일
             </PrototypeDialogTitle>
-            <p style={{ ...field, margin: 0 }}>
-              따라오는 매출과 지출을 직접 정해서 시뮬레이션에 적용해보세요.
-            </p>
+            <span style={note}>따라오는 매출과 지출을 직접 정해서 시뮬레이션에 적용해보세요.</span>
           </div>
-          <button className="live-ripple-close" style={button} disabled={busy} aria-label="닫기" onClick={close}>
+          <button className="live-ripple-close" disabled={busy} aria-label="닫기" onClick={close}>
             ×
           </button>
         </div>
-        <section className="live-ripple-advice">
-          <strong>이 카드를 하면 따라올 수 있는 일</strong>
-          <button
-            style={button}
-            disabled={busy || advice.unavailable || advice.state.status === 'REQUESTING'}
-            onClick={() => void advice.request()}
-          >
-            AI 추천 확인
-          </button>
-          {advice.state.basis && (
-            <small>
-              근거 버전 {advice.state.basis.twinVersion} · {advice.state.basis.dataAsOf}
-            </small>
+
+        {/* 따라올 수 있는 일 — CARD-10 정성 추천. 보여주기만 하고 값·기간은 직접 정한다 (FR-SCN-014).
+            출처 꼬리표는 사용자 결정으로 표시하지 않는다 (Spec 2026-09-25 §요구사항과 차이). */}
+        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <strong style={{ font: 'var(--fw-bold) 13px/1 var(--font-ui)', color: 'var(--text-title)' }}>
+            이 카드를 하면 따라올 수 있는 일
+          </strong>
+          {status === 'REQUESTING' && (
+            <span role="status" style={note}>
+              추천을 확인하고 있어요.
+            </span>
           )}
-          {advice.state.status === 'AVAILABLE' &&
-            advice.state.suggestions.map((suggestion) => (
-              <div key={suggestion.suggestionId}>
-                <button
-                  style={button}
-                  disabled={busy || suggestion.effectType === 'SETTLEMENT_DELAY'}
-                  onClick={() => add(suggestion)}
-                >
-                  {suggestion.title} 추가
-                </button>
-                {suggestion.effectType === 'SETTLEMENT_DELAY' && (
-                  <small>입금 지연은 서버 저장·계산 지원 전까지 추가할 수 없어요.</small>
-                )}
-                <p>{suggestion.reason}</p>
-                <small>
-                  {suggestion.sourceRefs
-                    .map((ref) => SOURCE_LABELS[ref.type] + (ref.label ? ' · ' + ref.label : ''))
-                    .join(' · ')}
-                </small>
-                {suggestion.limitations.map((text, index) => (
-                  <p key={index}>{text}</p>
-                ))}
-              </div>
-            ))}
-          {(advice.unavailable || advice.state.status.startsWith('UNAVAILABLE')) && (
-            <p role="status">추천을 확인할 수 없어요. 효과는 직접 입력할 수 있어요.</p>
-          )}
-          {advice.state.status === 'STALE' && (
-            <p role="status">입력이 달라졌어요. 추천을 다시 확인해 주세요.</p>
-          )}
-          <button style={button} disabled={busy} onClick={() => add()}>
-            매출 효과 직접 추가
-          </button>
-          <button
-            style={button}
-            disabled={busy}
-            onClick={() => add(undefined, 'EXPENSE_RATE_CHANGE')}
-          >
-            지출 효과 직접 추가
-          </button>
-          {advice.state.limitations.map((text, index) => (
-            <small key={index}>{text}</small>
-          ))}
-          <button style={button} disabled={busy} onClick={() => add(undefined, 'ONE_TIME_EXPENSE')}>
-            일회성 지출 직접 추가
-          </button>
-          <button
-            style={button}
-            disabled={busy}
-            onClick={() => add(undefined, 'RECURRING_EXPENSE')}
-          >
-            반복 지출 직접 추가
-          </button>
-        </section>
-        <div className="ripple-sides" style={{ display: 'flex', gap: 12 }}>
-          {[true, false].map((positive) => (
-            <div
-              key={String(positive)}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-                padding: 14,
-                borderRadius: 14,
-                background: positive ? '#EDF7F2' : '#FDF0EE',
-              }}
-            >
-              <strong
-                style={{
-                  color: positive ? 'var(--money-in)' : '#D92D20',
-                  font: 'var(--fw-bold) 13px/1.4 var(--font-ui)',
-                }}
+          {status === 'UNAVAILABLE_AI' && (
+            <span role="status" style={note}>
+              지금은 추천을 만들지 못했어요. 직접 입력해도 되고,{' '}
+              <button
+                type="button"
+                onClick={() => void request()}
+                style={{ all: 'unset', cursor: 'pointer', textDecoration: 'underline' }}
               >
-                {positive ? '좋은 쪽으로 따라오는 일' : '주의할 점'}
-              </strong>
-              {!effects.some((effect, index) => effect.effectRole === 'BUTTERFLY' &&
-                ((effect.effectType.includes('INCOME') || effect.effectType === 'REVENUE_RATE_CHANGE') ===
-                  (inputs[index]!.direction === 'INCREASE')) === positive) &&
-                <p className="live-ripple-empty">{positive ? '늘어나는 매출이나 줄어드는 비용을 추가해 보세요.' : '추가로 드는 비용이나 줄어드는 매출을 함께 살펴보세요.'}</p>}
-              {effects.map(
-                (effect, index) =>
-                  effect.effectRole === 'BUTTERFLY' &&
-                  ((effect.effectType.includes('INCOME') ||
-                    effect.effectType === 'REVENUE_RATE_CHANGE') ===
-                    (inputs[index]!.direction === 'INCREASE')) ===
-                    positive && (
-                    <fieldset
-                      key={effect.effectId ?? index}
-                      disabled={busy}
+                다시 시도
+              </button>
+              해도 돼요.
+            </span>
+          )}
+          {(unavailable || status === 'UNAVAILABLE_BASIS') && (
+            <span role="status" style={note}>
+              매장 기준 정보를 확인할 수 없어요. 비율은 계속 직접 입력할 수 있어요.
+            </span>
+          )}
+          {advice.state.suggestions.length > 0 && (
+            <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
+              {advice.state.suggestions.map((suggestion) => {
+                const good =
+                  (suggestion.effectType === 'REVENUE_RATE_CHANGE' ||
+                    suggestion.effectType.endsWith('_INCOME')) ===
+                  (suggestion.direction === 'INCREASE')
+                return (
+                  <li
+                    key={suggestion.suggestionId}
+                    title={suggestion.reason}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      background: good ? '#EDF7F2' : '#FDF0EE',
+                      font: 'var(--fw-regular) 12px/1.3 var(--font-ui)',
+                      color: 'var(--text-body)',
+                    }}
+                  >
+                    <span
+                      aria-label={good ? '좋은 쪽' : '주의'}
                       style={{
-                        border: '1px solid var(--line)',
-                        borderRadius: 10,
-                        padding: 16,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 12,
+                        font: 'var(--fw-bold) 12px/1.3 var(--font-num)',
+                        color: good ? 'var(--money-in)' : '#D92D20',
                       }}
                     >
-                      <legend>{names[effect.effectType] ?? effect.effectType}</legend>
-                      {!editableEffect(effect) ? (
-                        <p>이 효과의 고급 설정은 그대로 보존돼요.</p>
-                      ) : (
-                        <>
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={inputs[index]!.enabled}
-                              onChange={(event) =>
-                                edit(index, {
-                                  enabled: event.target.checked,
-                                  confirmed: inputs[index]!.confirmed,
-                                })
-                              }
-                            />{' '}
-                            적용
-                          </label>
-                          <fieldset
-                            disabled={!inputs[index]!.enabled}
-                            style={{
-                              border: 0,
-                              padding: 0,
-                              display: 'grid',
-                              gridTemplateColumns: 'repeat(2,minmax(0,1fr))',
-                              gap: 12,
-                            }}
-                          >
-                            <label style={field}>
-                              {names[effect.effectType]} 값 (
-                              {effect.valueUnit === 'RATE'
-                                ? '%'
-                                : effect.valueUnit === 'DAY'
-                                  ? '일'
-                                  : '원'}
-                              )
-                              <input
-                                inputMode="decimal"
-                                value={inputs[index]!.value}
-                                onChange={(event) => edit(index, { value: event.target.value })}
-                              />
-                            </label>
-                            <label style={field}>
-                              방향
-                              <select
-                                value={inputs[index]!.direction}
-                                onChange={(event) =>
-                                  edit(index, {
-                                    direction: event.target.value as StoredEffectInput['direction'],
-                                  })
-                                }
-                              >
-                                <option value="INCREASE">증가</option>
-                                <option value="DECREASE">감소</option>
-                              </select>
-                            </label>
-                            {effect.valueUnit === 'RATE' && (
-                              <label style={field}>
-                                기준
-                                <select
-                                  value={inputs[index]!.rateBasis}
-                                  onChange={(event) =>
-                                    edit(index, { rateBasis: event.target.value })
-                                  }
-                                >
-                                  <option value="">선택</option>
-                                  {effect.effectType !== 'EXPENSE_RATE_CHANGE' && (
-                                    <option value="BASELINE_REVENUE">기본 예상 매출</option>
-                                  )}
-                                  {effect.effectType !== 'REVENUE_RATE_CHANGE' && (
-                                    <option value="BASELINE_OPERATING_EXPENSE">
-                                      기본 예상 운영비
-                                    </option>
-                                  )}
-                                </select>
-                              </label>
-                            )}
-                            {isAmountExpense(effect) && (
-                              <>
-                                <label style={field}>
-                                  결제 방식
-                                  <select
-                                    value={inputs[index]!.paymentMode}
-                                    onChange={(event) =>
-                                      edit(index, { paymentMode: event.target.value })
-                                    }
-                                  >
-                                    <option value="">선택해 주세요</option>
-                                    <option value="LUMP_SUM">
-                                      {effect.effectType === 'RECURRING_EXPENSE'
-                                        ? '매월 일시불'
-                                        : '일시불'}
-                                    </option>
-                                    {effect.effectType === 'ONE_TIME_EXPENSE' && (
-                                      <option value="INSTALLMENT">분할 납부</option>
-                                    )}
-                                  </select>
-                                </label>
-                                {inputs[index]!.paymentMode === 'INSTALLMENT' && (
-                                  <>
-                                    <label style={field}>
-                                      납부 기간 (개월)
-                                      <input
-                                        inputMode="numeric"
-                                        value={inputs[index]!.installmentMonths}
-                                        onChange={(event) =>
-                                          edit(index, { installmentMonths: event.target.value })
-                                        }
-                                      />
-                                    </label>
-                                    <label style={field}>
-                                      첫 달 납부 비율 (%)
-                                      <input
-                                        inputMode="decimal"
-                                        value={inputs[index]!.upfrontPercent}
-                                        onChange={(event) =>
-                                          edit(index, { upfrontPercent: event.target.value })
-                                        }
-                                      />
-                                    </label>
-                                    <small style={{ gridColumn: '1 / -1' }}>
-                                      총금액 중 첫 달 비율만 먼저 내고 나머지를 다음 달부터 남은
-                                      납부 기간에 나눠 내요. 0%는 첫 달 납부 없음이에요.
-                                    </small>
-                                  </>
-                                )}
-                                <small style={{ gridColumn: '1 / -1' }}>
-                                  {effect.effectType === 'RECURRING_EXPENSE'
-                                    ? '입력한 금액은 적용 기간 동안 매월 발생하는 금액이에요.'
-                                    : '입력한 금액은 한 번 발생하는 총금액이에요. 적용 기간을 늘려도 매월 반복하지 않아요.'}{' '}
-                                  결제 조건도 확인한 뒤 아래 확인 항목을 선택해 주세요.
-                                </small>
-                              </>
-                            )}
-                            <label style={field}>
-                              첫 실행 후 시작 (개월)
-                              <input
-                                inputMode="numeric"
-                                value={inputs[index]!.startOffsetMonths}
-                                onChange={(event) =>
-                                  edit(index, { startOffsetMonths: event.target.value })
-                                }
-                              />
-                            </label>
-                            <label style={field}>
-                              적용 기간 (개월)
-                              <input
-                                inputMode="numeric"
-                                value={inputs[index]!.durationMonths}
-                                onChange={(event) =>
-                                  edit(index, { durationMonths: event.target.value })
-                                }
-                              />
-                            </label>
-                            <label>
-                              <input
-                                type="checkbox"
-                                checked={inputs[index]!.confirmed}
-                                onChange={(event) =>
-                                  edit(index, { confirmed: event.target.checked })
-                                }
-                              />{' '}
-                              값·방향·기준·기간 확인
-                            </label>
-                          </fieldset>
-                        </>
-                      )}
-                    </fieldset>
-                  ),
-              )}
-            </div>
-          ))}{' '}
-        </div>
-        <section
-          className="ripple-summary"
-          style={{ padding: '14px 16px', borderRadius: 14, background: '#F7F8FA' }}
-        >
-          {hasInstallment && (
-            <p role="status">
-              분할 납부 일정은 현재 AI 요약에 전달할 수 없어요. 저장 후 시뮬레이션 결과에서 확인해
-              주세요.
-            </p>
+                      {good ? '+' : '−'}
+                    </span>
+                    {suggestion.title}
+                  </li>
+                )
+              })}
+            </ul>
           )}
-          <button
-            style={button}
-            disabled={busy || impact.reason !== 'READY' || impact.state.status === 'REQUESTING'}
-            onClick={() => void impact.request()}
-          >
-            종합 영향 요약
-          </button>
-          {impact.state.status === 'AVAILABLE' && <p>{impact.state.summary}</p>}
-          {impact.state.status === 'STALE' && (
-            <p role="status">입력이 달라졌어요. 요약을 다시 요청해 주세요.</p>
-          )}
-          {impact.state.status === 'UNAVAILABLE' && (
-            <p role="status">요약을 받지 못했어요. 직접 입력과 저장은 가능해요.</p>
-          )}
-          {impact.state.limitations.map((text, index) => (
-            <small key={index}>{text}</small>
-          ))}
         </section>
+
+        <div className="ripple-sides" style={{ display: 'flex', gap: 12 }}>
+          {SIDE_KEYS.map(renderSide)}
+        </div>
+
+        {blocked && (
+          <p role="status" style={{ ...note, margin: 0 }}>
+            실행 월을 먼저 정해 주세요.
+          </p>
+        )}
+        {kept > 0 && (
+          <p style={{ ...note, margin: 0 }}>다른 나비효과 {kept}개는 그대로 유지돼요.</p>
+        )}
+        {!blocked && empty && (
+          <p style={{ ...note, margin: 0 }}>매출이나 지출 중 하나 이상 %를 넣어 주세요.</p>
+        )}
         {error && (
-          <div role="alert">
-            {error}
+          <div role="alert" style={{ ...note, color: '#D92D20' }}>
+            {error}{' '}
             {onReload && (
-              <button style={button} disabled={busy} onClick={onReload}>
+              <button type="button" disabled={busy} onClick={onReload}>
                 입력 버리고 최신 초안 확인
               </button>
             )}
           </div>
         )}
-        <div className="live-ripple-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <button style={button} disabled={busy} onClick={close}>
-            취소
+        <div className="live-ripple-actions" style={{ display: 'flex', gap: 10 }}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void save(false)}
+            style={{ border: 0, background: '#F4F5F7', color: 'var(--text-body)', cursor: 'pointer' }}
+          >
+            적용 안 하기
           </button>
           <button
-            style={{ ...button, background: 'var(--ink-900)', color: 'var(--white)' }}
-            disabled={busy}
-            onClick={() => void save()}
+            type="button"
+            disabled={busy || blocked || empty}
+            onClick={() => void save(true)}
+            style={{
+              border: 0,
+              background: 'var(--ink-900)',
+              color: 'var(--white)',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+            }}
           >
-            계획에 적용
+            <Wing size={16} color="#FAE100" />
+            시뮬레이션에 적용하기
           </button>
         </div>
       </div>

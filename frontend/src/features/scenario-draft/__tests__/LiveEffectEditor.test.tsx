@@ -60,9 +60,10 @@ function open(initialView = 'sim-pick', simulationReady = true) {
   }
   return renderPrototype(<Harness />)
 }
-it('saves installment payment terms with ETag and restores them after reopening', async () => {
+it('keeps a saved cash butterfly effect untouched when a rate is applied, and restores the rate', async () => {
   let version = 1
-  let card = {cardId:'c_expense',title:'추가 지출',kind:'DECISION',actionType:'ADVERTISING',status:'INCOMPLETE',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-10'],allowedMonths:[],runDurationMonths:1,effects:[{effectId:'e_expense',effectRole:'BUTTERFLY',effectType:'ONE_TIME_EXPENSE',enabled:true,inputMode:'DIRECT',value:120000,valueUnit:'KRW',direction:'INCREASE',rateBasis:null,periodAnchor:'FIRST_EXECUTION',startOffsetMonths:0,durationMonths:1,recurrence:'NONE',confirmedByUser:false,paymentTerms:null}]}
+  const expense = {effectId:'e_expense',effectRole:'BUTTERFLY',effectType:'ONE_TIME_EXPENSE',enabled:true,inputMode:'DIRECT',value:120000,valueUnit:'KRW',direction:'INCREASE',rateBasis:null,periodAnchor:'FIRST_EXECUTION',startOffsetMonths:0,durationMonths:1,recurrence:'NONE',confirmedByUser:false,paymentTerms:null}
+  let card = {cardId:'c_expense',title:'추가 지출',kind:'DECISION',actionType:'ADVERTISING',status:'INCOMPLETE',locked:false,scheduleMode:'USER_SELECTED',executionMonths:['2026-10'],allowedMonths:[],runDurationMonths:1,effects:[expense] as Record<string,unknown>[]}
   const writes: Record<string,unknown>[] = []
   vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
     const url=String(input)
@@ -78,17 +79,13 @@ it('saves installment payment terms with ETag and restores them after reopening'
   const user=userEvent.setup()
   open('sim-place')
   await user.click(await screen.findByRole('button',{name:'추가 지출 효과 편집'}))
-  await user.selectOptions(screen.getByLabelText('결제 방식'),'INSTALLMENT')
-  await user.type(screen.getByLabelText('납부 기간 (개월)'),'3')
-  await user.type(screen.getByLabelText('첫 달 납부 비율 (%)'),'20')
-  await user.click(screen.getByLabelText('값·방향·기준·기간 확인'))
-  await user.click(screen.getByRole('button',{name:'계획에 적용'}))
+  expect(screen.getByText('다른 나비효과 1개는 그대로 유지돼요.')).toBeInTheDocument()
+  await user.type(screen.getByLabelText('매출 효과 비율 (%)'),'15')
+  await user.click(screen.getByRole('button',{name:'시뮬레이션에 적용하기'}))
   await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  expect(writes).toEqual([{effects:[expect.objectContaining({effectId:'e_expense',value:120000,paymentTerms:{mode:'INSTALLMENT',installmentMonths:3,upfrontRate:0.2}})]}])
+  expect(writes).toEqual([{effects:[expense,expect.objectContaining({effectType:'REVENUE_RATE_CHANGE',value:0.15,confirmedByUser:true})]}])
   await user.click(screen.getByRole('button',{name:'추가 지출 효과 편집'}))
-  expect(screen.getByLabelText('결제 방식')).toHaveValue('INSTALLMENT')
-  expect(screen.getByLabelText('납부 기간 (개월)')).toHaveValue('3')
-  expect(screen.getByLabelText('첫 달 납부 비율 (%)')).toHaveValue('20')
+  expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveValue('15')
 })
 it('saves and restores live butterfly effects through CARD-03 even when preview is unavailable', async () => {
   let version=1
@@ -107,12 +104,11 @@ it('saves and restores live butterfly effects through CARD-03 even when preview 
   }))
   open('sim-place')
   await userEvent.click(await screen.findByRole('button',{name:'광고 효과 효과 편집'}))
-  const value=screen.getByLabelText('매출 변화 값 (%)')
+  const value=screen.getByLabelText('매출 효과 비율 (%)')
   await userEvent.clear(value);await userEvent.type(value,'12')
-  await userEvent.click(screen.getByLabelText('값·방향·기준·기간 확인'))
-  await userEvent.click(screen.getByRole('button',{name:'계획에 적용'}))
+  await userEvent.click(screen.getByRole('button',{name:'시뮬레이션에 적용하기'}))
   await waitFor(()=>expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(writes[0].effects[0]).toMatchObject({effectId:'e_saved',value:0.12,durationMonths:2})
   await userEvent.click(screen.getByRole('button',{name:'광고 효과 효과 편집'}))
-  expect(screen.getByLabelText('매출 변화 값 (%)')).toHaveValue('12')
+  expect(screen.getByLabelText('매출 효과 비율 (%)')).toHaveValue('12')
 })
