@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useSession } from '@/features/auth/session'
 import { useSelectedBusiness } from '@/features/business'
 import { TwinMonthDetail } from './TwinMonthDetail'
-import { monthDetailHash, readMonthCursor } from './monthSelection'
+import { flowMonthHash, monthDetailHash, readFlowMonth, readMonthCursor } from './monthSelection'
 
 const scope = { userId: 'usr_month', businessId: 'biz_month', storeId: 'str_month' }
 const cursor = { scope, version: 18, month: '2026-08' }
@@ -90,12 +90,23 @@ it('retains a frozen cursor through reload and rejects malformed dates/versions'
   expect(readMonthCursor('#month-detail')).toBeUndefined()
   expect(readMonthCursor(monthDetailHash({ ...cursor, month: '2026-13' }))).toBeUndefined()
 })
+it('carries the money-flow month in the return address and ignores malformed months', () => {
+  // 월 상세의 돌아가기가 늘 #first-flow 로만 가서 마지막 달이 열리던 문제 (S15P21A308-492).
+  expect(flowMonthHash('2026-06')).toBe('#first-flow?month=2026-06')
+  expect(flowMonthHash(undefined)).toBe('#first-flow')
+  expect(flowMonthHash('2026-13')).toBe('#first-flow')
+  expect(readFlowMonth('#first-flow?month=2026-06')).toBe('2026-06')
+  expect(readFlowMonth('#first-flow')).toBeUndefined()
+  expect(readFlowMonth('#first-flow?month=06')).toBeUndefined()
+  expect(readFlowMonth('#month-detail?month=2026-06')).toBeUndefined()
+})
 it('renders four whole-month summaries, readonly missing names and filtered server paging', async () => {
   mount()
   expect(await screen.findByText('표시명 미제공')).toBeInTheDocument()
   expect(screen.getByText('7,000원')).toBeInTheDocument()
   expect(screen.getByText('9건')).toBeInTheDocument()
-  expect(screen.getByText(/불완전한 관측/)).toBeInTheDocument()
+  // 요약 숫자 아래 자료 상태 안내 문단은 뺐다 (S15P21A308-492).
+  expect(screen.queryByText(/불완전한 관측|합계는 필터와 관계없이/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '수정' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   await waitFor(() =>

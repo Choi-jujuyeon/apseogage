@@ -50,16 +50,15 @@ it('uses the observed period total instead of the current month in the annual re
   expect(screen.getByText('1,300원')).toBeVisible()
   expect(screen.queryByText(/월별 설명|가정 확인·수정|계산 상태·자료 범위/)).not.toBeInTheDocument()
 })
-it('keeps a static monthly heading with the selected money-flow month and removes the forecast toolbar', () => {
+it('titles the selected month detail without an AI or static summary heading and removes the forecast toolbar', () => {
   state()
   render(<QueryClientProvider client={new QueryClient()}><TwinDiagnosticFlow /></QueryClientProvider>)
-  // 돈 흐름 탭은 AI 요약(DiagnosticSummary)을 부르지 않는다 (S15P21A308-492).
-  expect(screen.getByText('9월 현금흐름 요약')).toBeVisible()
-  expect(screen.getByText('2026년 9월 분석 요약')).toBeVisible()
-  expect(screen.queryByText(/월별 설명/)).not.toBeInTheDocument()
+  // 돈 흐름 탭은 AI 요약(DiagnosticSummary)도, 정적 "N월 현금흐름 요약" 제목도 두지 않는다 (S15P21A308-492).
+  expect(screen.getByText('9월 상세 거래 내역')).toBeVisible()
+  expect(screen.queryByText(/현금흐름 요약|분석 요약|월별 설명/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '2026-08 선택' }))
-  expect(screen.getByText('8월 현금흐름 요약')).toBeVisible()
-  expect(screen.getByText('2026년 8월 분석 요약')).toBeVisible()
+  expect(screen.getByText('8월 상세 거래 내역')).toBeVisible()
+  expect(screen.queryByText(/현금흐름 요약|분석 요약/)).not.toBeInTheDocument()
   expect(
     screen.queryByText(/12개월 예상 매출과 자료 범위|가정 확인·수정|계산 상태·자료 범위/),
   ).not.toBeInTheDocument()

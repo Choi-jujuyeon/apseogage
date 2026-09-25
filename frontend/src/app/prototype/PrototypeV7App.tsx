@@ -15,7 +15,7 @@ import { useTwin } from '@/features/twin/useTwin'
 import { TwinPlanGate, TwinPlanGateWithState, TwinPlanDashboard } from '@/features/twin/TwinPlanEntry'
 import { TwinNotice } from '@/features/twin/TwinReport'
 import { TwinMonthDetail } from '@/features/twin/TwinMonthDetail'
-import { monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
+import { flowMonthHash, monthDetailHash, readMonthCursor } from '@/features/twin/monthSelection'
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 import { PrototypeSettlementReview } from '@/features/settlement-review/SettlementReview'
 import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
@@ -119,6 +119,8 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     ];
     const setView = onGo;
     const openMonth = cursor => onGo(live && cursor ? monthDetailHash(cursor).slice(1) : 'month-detail');
+    /* 월 상세에서 돌아갈 때는 보던 달을 주소에 실어 보낸다. 이전에는 #first-flow 로만 가서 늘 마지막 달이 열렸다 (S15P21A308-492). */
+    const backToFlow = () => onGo(flowMonthHash(readMonthCursor(prototypeWindow.location.hash)?.month).slice(1));
     const go = onGo;
     const NAV_OF = {
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
@@ -200,7 +202,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       },
       'month-detail': {
         nav: 'diagnose',
-        render: () => live ? <TwinMonthDetail cursor={readMonthCursor(prototypeWindow.location.hash)} onBack={() => setView('first-flow')} onSettlement={() => setView('settlement-review')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} /> : <prototypeWindow.MonthDetail live={false} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
+        render: () => live ? <TwinMonthDetail cursor={readMonthCursor(prototypeWindow.location.hash)} onBack={backToFlow} onSettlement={() => setView('settlement-review')} onGoTab={t => t === '돈 흐름' ? backToFlow() : setView(t === '평소와 다른 점' ? 'first-anomaly' : 'first')} /> : <prototypeWindow.MonthDetail live={false} onBack={() => setView('first-flow')} onGoTab={t => setView(t === '돈 흐름' ? 'first-flow' : t === '평소와 다른 점' ? 'first-anomaly' : 'first')} onClassify={setClassify} />
       },
       first: {
         render: () => <prototypeWindow.FirstDashboard live={live} onDetail={openMonth} onPlanned={() => setView('planned?new')} />

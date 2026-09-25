@@ -779,6 +779,47 @@
   padding: 12px 0 28px;
   border-bottom: 1px solid var(--line);
 }
+/* 최저점 라벨을 절대 위치로 얹기 위한 기준 상자. 위쪽 여백은 컴포넌트가 px 로 준다. */
+.chartCanvas {
+  position: relative;
+}
+.chartCanvas svg {
+  display: block;
+  overflow: visible;
+}
+.lowestLabel {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lowestLabel > span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 10px;
+  background: var(--brand);
+  color: var(--white);
+}
+.lowestLabel small {
+  font: var(--fw-bold) 10px/1.3 var(--font-ui);
+}
+.lowestLabel b {
+  font: var(--fw-bold) 13px/1.2 var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.lowestLabel i {
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 5px solid var(--brand);
+}
 .chartLegend {
   display: flex;
   justify-content: space-between;
@@ -847,27 +888,4 @@
   .daySummary > strong {
     width: 100%;
   }
-}
-/* 돈 흐름 탭의 정적 요약 제목. AI 요약 블록(DiagnosticSummary)의 눈썹 라벨·제목 모양을 그대로 따른다. */
-.summaryHeading {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-bottom: 30px;
-  border-bottom: 1px solid var(--line);
-}
-.summaryEyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font: var(--fw-bold) 12px/1 var(--font-ui);
-  color: var(--brand);
-  letter-spacing: 0.04em;
-}
-.summaryEyebrow::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--brand);
 }
