@@ -58,7 +58,10 @@ export async function collectBeforeAnalysis(
       const own = matches[0]
       if (job.requestedJobId !== receipt.jobId || matches.length !== 1 || !own)
         throw new Error('거래 수집 대상을 확인하지 못했어요.')
-      if (own.status === 'SUCCEEDED' && !own.partial) {
+      // A seed fixture covers a fixed period, so an INITIAL request beyond it is always partial
+      // and a retry returns the same rows. Only real providers must retry a partial collection.
+      const seedPeriodLimited = source.adapterMode === 'MOCK' && !!source.seedVersion
+      if (own.status === 'SUCCEEDED' && (!own.partial || seedPeriodLimited)) {
         receipt.done = true
         sessionStorage.setItem(receiptKey, JSON.stringify(receipt))
         break
