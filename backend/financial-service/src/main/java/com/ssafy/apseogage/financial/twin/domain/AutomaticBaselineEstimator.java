@@ -21,6 +21,13 @@ public final class AutomaticBaselineEstimator {
             Map.entry("청소용품","OPERATING_COST"),Map.entry("소모품","OPERATING_COST"),Map.entry("수선비","OPERATING_COST"),Map.entry("보험료","OPERATING_COST"),Map.entry("광고비","MARKETING"),
             Map.entry("장비","EQUIPMENT"),Map.entry("카드대금","CARD_PAYMENT"),Map.entry("대출원금","LOAN_PRINCIPAL"),Map.entry("대출이자","LOAN_INTEREST"),
             Map.entry("사업주인출","OWNER_WITHDRAWAL"),Map.entry("계좌이체","INTERNAL_TRANSFER"),Map.entry("세금납부","TAX"),Map.entry("현금입금","SALES"),Map.entry("정산입금","SALES"));
+    /** 추정기 어휘 → 공개 거래 분류. 카드대금은 여러 비용이 섞여 한 분류로 옮기지 않는다(미분류). */
+    private static final Map<String,String> PUBLIC_CATEGORY=Map.ofEntries(
+            Map.entry("MATERIAL_COST","MATERIAL_COST"),Map.entry("RENT","FIXED_OPEX"),Map.entry("PAYROLL","PAYROLL"),Map.entry("UTILITY","FIXED_OPEX"),
+            Map.entry("SUBSCRIPTION","FIXED_OPEX"),Map.entry("COMMISSION","VARIABLE_OPEX"),Map.entry("MARKETING","VARIABLE_OPEX"),Map.entry("OPERATING_COST","VARIABLE_OPEX"),
+            Map.entry("EQUIPMENT","FACILITY"),Map.entry("FACILITY_EQUIPMENT","FACILITY"),Map.entry("LOAN","DEBT_PRINCIPAL"),Map.entry("LOAN_PRINCIPAL","DEBT_PRINCIPAL"),
+            Map.entry("LOAN_INTEREST","FINANCE_COST"),Map.entry("OWNER_WITHDRAWAL","OWNER_WITHDRAWAL"),Map.entry("INTERNAL_TRANSFER","INTERNAL_TRANSFER"),
+            Map.entry("TAX","TAX_ETC"),Map.entry("SALES","SALES"));
     private static final Set<String> NON_OPERATING=Set.of("EQUIPMENT","FACILITY_EQUIPMENT","CARD_PAYMENT","LOAN","LOAN_PRINCIPAL","LOAN_INTEREST","OWNER_WITHDRAWAL","INTERNAL_TRANSFER","TAX","SALES");
     private record Series(String id,String category,String instrument,int day,DayOfWeek weekday,BigDecimal rate,long amount,
             Map<Integer,Long> seasonal,List<Purchase> source) {}
@@ -312,12 +319,16 @@ public final class AutomaticBaselineEstimator {
         var paired=new HashSet<String>();for(var t:e.internalTransfers()) {
             if(t.verified()){paired.add(t.outgoingKey());paired.add(t.incomingKey());}else blockers.add("INTERNAL_TRANSFER_UNVERIFIED");
         }
+        // 진단의 분류별 집계는 공개 거래 분류(TransactionCategory)로 낸다. 근거 문서의 분류(RENT·CARD_PAYMENT…)는
+        // 추정기 내부 어휘라 화면·계약에 없다. 같은 거래의 원장 분류를 먼저 쓰고, 없으면 공개 분류로 옮긴다.
+        var ledger=new HashMap<String,String>();for(var c:i.actualCash())ledger.put(c.sourceKey(),c.category());
         var actual=new ArrayList<ActualCash>();
         for(var p:e.bankPostings()) {
             require(!p.observedAt().isAfter(i.asOf()) && !p.date().isAfter(i.asOf().atZone(SEOUL).toLocalDate()),"Future bank evidence");
             if(paired.contains(p.sourceKey()))continue;
             if("INTERNAL_TRANSFER".equals(category(p.category())))blockers.add("INTERNAL_TRANSFER_UNVERIFIED");
-            actual.add(new ActualCash(p.sourceKey(),p.date().atStartOfDay(SEOUL).toInstant(),p.direction(),p.amount(),Objects.requireNonNullElse(category(p.category()),"UNKNOWN"),"BANK_TRANSACTION"));
+            String shown=ledger.containsKey(p.sourceKey())?ledger.get(p.sourceKey()):PUBLIC_CATEGORY.get(category(p.category()));
+            actual.add(new ActualCash(p.sourceKey(),p.date().atStartOfDay(SEOUL).toInstant(),p.direction(),p.amount(),Objects.requireNonNullElse(shown,"UNKNOWN"),"BANK_TRANSACTION"));
         }
         if(e.bankPostings().isEmpty())actual.addAll(i.actualCash());
         return new BaselineInput(i.asOf(),i.businessId(),i.storeId(),i.currentCashBalance(),i.cashBalanceCoverage(),i.posObservations(),i.salesDays(),List.of(),i.assumptions(),
