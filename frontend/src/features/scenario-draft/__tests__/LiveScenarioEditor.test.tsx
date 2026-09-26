@@ -896,7 +896,7 @@ it('automatically recovers preview and execution without adding recovery control
   } finally { frozen.mockRestore() }
 })
 
-it('finds the latest usable basis even when the dashboard is pinned to the failed draft version', async () => {
+it.each(['ENGINE_UNAVAILABLE', 'TWIN_NOT_READY', 'SERVICE_UNAVAILABLE'])('finds the latest usable basis after %s even when the dashboard is pinned to the failed draft version', async (code) => {
   const monthly = Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:12000,netCashFlow:0}))
   const current = vi.spyOn(twinApi,'current').mockResolvedValue({twinVersion:6} as never)
   const baseline = vi.spyOn(twinApi,'baseline').mockResolvedValue({twinVersion:6,baseDate:'2026-10-01',monthly} as Baseline)
@@ -906,7 +906,7 @@ it('finds the latest usable basis even when the dashboard is pinned to the faile
     if(url.includes('?status=DRAFT')) return Response.json({content:[empty],page:{totalElements:1,totalPages:1}})
     if(url.endsWith('/preview')) {
       const body=JSON.parse(String(init?.body));requests.push(body.twinVersion)
-      if(body.twinVersion===3) return Response.json({code:'ENGINE_UNAVAILABLE',message:'old input',requestId:'qa'},{status:503})
+      if(body.twinVersion===3) return Response.json({code,message:'old input',requestId:'qa'},{status:503})
       return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:1,scenarioVersion:1,twinVersion:6,monthly})
     }
     return Response.json(empty,{headers:{ETag:'"1"'}})
