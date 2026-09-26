@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { renderPrototype } from '@/app/prototype/renderPrototype'
 import { useSession } from '@/features/auth'
 import { LiveScenarioEditor } from '../LiveScenarioEditor'
-import { peekChatHandoff, setChatHandoff, takeChatHandoff } from '../chatHandoff'
+import { peekChatHandoff, setChatHandoff, takeChatHandoff, type ChatHandoffItem } from '../chatHandoff'
 
 // 챗봇 → 시뮬레이션 채워서 열기 (Spec 2026-09-27-chat-agent-and-area-insights 화면 4).
 // 넘겨받은 조건은 로컬 입력만 채우고, 저장은 사장님이 "다음" 을 누를 때만 한다 (FR-AI-020).
@@ -107,6 +107,7 @@ function server({ catalog = [preset] as unknown[] } = {}) {
     if (url.endsWith('/scenarios') && method === 'POST') return Response.json({ scenarioId: 'scn_1' })
     if (url.endsWith('/cards') && method === 'POST') {
       const body = JSON.parse(String(init!.body))
+      const cardId = `card_${document.cards.length + 1}`
       document = {
         ...document,
         scenarioVersion: document.scenarioVersion + 1,
@@ -114,14 +115,14 @@ function server({ catalog = [preset] as unknown[] } = {}) {
           ...document.cards,
           {
             ...body,
-            cardId: 'card_1',
+            cardId,
             status: 'INCOMPLETE',
             missingFields: ['executionMonths'],
             effects: body.effects.map((e: object) => ({ ...e, effectId: 'effect_1' })),
           },
         ],
       }
-      return Response.json({ cardId: 'card_1', scenarioVersion: document.scenarioVersion }, { headers: { ETag: '"2"' } })
+      return Response.json({ cardId, scenarioVersion: document.scenarioVersion }, { headers: { ETag: '"2"' } })
     }
     if (url.includes('/cards/') && method === 'PATCH') {
       const body = JSON.parse(String(init!.body))
@@ -231,6 +232,51 @@ it('asks the owner to pick the card when the chat card is not in the catalog', a
   open()
   expect(await screen.findByText(/「알바 채용」 카드를 목록에서 찾지 못했어요. 카드를 직접 골라 주세요./)).toBeVisible()
   expect(await screen.findByRole('button', { name: /카드를 골라주세요/ })).toBeDisabled()
+  expect(writes).toEqual([])
+})
+
+// ── 계획 바구니 (Spec 2026-09-27-chat-plan-basket 화면 3) ──
+
+// 같은 인력 탭에 보이는 두 번째 카드.
+const employee = { ...preset, presetId: 'hire-employee', title: '직원 채용' }
+const basketHandoff = (items: ChatHandoffItem[]) => ({ ...items[0]!, items })
+const employeePlan = { presetId: 'hire-employee', title: '직원 채용', amount: 2_500_000, startMonth: '2027-01', durationMonths: null }
+
+it('fills every chat plan in the catalog with its amount, without any write, and saves both on next', async () => {
+  const { writes } = server({ catalog: [preset, employee] })
+  setChatHandoff(basketHandoff([handoff, employeePlan]))
+  open()
+
+  expect(await screen.findByText('대화에서 모은 조건을 채웠어요. 확인하고 다음을 눌러 주세요.')).toBeVisible()
+  expect(await screen.findByRole('button', { name: /2장으로 시작/ })).toBeEnabled()
+  const amounts = screen.getAllByTitle('금액 고치기').map((node) => node.textContent)
+  expect(amounts).toEqual(expect.arrayContaining(['매월-120만원', '매월-250만원']))
+  expect(screen.queryByTestId('chat-handoff-missed')).toBeNull()
+  expect(writes).toEqual([])
+  expect(peekChatHandoff()).toBeNull()
+
+  await userEvent.click(screen.getByRole('button', { name: /2장으로 시작/ }))
+  await waitFor(() => expect(writes.filter((w) => w.url.endsWith('/cards') && w.method === 'POST')).toHaveLength(2))
+  const cards = writes.filter((w) => w.url.endsWith('/cards') && w.method === 'POST').map((w) => w.body)
+  expect(cards).toEqual([
+    expect.objectContaining({ presetId: 'hire-part-timer', effects: [expect.objectContaining({ value: 1_200_000 })] }),
+    expect.objectContaining({ presetId: 'hire-employee', effects: [expect.objectContaining({ value: 2_500_000 })] }),
+  ])
+})
+
+it('skips a chat plan that is not in the catalog and names it in the banner', async () => {
+  const { writes } = server({ catalog: [preset] })
+  setChatHandoff(basketHandoff([handoff, { ...employeePlan, presetId: 'no-such-card', title: '장비 렌탈' }]))
+  open()
+
+  expect(await screen.findByText('대화에서 모은 조건을 채웠어요. 확인하고 다음을 눌러 주세요.')).toBeVisible()
+  expect(screen.getByTestId('chat-handoff-missed')).toHaveTextContent(
+    '대화에서 말한 「장비 렌탈」 카드는 목록에서 찾지 못했어요. 직접 골라 주세요.',
+  )
+  expect(await screen.findByRole('button', { name: /1장으로 시작/ })).toBeEnabled()
+  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('-120만원')
+  // 아는 카드가 하나라도 있으면 [AI가 이어서 진행]을 둔다.
+  expect(screen.getByRole('button', { name: 'AI가 이어서 진행' })).toBeEnabled()
   expect(writes).toEqual([])
 })
 
