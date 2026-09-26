@@ -812,7 +812,8 @@ function LivePlacement({
   // Recover within the existing editor flow, without adding a separate action.
   // A newer ready basis remounts this editor; it cannot retry the same failed basis.
   useEffect(() => {
-    if (query.isError && onUseLatest && ['ENGINE_UNAVAILABLE', 'TWIN_NOT_READY'].includes(previewCode ?? '')) {
+    // The public gateway translates unavailable engine responses to SERVICE_UNAVAILABLE.
+    if (query.isError && onUseLatest && ['ENGINE_UNAVAILABLE', 'TWIN_NOT_READY', 'SERVICE_UNAVAILABLE'].includes(previewCode ?? '')) {
       onUseLatest()
     }
   }, [query.isError, previewCode, onUseLatest])
