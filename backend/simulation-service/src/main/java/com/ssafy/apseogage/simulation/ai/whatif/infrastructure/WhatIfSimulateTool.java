@@ -87,10 +87,20 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 			return out;
 		}
 
-		Result result = preview.compute(
-				new CardStorageService.Scope(context.userId(), context.businessId(), context.storeId()),
-				context.basis().twinVersion(), out.get("presetId") == null ? null : presetId, title, shape,
+		CardStorageService.Scope scope =
+				new CardStorageService.Scope(context.userId(), context.businessId(), context.storeId());
+		String knownPreset = out.get("presetId") == null ? null : presetId;
+		Result result = preview.compute(scope, context.basis().twinVersion(), knownPreset, title, shape,
 				amount, start, duration, requestId());
+		// "1월부터" 처럼 연도 없이 말한 달을 플래너가 지난해로 풀면 기간 밖이 된다(2026-09-27 리허설).
+		// 계산 기간보다 앞선 달이면 1년 뒤로 보고, 그 달이 기간 안이면 그 달로 계산한다.
+		YearMonth nextYear = rolledIntoHorizon(start, result);
+		if (nextYear != null) {
+			start = nextYear;
+			out.put("startMonth", start.toString());
+			result = preview.compute(scope, context.basis().twinVersion(), knownPreset, title, shape,
+					amount, start, duration, requestId());
+		}
 
 		out.put(STATUS, result.status().name());
 		out.put("twinVersion", result.twinVersion());
@@ -152,6 +162,20 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 		if (raw == null || !raw.matches("\\d{1,13}")) return null;
 		long value = Long.parseLong(raw);
 		return value > 0 ? value : null;
+	}
+
+	/** 기간 밖이라 거절된 시작 달이 계산 기간보다 앞서고, 1년 뒤가 기간 안이면 그 달. 아니면 null. */
+	static YearMonth rolledIntoHorizon(YearMonth start, Result result) {
+		if (result.status() != EphemeralPlanPreview.Status.OUT_OF_RANGE || result.baseMonth() == null) {
+			return null;
+		}
+		return rolledIntoHorizon(start, result.baseMonth());
+	}
+
+	static YearMonth rolledIntoHorizon(YearMonth start, YearMonth baseMonth) {
+		if (start == null || !start.isBefore(baseMonth)) return null;
+		YearMonth next = start.plusYears(1);
+		return next.isBefore(baseMonth) || next.isAfter(baseMonth.plusMonths(11)) ? null : next;
 	}
 
 	static YearMonth month(String raw) {

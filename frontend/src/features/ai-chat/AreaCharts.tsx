@@ -111,7 +111,9 @@ function Bar({
             top: -3,
             bottom: -3,
             left: `${Math.min(1, marker) * 100}%`,
-            borderLeft: '1.5px dashed #46402F',
+            // 자라나는 막대(transform 애니메이션)가 합성 레이어로 올라가 점선을 덮는다. 늘 막대 위에 둔다.
+            zIndex: 1,
+            borderLeft: '2px dashed #46402F',
           }}
         />
       )}
