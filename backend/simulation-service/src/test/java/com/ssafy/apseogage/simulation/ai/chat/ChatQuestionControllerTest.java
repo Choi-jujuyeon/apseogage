@@ -220,6 +220,27 @@ class ChatQuestionControllerTest {
 			assertThat(captor.getValue().history().get(0).role())
 					.isEqualTo(ChatQuestion.Role.USER);
 		}
+
+		@Test
+		@DisplayName("계획 바구니(plan)를 서비스까지 그대로 넘긴다 — 2026-09-27 리허설: 컨트롤러가 떨어뜨렸다")
+		void forwardsPlanBasket() throws Exception {
+			when(service.answer(any(), any(), any())).thenReturn(verifiedAnswer());
+
+			mvc.perform(ask(body("\"plan\":[{\"presetId\":\"hire-staff\",\"title\":\"직원 채용\",\"amount\":1200000,"
+					+ "\"startMonth\":\"2026-12\",\"durationMonths\":null},"
+					+ "{\"presetId\":\"rent-equipment\",\"title\":\"장비 렌탈\",\"amount\":null,"
+					+ "\"startMonth\":null,\"durationMonths\":null}]")))
+					.andExpect(status().isOk());
+
+			ArgumentCaptor<ChatQuestion> captor = ArgumentCaptor.forClass(ChatQuestion.class);
+			Mockito.verify(service).answer(any(), captor.capture(), any());
+
+			assertThat(captor.getValue().plan()).hasSize(2);
+			assertThat(captor.getValue().plan().get(0)).containsEntry("presetId", "hire-staff")
+					.containsEntry("amount", "1200000").containsEntry("startMonth", "2026-12");
+			assertThat(captor.getValue().plan().get(1)).containsEntry("title", "장비 렌탈")
+					.doesNotContainKey("amount");
+		}
 	}
 
 	@Nested

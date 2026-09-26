@@ -78,11 +78,13 @@ public class ChatQuestionController {
 						.orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND)))
 				: Optional.empty();
 
+		// 계획 바구니(plan)도 그대로 넘긴다 — 빠뜨리면 "월 30만원" 에서 앞 계획이 빠진다(2026-09-27 리허설).
 		ChatQuestion scoped = new ChatQuestion(
 				question.content(),
 				scenario.map(ChatScenarioResolver.Resolved::scenarioId).orElse(null),
 				question.allowExternalSources(),
-				question.history());
+				question.history(),
+				question.plan());
 
 		AiRequestContext aiContext = new AiRequestContext(
 				context.userId(),
