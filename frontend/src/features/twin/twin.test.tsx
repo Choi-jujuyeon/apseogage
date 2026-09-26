@@ -1205,7 +1205,8 @@ describe('public partial Twin', () => {
     expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
     expect(screen.getByText('2025-09-01 ~ 2026-09-16')).toBeVisible()
     expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
-    expect(screen.getAllByText('100,000원').length).toBeGreaterThan(0)
+    // 1년 합계는 억·만원으로 적는다.
+    expect(screen.getAllByText('10만원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
     expect(await screen.findByText('앞으로 30일, 통장에 남는 돈')).toBeVisible()
     // 선택한 달의 AI 요약을 붙인다 (S15P21A308-493). 정적 제목은 두지 않는다.

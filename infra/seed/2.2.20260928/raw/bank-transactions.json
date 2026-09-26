@@ -11194,9 +11194,9 @@
       "occurredDate": "2026-07-22",
       "direction": "OUT",
       "amount": 150000,
-      "description": "타행이체 김민수",
+      "description": "타행이체 이지은",
       "category": "소모품",
-      "counterpartyName": "김민수",
+      "counterpartyName": "이지은",
       "balanceAfter": 21041443,
       "oneTime": true
     },

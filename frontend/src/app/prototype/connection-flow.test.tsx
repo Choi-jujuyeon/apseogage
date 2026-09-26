@@ -600,6 +600,7 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     // 서버 연동 버튼이 있는 가게는 버튼 한 번으로 불러오는 흐름으로 안내한다.
     expect(screen.getByText('카드·배달 정산을 불러올게요')).toBeInTheDocument()
     expect(screen.getByText(/한 번이면 카드사·배달앱 정산 내역을 자동으로 가져와요/)).toBeInTheDocument()
+    expect(screen.queryByText(/쿠팡이츠 XLSX 지원/)).not.toBeInTheDocument()
     await waitFor(() => expect(request).toBeEnabled())
     await user.click(request)
     // 여기서는 접수만 한다 — 은행 수집 전이라 서버가 받지 않는다.

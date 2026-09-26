@@ -209,7 +209,7 @@ def build_ledger(observation_end=END, settlement_delay_business_days=3):
              'OUT', '식당 화재보험 갱신', '보험료', 'DB손해보험')
     # Ambiguous one-off debits with no rule keyword, left for the owner to classify on the review screen.
     for day, description, amount, party, category in (
-            (date(2026, 7, 22), '타행이체 김민수', 150000, '김민수', '소모품'),
+            (date(2026, 7, 22), '타행이체 이지은', 150000, '이지은', '소모품'),
             (date(2026, 8, 4), 'ATM 현금출금', 300000, 'ATM 출금', '소모품'),
             (date(2026, 8, 11), '네이버페이 결제(소모품)', 89000, '네이버페이', '소모품'),
             (date(2026, 8, 18), '이체 한빛상사', 220000, '(주)한빛상사', '수선비'),

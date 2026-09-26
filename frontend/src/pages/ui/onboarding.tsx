@@ -1797,7 +1797,7 @@ const LFASSET = A;
                   파일을 끌어다 놓거나 눌러서 선택
                 </span>
               )}
-              <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span>
+              {hint ? <span style={{ font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>{hint}</span> : null}
             </button>
             {fileRows}
           </div>
@@ -2256,7 +2256,7 @@ const LFASSET = A;
                 </span>
               ) : null}
               {cur.upload ? (
-                importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
+                importUpload({ importer: delivery, inputLabel: '배달 정산 파일 선택', accept: '.xlsx,.xls,.csv', hint: live && seedStore ? '' : '쿠팡이츠 XLSX 지원 · 배달의민족·요기요·CSV는 아직 지원하지 않아요', empty: '', fileRef: deliveryFileRef, drop: deliveryDrop, setDrop: setDeliveryDrop })
               ) : null}
 
               {/* CREDIT_CARD_07 — 내 카드 목록 */}
