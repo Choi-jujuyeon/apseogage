@@ -2364,6 +2364,17 @@ export interface components {
             startMonth: string | null;
             /** Format: int32 */
             durationMonths: number | null;
+            /** @description 바구니의 계획 전부. 최상위 필드는 첫 원소 */
+            items?: components["schemas"]["AiChatActionPayloadItem"][];
+        };
+        AiChatActionPayloadItem: {
+            presetId: string | null;
+            title: string | null;
+            /** Format: int64 */
+            amount: number | null;
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
         };
         AiChatCollect: {
             /** @enum {string} */
@@ -2380,6 +2391,22 @@ export interface components {
             /** Format: int32 */
             durationMonths: number | null;
             /** @description 그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열 */
+            missing: ("WHAT" | "AMOUNT" | "START_MONTH")[];
+            /** @description 가정 계산 바구니의 계획들. 최상위 필드는 초점 원소(빠진 게 있는 첫 원소, 없으면 마지막 원소) */
+            items?: components["schemas"]["AiChatCollectItem"][];
+        };
+        AiChatCollectItem: {
+            title: string | null;
+            presetId: string | null;
+            /**
+             * Format: int64
+             * @description 원. 반복 계획이면 한 달 금액
+             */
+            amount: number | null;
+            /** @description YYYY-MM */
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
             missing: ("WHAT" | "AMOUNT" | "START_MONTH")[];
         };
         AiChatLink: {
