@@ -16,6 +16,7 @@ import {
 } from './livePlacementInput'
 import type { Memo } from './layoutHistory'
 import { useEffect, useRef, useState } from 'react'
+import './draft.css'
 import { directInputValue } from './editorInput'
 import { twinApi } from '@/features/twin/api'
 import { ApiError } from '@/shared/api'
@@ -50,6 +51,29 @@ interface Props {
    * (`S15P21A308-459` · `FR-TWIN-008`).
    */
   baseline?: Baseline | null
+}
+type ChatPreset = { known: boolean; outflow: boolean; presets?: PublicCardPreset[] }
+/** [AI가 이어서 진행] 단계 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 3). */
+type AutoStep = 'cards' | 'when' | 'type' | 'place'
+/** 단계마다 머물 수 있는 화면(다음 단계 화면까지). 그 밖으로 옮기면 사장님이 손으로 잇는 것이라 끈다. */
+const AUTO_VIEWS: Record<AutoStep, string[]> = {
+  cards: ['sim-pick', 'sim-when'],
+  when: ['sim-when', 'sim-type'],
+  type: ['sim-type', 'sim-place'],
+  place: ['sim-place'],
+}
+const AUTO_STEPS: [AutoStep | 'result', string][] = [
+  ['cards', '카드'],
+  ['when', '기간'],
+  ['type', '유형'],
+  ['place', '배치'],
+  ['result', '결과'],
+]
+const AUTO_MESSAGES: Record<AutoStep, string> = {
+  cards: 'AI가 카드를 저장하고 있어요…',
+  when: 'AI가 기간을 채우고 있어요…',
+  type: '유형은 사장님이 골라 주세요.',
+  place: 'AI가 배치를 찾고 결과를 열고 있어요…',
 }
 export function LiveScenarioEditor(props: Props) {
   return <ScopedEditor key={JSON.stringify(props.scope)} {...props} />
@@ -140,7 +164,7 @@ function ScopedEditor({
     takeChatHandoff()
   }, [])
   // 넘겨받은 카드가 카드 목록에 있는지·나가는 돈인지. 목록을 받아야 안다.
-  const [chatPreset, setChatPreset] = useState<{ known: boolean; outflow: boolean } | null>(
+  const [chatPreset, setChatPreset] = useState<ChatPreset | null>(
     chatPick && !chatPick.presetId ? { known: false, outflow: false } : null,
   )
   const addKeys = useRef(new Map<string, string>())
@@ -323,15 +347,17 @@ function ScopedEditor({
         setChatPick(null)
         onGo('sim-when')
       }
+      return ok
     } catch (error) {
       setInputError(error instanceof Error ? error.message : '입력값을 확인해 주세요.')
+      return false
     }
   }
   const saveMonths = async (
     nextPlans: DatedPlans,
     autos: Record<string, boolean>,
   ) => {
-    if (!doc) return
+    if (!doc) return false
     setInputError(null)
     try {
       // 배치 화면에서 잠근 카드의 일정을 여기서 바꾸면 새 조건이 옛 고정 자리를 대체한다 — 잠금을 풀고
@@ -382,24 +408,70 @@ function ScopedEditor({
         setChatWhen(null)
         onGo('sim-type')
       }
+      return ok
     } catch (error) {
       setInputError(error instanceof Error ? error.message : '시작 연월을 확인해 주세요.')
+      return false
     }
   }
   const savePolicy = async (type: string, percent: number) => {
-    if (!doc) return
+    if (!doc) return false
     const policy = operatingPolicyInput(type, percent)
-    if (
-      await state.save((current, signal) =>
-        scenarioEditorApi.timeline(
-          scope,
-          current.scenarioId,
-          { expectedScenarioVersion: current.scenarioVersion, operatingPolicy: policy, moves: [] },
-          signal,
-        ),
-      )
+    const ok = await state.save((current, signal) =>
+      scenarioEditorApi.timeline(
+        scope,
+        current.scenarioId,
+        { expectedScenarioVersion: current.scenarioVersion, operatingPolicy: policy, moves: [] },
+        signal,
+      ),
     )
-      onGo('sim-place')
+    if (ok) onGo('sim-place')
+    return ok
+  }
+  const whenAutos =
+    doc && scheduleInput?.version === doc.scenarioVersion
+      ? scheduleInput.autos
+      : Object.fromEntries(activeCards.map((c) => [c.cardId, autoAll(c)]))
+  // [AI가 이어서 진행] — 사장님이 누른 뒤에만 기존 단계 함수를 차례로 부른다 (FR-AI-020). 유형·유보 비율은
+  // 사장님이 고른다 — 유형 단계에서 멈춘다 (BR-046). 메모리에만 둔다: 새로고침·가게 전환(리마운트)이면 끝난다.
+  const [auto, setAuto] = useState<{ step: AutoStep; stoppedAt?: string } | null>(null)
+  // 한 번의 진행에서 단계마다 한 번만 부른다(StrictMode 이중 효과·다시 그리기). id 가 바뀌면 늦은 응답을 버린다.
+  const autoRun = useRef({ id: 0, done: new Set<AutoStep>() })
+  const autoRunning = !!auto && !auto.stoppedAt
+  const runAuto = async () => {
+    if (!chatPreset?.presets || autoRunning || state.busy) return
+    const id = ++autoRun.current.id
+    autoRun.current.done = new Set(['cards'])
+    setAuto({ step: 'cards' })
+    // 카드 고르기 화면이 "다음" 에 넘기는 값과 같다 — 화면에 채워진(사장님이 고친) 선택·금액.
+    const ok = await saveCards(picked, pickAmounts, chatPreset.presets)
+    if (autoRun.current.id === id) setAuto(ok ? { step: 'when' } : { step: 'cards', stoppedAt: 'sim-pick' })
+  }
+  const stopAuto = () => {
+    autoRun.current.id++
+    setAuto((value) => value && { ...value, stoppedAt: view })
+  }
+  // 사장님이 다른 화면으로 옮기면(손으로 잇기) 끈다. 멈춘 안내는 그 화면에서만 둔다.
+  useEffect(() => {
+    if (auto && (auto.stoppedAt ? auto.stoppedAt !== view : !AUTO_VIEWS[auto.step].includes(view))) setAuto(null)
+  }, [auto, view])
+  // 기간 — 챗봇이 모은 시작 달·기간이 채워진 화면 값 그대로 "카드 배치하러 가기" 와 같은 saveMonths 를 부른다.
+  const autoWhen = () => {
+    if (autoRun.current.done.has('when')) return
+    autoRun.current.done.add('when')
+    const id = autoRun.current.id
+    if (frozen.isError) {
+      setAuto({ step: 'when', stoppedAt: 'sim-when' })
+      return
+    }
+    void saveMonths(plans, whenAutos).then((ok) => {
+      if (autoRun.current.id === id) setAuto(ok ? { step: 'type' } : { step: 'when', stoppedAt: 'sim-when' })
+    })
+  }
+  // 유형 — 사장님이 저장해야 잇는다 (BR-046).
+  const saveType = async (type: string, percent: number) => {
+    if (await savePolicy(type, percent))
+      setAuto((value) => (value && !value.stoppedAt && value.step === 'type' ? { step: 'place' } : value))
   }
   const Button = prototypeWindow.DS.Button
   let content
@@ -414,23 +486,39 @@ function ScopedEditor({
     content = (
       <>
       {chatPick && (
-        <p
-          role="status"
-          data-testid="chat-handoff-banner"
+        <div
           style={{
-            margin: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
             padding: '12px 16px',
             background: 'var(--white)',
             borderLeft: '3px solid var(--brand)',
             boxShadow: 'inset 0 0 0 1px var(--line)',
-            font: 'var(--fw-bold) var(--fs-sm)/1.6 var(--font-ui)',
-            color: 'var(--text-title)',
           }}
         >
-          {chatKey
-            ? '대화에서 모은 조건을 채웠어요. 확인하고 다음을 눌러 주세요.'
-            : `대화에서 말한 ${chatPick.title ? `「${chatPick.title}」 ` : ''}카드를 목록에서 찾지 못했어요. 카드를 직접 골라 주세요.`}
-        </p>
+          <p
+            role="status"
+            data-testid="chat-handoff-banner"
+            style={{
+              margin: 0,
+              font: 'var(--fw-bold) var(--fs-sm)/1.6 var(--font-ui)',
+              color: 'var(--text-title)',
+            }}
+          >
+            {chatKey
+              ? '대화에서 모은 조건을 채웠어요. 확인하고 다음을 눌러 주세요.'
+              : `대화에서 말한 ${chatPick.title ? `「${chatPick.title}」 ` : ''}카드를 목록에서 찾지 못했어요. 카드를 직접 골라 주세요.`}
+          </p>
+          {chatKey && chatPreset?.presets && (
+            <span className="sim-autopilot-offer">
+              <Button variant="primary" size="sm" disabled={state.busy || autoRunning} onClick={() => void runAuto()}>
+                AI가 이어서 진행
+              </Button>
+              <span>카드·기간을 저장하고 결과까지 이어서 진행해요. 유형은 사장님이 골라 주세요.</span>
+            </span>
+          )}
+        </div>
       )}
       <prototypeWindow.SimPick
         persistenceEnabled
@@ -476,11 +564,7 @@ function ScopedEditor({
         saving={state.busy}
         picked={activeCards.map((c) => c.cardId)}
         plans={plans}
-        autos={
-          scheduleInput?.version === doc.scenarioVersion
-            ? scheduleInput.autos
-            : Object.fromEntries(activeCards.map((c) => [c.cardId, autoAll(c)]))
-        }
+        autos={whenAutos}
         onDraftChange={(_sp: unknown, auto: Record<string, boolean>, pl: DatedPlans) =>
           setScheduleInput({ version: doc.scenarioVersion, plans: pl, autos: auto })
         }
@@ -515,7 +599,7 @@ function ScopedEditor({
               ? 30
               : doc.operatingPolicy.reserveRatio * 100
         }
-        onNext={savePolicy}
+        onNext={saveType}
         onBack={() => onGo('sim-when')}
       />
     )
@@ -542,6 +626,8 @@ function ScopedEditor({
         onUseLatest={() => void recoverBasis()}
         onCheckData={() => onGo('first-flow')}
         onBack={() => onGo('sim-type')}
+        autoStart={autoRunning && auto.step === 'place'}
+        onAutoDone={(ok) => setAuto(ok ? null : { step: 'place', stoppedAt: 'sim-place' })}
       />
     )
   return (
@@ -557,6 +643,46 @@ function ScopedEditor({
       }}
     >
       {doc && <span className="prototype-sr-only">{doc.name} · 저장된 초안</span>}
+      <StartWhenReady
+        ready={
+          autoRunning &&
+          auto.step === 'when' &&
+          view === 'sim-when' &&
+          !!doc &&
+          !state.busy &&
+          (months.length > 0 || frozen.isError)
+        }
+        start={autoWhen}
+      />
+      {autoRunning && (
+        <div className="sim-autopilot-strip" role="region" aria-label="AI 자동 진행">
+          <ol>
+            {AUTO_STEPS.map(([key, label], i) => {
+              const at = AUTO_STEPS.findIndex(([step]) => step === auto.step)
+              return (
+                <li key={key} data-state={i < at ? 'done' : i === at ? 'current' : 'todo'} aria-current={i === at ? 'step' : undefined}>
+                  {label}
+                  {i < at ? ' ✓' : key === 'type' ? ' (사장님 선택)' : i === at ? ' (진행 중…)' : ''}
+                </li>
+              )
+            })}
+          </ol>
+          <span role="status">{AUTO_MESSAGES[auto.step]}</span>
+          <Button variant="secondary" size="sm" onClick={stopAuto}>
+            멈추기
+          </Button>
+        </div>
+      )}
+      {autoRunning && auto.step === 'type' && view === 'sim-type' && (
+        <p className="sim-autopilot-callout" role="status">
+          유형과 유보 비율을 골라 주세요. 고르면 이어서 진행해요.
+        </p>
+      )}
+      {auto?.stoppedAt === view && (
+        <p className="sim-autopilot-stopped" role="status">
+          자동 진행을 멈췄어요. 이 화면에서 이어서 진행해 주세요.
+        </p>
+      )}
       {content}
       {effectEditor && (
         <LiveCardEffects
@@ -644,7 +770,7 @@ function ChatPresetLookup({
 }: {
   userId: string
   presetId: string
-  onResolved: (value: { known: boolean; outflow: boolean }) => void
+  onResolved: (value: ChatPreset) => void
 }) {
   const catalog = usePublicCardCatalog(userId)
   useEffect(() => {
@@ -652,7 +778,8 @@ function ChatPresetLookup({
     if (!catalog.isSuccess) return
     const preset = catalog.data.find((p) => p.presetId === presetId)
     const display = preset ? publicPresetDisplay(preset) : null
-    onResolved(display?.editable ? { known: true, outflow: display.outflow } : { known: false, outflow: false })
+    // 목록은 [AI가 이어서 진행] 이 "다음" 과 같은 saveCards 를 부를 때 쓴다 (카드 고르기 화면이 넘기는 값과 같다).
+    onResolved(display?.editable ? { known: true, outflow: display.outflow, presets: catalog.data } : { known: false, outflow: false })
   }, [catalog.isSuccess, catalog.isError, catalog.data, presetId, onResolved])
   return <p role="status">대화에서 모은 조건을 채우고 있어요.</p>
 }
@@ -687,7 +814,12 @@ function LivePlacement({
   onBack,
   fallbackMonths,
   amounts,
+  autoStart = false,
+  onAutoDone,
 }: {
+  /** [AI가 이어서 진행] — 탐색이 끝나면 "결과 보기" 를 한 번 대신 누른다. 결과를 알린다(true 시작·false 멈춤). */
+  autoStart?: boolean
+  onAutoDone?: (ok: boolean) => void
   state: ReturnType<typeof useLiveScenario>
   onSchedule: () => void
   onUseLatest?: () => void
@@ -937,6 +1069,21 @@ function LivePlacement({
       : previewCode === 'INCOMPLETE_CARD_EXISTS'
         ? '확인이 필요한 카드가 있어요. 고른 카드를 눌러 금액과 나비효과를 확인해 주세요.'
         : '미리보기를 계산하지 못했어요.'
+  // [AI가 이어서 진행] — 새 탐색 결과가 오면 SimPlace 가 판에 올리는 그 1등(F-4)으로 "결과 보기" 와 같은 upload 를
+  // 부른다. 맡긴 카드가 없으면 탐색하지 않으므로 저장된 판 그대로다. 한 번만 누르고, 오류면 누르지 않고 멈춘다.
+  const autoFired = useRef(false)
+  const autoLayout = recs[recType] ?? recs.KEEP_RESERVE ?? recs.MAX_REVENUE
+  const autoReady = !autoSearchable || (!!result && !recommendations.busy && !!autoLayout)
+  const autoFailed =
+    !!state.error ||
+    (query.isError && !boardFailed) ||
+    (!!preview && !scheduleReady) ||
+    (autoSearchable && !recommendations.busy && (!!recommendations.error || (!!result && !autoLayout)))
+  useEffect(() => {
+    if (!autoStart || autoFired.current || !autoFailed) return
+    autoFired.current = true
+    onAutoDone?.(false)
+  })
   const binding = createSimulationBinding(scope, draft)
   return (
     <SimulationExecution
@@ -948,6 +1095,13 @@ function LivePlacement({
       }}
     >
       {({ start, blocked, panel, result: outcome }) => {
+        const executionBlocked =
+          blocked ||
+          !preview ||
+          !scheduleReady ||
+          busy ||
+          !!state.error ||
+          cards.some((card) => card.status !== 'READY')
         const status = (
           <>
             <div role={query.isError ? 'alert' : 'status'}>
@@ -982,6 +1136,15 @@ function LivePlacement({
             start={() => {
               setStartPending(false)
               start()
+            }}
+          />
+          <StartWhenReady
+            ready={autoStart && autoReady && !executionBlocked}
+            start={() => {
+              if (autoFired.current) return
+              autoFired.current = true
+              onAutoDone?.(true)
+              void upload(autoLayout ?? saved, { kind: 'start' })
             }}
           />
           <prototypeWindow.SimPlace
@@ -1081,14 +1244,7 @@ function LivePlacement({
                 {placementError && <p role="alert">{placementError}</p>}
               </>
             }
-            executionBlocked={
-              blocked ||
-              !preview ||
-              !scheduleReady ||
-              busy ||
-              !!state.error ||
-              cards.some((card) => card.status !== 'READY')
-            }
+            executionBlocked={executionBlocked}
           />
           </>
         )
