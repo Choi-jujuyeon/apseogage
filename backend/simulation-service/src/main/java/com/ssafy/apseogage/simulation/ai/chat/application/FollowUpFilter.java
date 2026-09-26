@@ -31,7 +31,7 @@ public final class FollowUpFilter {
 					"현금", "잔액", "남는", "남은", "입금", "비중", "수입", "원가"),
 			CapabilityCode.ALERT_READ, List.of("알림", "이상", "줄었", "늘었", "떨어"),
 			CapabilityCode.PLAN_RESULT_READ, List.of("계획", "빠듯", "위험", "안전", "부족"),
-			CapabilityCode.COMMERCIAL_AREA_READ, List.of("동네", "상권", "업종", "평균"),
+			CapabilityCode.COMMERCIAL_AREA_READ, List.of("동네", "상권", "업종", "평균", "2호점", "추세"),
 			CapabilityCode.WHAT_IF_SIMULATION, List.of("하면", "뽑으면", "사면", "늘리면", "올리면", "얼마까지",
 					"언제 시작", "제일 좋"));
 
@@ -40,9 +40,6 @@ public final class FollowUpFilter {
 
 	/** 알림 답변 뒤 — 평균 대비 판단 지표로 답한다. */
 	static final List<String> AFTER_ALERT = List.of("이번 달 남는 돈은 평소보다 어때?");
-
-	/** 상권 답변 뒤 — 순위 지표로 답한다. */
-	static final List<String> AFTER_AREA = List.of("우리 가게 올해 제일 잘 된 달은?");
 
 	private FollowUpFilter() {
 	}
@@ -71,9 +68,9 @@ public final class FollowUpFilter {
 				case ALERT_READ -> {
 					if (store) out.addAll(AFTER_ALERT);
 				}
-				case COMMERCIAL_AREA_READ -> {
-					if (store) out.addAll(AFTER_AREA);
-				}
+				// 상권 답변 뒤 — 순위·추세·2호점 중 방금 답하지 않은 것 (Spec 2026-09-27-chat-agent-and-area-insights).
+				case COMMERCIAL_AREA_READ, COMMERCIAL_AREA_RANKING, COMMERCIAL_AREA_TREND, COMMERCIAL_AREA_EXPANSION ->
+						out.addAll(AreaInsightAnswers.followUps(result.toolCode(), result.payload(), store));
 				case SIMULATION_RESULT_READ -> {
 					Object title = result.payload().get("cardTitle");
 					if (whatIf && title != null && !String.valueOf(title).isBlank()) {

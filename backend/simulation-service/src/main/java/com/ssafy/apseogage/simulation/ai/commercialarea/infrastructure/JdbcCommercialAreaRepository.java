@@ -67,6 +67,60 @@ public class JdbcCommercialAreaRepository {
 		return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
 	}
 
+	/** 조회 공통 SELECT. {@link #stat} 이 읽는 컬럼과 같다. */
+	private static final String SELECT_STAT = """
+			SELECT s.admin_dong_code, s.admin_dong_name,
+			       s.service_industry_code, s.service_industry_name,
+			       s.base_year_quarter, s.total_sales_amount, s.total_sales_count,
+			       s.store_count, s.store_count_base_year_quarter, s.source_updated_at,
+			       d.provider, d.dataset_name, d.dataset_url, d.license
+			  FROM simulation.commercial_area_stat s
+			  JOIN simulation.commercial_area_dataset d
+			    ON d.commercial_area_dataset_id = s.commercial_area_dataset_id
+			""";
+
+	/**
+	 * 한 업종·한 분기에서 행정동 코드가 {@code dongPrefix} 로 시작하는 동 전체
+	 * (Spec 2026-09-27-chat-agent-and-area-insights — 순위는 구 코드 5자리, 2호점은 서울 {@code "11"}).
+	 *
+	 * <p>읽기 전용이다. 한 업종·한 분기는 서울 전체여도 수백 행이다.
+	 */
+	public List<CommercialAreaStat> findByIndustryAndQuarter(
+			String serviceIndustryCode, YearQuarter quarter, String dongPrefix) {
+		return jdbc.query(
+				SELECT_STAT + """
+				 WHERE s.service_industry_code = :serviceIndustryCode
+				   AND s.base_year_quarter = :quarter
+				   AND s.admin_dong_code LIKE :prefix
+				 ORDER BY s.admin_dong_code
+				""",
+				new MapSqlParameterSource()
+						.addValue("serviceIndustryCode", serviceIndustryCode)
+						.addValue("quarter", quarter.code())
+						.addValue("prefix", dongPrefix + "%"),
+				(rs, rowNum) -> stat(rs));
+	}
+
+	/**
+	 * 행정동 × 업종의 최근 {@code limit} 개 분기. <b>오래된 분기부터</b> 돌려준다 (Spec — 추세).
+	 */
+	public List<CommercialAreaStat> findHistory(String adminDongCode, String serviceIndustryCode, int limit) {
+		List<CommercialAreaStat> rows = new java.util.ArrayList<>(jdbc.query(
+				SELECT_STAT + """
+				 WHERE s.admin_dong_code = :adminDongCode
+				   AND s.service_industry_code = :serviceIndustryCode
+				 ORDER BY s.base_year_quarter DESC
+				 LIMIT :limit
+				""",
+				new MapSqlParameterSource()
+						.addValue("adminDongCode", adminDongCode)
+						.addValue("serviceIndustryCode", serviceIndustryCode)
+						.addValue("limit", limit),
+				(rs, rowNum) -> stat(rs)));
+		java.util.Collections.reverse(rows);
+		return rows;
+	}
+
 	/**
 	 * 행정동·업종 코드가 참조 테이블에 실재하는가.
 	 *

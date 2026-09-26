@@ -537,3 +537,78 @@ class TestChatDemoPolish2:
 
         for purpose in ("CHAT_ANSWER", "DIAGNOSTICS_SUMMARY", "RESULT_EXPLANATION", "CARD_IMPACT_SUMMARY"):
             assert "첫 문장이 곧 답입니다" in narrative_boundary(purpose)
+
+
+class TestAreaInsights:
+    """상권 순위·추세·2호점 (Spec 2026-09-27-chat-agent-and-area-insights)."""
+
+    def test_planner_routes_each_area_question(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        # 순위·등수 → RANKING, 추세·흐름·우리 가게와 흐름 비교 → TREND, 2호점·확장·새 매장 → EXPANSION.
+        assert "COMMERCIAL_AREA_RANKING" in TOOL_PLAN_SYSTEM
+        assert "우리 동네 몇 등이야?" in TOOL_PLAN_SYSTEM
+        assert "등수" in TOOL_PLAN_SYSTEM
+        assert "COMMERCIAL_AREA_TREND" in TOOL_PLAN_SYSTEM
+        assert "동네 시장이랑 우리 가게 추세 비교해줘" in TOOL_PLAN_SYSTEM
+        assert "COMMERCIAL_AREA_EXPANSION" in TOOL_PLAN_SYSTEM
+        assert "2호점 어디에 내면 좋아?" in TOOL_PLAN_SYSTEM
+        assert "새 매장 어디에 낼까?" in TOOL_PLAN_SYSTEM
+        # 단순 동네 평균은 기존 조회 그대로.
+        assert "기존 COMMERCIAL_AREA_READ입니다" in TOOL_PLAN_SYSTEM
+        assert "우리 동네 같은 업종 평균이랑 비교하면 어때?" in TOOL_PLAN_SYSTEM
+        # 추세는 서버가 가게 매출을 함께 읽는다 — 금융 조회를 따로 고르지 않는다.
+        assert "STORE_FINANCIAL_READ를 따로 고르지 마십시오" in TOOL_PLAN_SYSTEM
+
+    @staticmethod
+    def _prompt(code: str, label: str, value, unit: str) -> str:
+        return narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "상권 질문",
+            "metrics": [{"code": code, "label": label, "value": value, "unit": unit}],
+            "today": "2026-09-27",
+        })
+
+    def test_rank_guide_by_prefix(self):
+        prompt = self._prompt("AREA_RANK_POSITION", "강남구 한식음식점 22개 동 중 우리 동네(역삼1동) 순위(등)", 3, "COUNT")
+        assert "몇 등인지입니다" in prompt
+        assert "'○등'·'○개 동'으로 쓰고 '건'을 붙이지 마십시오" in prompt
+        assert "'가장 높은'·'1위'는 AREA_RANK_TOP_PER_STORE 의 동에만" in prompt
+        assert "첫 문장이 바로 답입니다" in prompt
+        assert "'~예요/~어요' 말투" in prompt
+        # 다른 상권 가이드는 섞이지 않는다.
+        assert "2호점 후보 비교입니다" not in prompt
+        assert "분기별 흐름 비교입니다" not in prompt
+
+    def test_trend_guide_by_prefix(self):
+        prompt = self._prompt("AREA_TREND_AREA_CHANGE", "역삼1동 한식음식점 점포당 월평균 매출이 2025년 2분기보다 "
+                              "2026년 1분기에 늘어난 비율", 27.3, "PERCENT")
+        assert "분기별 흐름 비교입니다" in prompt
+        assert "'늘어난 비율'·'줄어든 비율'을 따르고, 값에 +/- 부호를 붙이지 마십시오" in prompt
+        assert "두 변화율의 차이·배수를 계산하지 마십시오" in prompt
+        assert "'가장' 같은 최상급을 쓰지 마십시오" in prompt
+        assert ": 27.3% [AREA_TREND_AREA_CHANGE]" in prompt
+
+    def test_expansion_guide_says_it_compares_only_sales_and_competition(self):
+        prompt = self._prompt("AREA_EXPANSION_1_PER_STORE", "2호점 비교 1위 성동구 성수1가1동 한식음식점 점포당 월평균 매출",
+                              50_000_000, "KRW")
+        assert "2호점 후보 비교입니다" in prompt
+        assert "매출과 경쟁 점포 수 두 가지만 비교한 순위라는 것을 한 문장으로 반드시 밝히십시오" in prompt
+        assert "추천이 아니라 비교입니다" in prompt
+        assert "'가장'은 1위 후보에만 쓰십시오" in prompt
+        assert "50,000,000원 [AREA_EXPANSION_1_PER_STORE]" in prompt
+
+    def test_plain_area_average_gets_no_insight_guide(self):
+        # 기존 상권 조회 지표(AREA_AVG_MONTHLY_SALES·AREA_STORE_COUNT)는 인사이트 접두어가 아니다.
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "우리 동네 평균은?",
+            "metrics": [
+                {"code": "AREA_AVG_MONTHLY_SALES", "label": "역삼1동 한식음식점 점포당 월평균 매출",
+                 "value": 31_000_000, "unit": "KRW"},
+                {"code": "AREA_STORE_COUNT", "label": "역삼1동 한식음식점 점포 수", "value": 120, "unit": "COUNT"},
+            ],
+        })
+        assert "몇 등인지입니다" not in prompt
+        assert "분기별 흐름 비교입니다" not in prompt
+        assert "2호점 후보 비교입니다" not in prompt

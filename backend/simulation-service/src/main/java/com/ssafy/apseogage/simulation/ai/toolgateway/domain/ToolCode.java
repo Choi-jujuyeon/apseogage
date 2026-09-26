@@ -63,6 +63,24 @@ public enum ToolCode {
 			"같은 업종·지역의 외부 상권 지표"),
 
 	/**
+	 * 같은 구·같은 업종 동들의 점포당 월평균 매출 순위 (Spec 2026-09-27-chat-agent-and-area-insights).
+	 * 기준 동·업종은 사업장 상권 프로필에서 온다 — 파라미터가 없다.
+	 */
+	COMMERCIAL_AREA_RANKING(CapabilityCode.COMMERCIAL_AREA_READ, List.of(),
+			"우리 동네가 같은 구·같은 업종 동네 중 점포당 월평균 매출 몇 등인지(순위·전체 동 수·1위 동네·구 평균). "
+					+ "'동네 순위', '몇 등이야?' 질문에 쓴다"),
+
+	/** 우리 동네 업종의 분기별 점포당 월평균 매출과 우리 가게 같은 분기 월평균 매출의 추세 (같은 Spec). */
+	COMMERCIAL_AREA_TREND(CapabilityCode.COMMERCIAL_AREA_READ, List.of(),
+			"최근 분기(최대 6개)의 우리 동네 같은 업종 점포당 월평균 매출과 우리 가게 월평균 매출의 흐름·변화율. "
+					+ "'동네 시장 추세', '우리 가게랑 동네 흐름 비교' 질문에 쓴다"),
+
+	/** 서울 같은 업종에서 경쟁이 덜하고 점포당 매출이 높은 동네 Top 5 (같은 Spec). 추천이 아니라 비교다. */
+	COMMERCIAL_AREA_EXPANSION(CapabilityCode.COMMERCIAL_AREA_READ, List.of(),
+			"서울 같은 업종에서 점포 수가 중앙값 이하(경쟁이 덜한)이면서 점포당 월평균 매출이 높은 동네 5곳과 우리 동네 비교. "
+					+ "'2호점 어디에 내면 좋아?', '확장·새 매장' 질문에 쓴다"),
+
+	/**
 	 * 카드 초안 한 장을 지금 Twin 에 얹어 12개월을 계산한다 (Spec 2026-09-26 §E).
 	 *
 	 * <p><b>쓰기 Tool 이 아니다.</b> 결과를 저장하지 않고 응답에만 싣는다 (FR-AI-020). 파라미터는

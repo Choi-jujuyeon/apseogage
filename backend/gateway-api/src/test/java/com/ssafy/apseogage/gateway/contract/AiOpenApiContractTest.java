@@ -74,6 +74,23 @@ class AiOpenApiContractTest {
 				.contains("OPEN_SIMULATION");
 		assertThat(spec.at("/components/schemas/AiChatActionPayload/properties").toString())
 				.contains("presetId", "title", "amount", "startMonth", "durationMonths");
+
+		// 상권 인사이트 그래프·모은 조건 (Spec 2026-09-27-chat-agent-and-area-insights). collect 는 선택 필드다.
+		assertThat(chart.at("/properties/kind").toString())
+				.contains("AREA_RANKING", "AREA_TREND", "AREA_EXPANSION");
+		assertThat(spec.at("/components/schemas/AiChatChartSeries/properties/key").toString())
+				.contains("AREA_PER_STORE_SALES", "STORE_MONTHLY_SALES", "AREA_STORE_COUNT");
+		assertThat(chart.path("required").toString()).contains("highlight");
+		assertThat(chart.at("/properties/highlight").toString()).contains("integer", "null");
+		assertThat(response.path("properties").toString()).contains("collect");
+		assertThat(response.path("required").toString()).doesNotContain("collect");
+		JsonNode collect = spec.at("/components/schemas/AiChatCollect");
+		assertThat(collect.path("additionalProperties").asBoolean(true)).isFalse();
+		assertThat(collect.path("required").toString())
+				.contains("tool", "title", "presetId", "amount", "startMonth", "durationMonths", "missing");
+		assertThat(collect.at("/properties/tool").toString())
+				.contains("WHAT_IF_SIMULATE", "WHAT_IF_BEST_START", "WHAT_IF_LIMIT");
+		assertThat(collect.at("/properties/missing").toString()).contains("WHAT", "AMOUNT", "START_MONTH");
 	}
 
 	@Test

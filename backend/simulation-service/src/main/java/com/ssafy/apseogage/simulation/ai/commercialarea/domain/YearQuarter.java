@@ -59,6 +59,11 @@ public record YearQuarter(int year, int quarter) implements Comparable<YearQuart
 		return "%04d%d".formatted(year, quarter);
 	}
 
+	/** {@code 2025년 1분기} — 추세 차트의 x축 라벨. */
+	public String koreanLabel() {
+		return year + "년 " + quarter + "분기";
+	}
+
 	public LocalDate periodFrom() {
 		return LocalDate.of(year, (quarter - 1) * 3 + 1, 1);
 	}

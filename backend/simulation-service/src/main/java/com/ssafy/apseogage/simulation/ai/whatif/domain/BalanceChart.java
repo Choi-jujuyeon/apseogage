@@ -14,10 +14,27 @@ import java.util.Objects;
  * @param months  {@code YYYY-MM}. {@code START_MONTH_COMPARISON} 이면 계산한 시작 달(12개 이하)
  * @param series  선 목록. 각 {@code values} 는 {@code months} 와 같은 길이의 원 단위 정수
  * @param reserve 최소 유지 잔액 선. 모르면 {@code null}
+ * @param highlight {@code months} 에서 강조할 칸(우리 동네). 없으면 {@code null}
+ *                  (Spec 2026-09-27-chat-agent-and-area-insights). 상권 차트({@code AREA_*})에서는 {@code months} 가
+ *                  x축 라벨(동 이름·분기·후보)이고 {@code reserve} 는 {@code null} 이다
  */
-public record BalanceChart(String kind, List<String> months, List<Series> series, Long reserve) {
+public record BalanceChart(String kind, List<String> months, List<Series> series, Long reserve, Integer highlight) {
 
 	public static final String MONTHLY_BALANCE = "MONTHLY_BALANCE";
+
+	/** 같은 구 동네 점포당 월평균 매출 순위 막대. */
+	public static final String AREA_RANKING = "AREA_RANKING";
+
+	/** 분기별 동네 점포당 월평균 vs 우리 가게 월평균 두 선. */
+	public static final String AREA_TREND = "AREA_TREND";
+
+	/** 2호점 후보 5곳 + 우리 동네의 점포당 월평균 매출·경쟁 점포 수. */
+	public static final String AREA_EXPANSION = "AREA_EXPANSION";
+
+	/** 강조 칸이 없는 그래프 — 가정 계산 그래프가 쓴다. */
+	public BalanceChart(String kind, List<String> months, List<Series> series, Long reserve) {
+		this(kind, months, series, reserve, null);
+	}
 
 	/** 시작 달별 (계산 기간 12개월 전체의) 가장 낮은 월말 잔액 막대. */
 	public static final String START_MONTH_COMPARISON = "START_MONTH_COMPARISON";
@@ -34,9 +51,15 @@ public record BalanceChart(String kind, List<String> months, List<Series> series
 				throw new IllegalArgumentException("선의 길이가 달 수와 다르다");
 			}
 		}
+		if (highlight != null && (highlight < 0 || highlight >= months.size())) {
+			throw new IllegalArgumentException("강조 칸이 범위를 벗어났다");
+		}
 	}
 
-	/** @param key {@code BASELINE} / {@code PLAN} / {@code PLAN_MIN_BY_START} / {@code PLAN_AT_LIMIT} */
+	/**
+	 * @param key {@code BASELINE} / {@code PLAN} / {@code PLAN_MIN_BY_START} / {@code PLAN_AT_LIMIT} /
+	 *            {@code AREA_PER_STORE_SALES}(원) / {@code STORE_MONTHLY_SALES}(원) / {@code AREA_STORE_COUNT}(개, 원 아님)
+	 */
 	public record Series(String key, String label, List<Long> values) {
 		public Series {
 			values = List.copyOf(values);

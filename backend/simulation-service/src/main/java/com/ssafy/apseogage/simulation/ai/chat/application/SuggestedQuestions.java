@@ -55,7 +55,11 @@ public final class SuggestedQuestions {
 			out.addAll(ChatPhrases.storeQuestions(lastClosedMonth(asOf)));
 		}
 		if (usable(capabilities, CapabilityCode.COMMERCIAL_AREA_READ)) {
-			out.addAll(ChatPhrases.AREA_QUESTIONS);
+			// 상권 인사이트 질문이 계획·가게 질문에 밀려 잘리지 않게 한 칸을 남긴다
+			// (Spec 2026-09-27-chat-agent-and-area-insights — 첫 화면에 순위·추세·2호점 중 하나 이상).
+			List<String> head = out.size() > MAX - 1 ? new ArrayList<>(out.subList(0, MAX - 1)) : out;
+			head.addAll(ChatPhrases.AREA_QUESTIONS);
+			out = head;
 		}
 
 		return List.copyOf(out.size() > MAX ? out.subList(0, MAX) : out);

@@ -183,6 +183,30 @@ public class ChatMetricAssembler {
 				if (Boolean.TRUE.equals(result.payload().get("storeCountQuarterMismatch"))) {
 					limitations.add(QUARTER_MISMATCH);
 				}
+			} else if (AreaInsightAnswers.isInsight(result.toolCode())) {
+				// 상권 순위·추세·2호점 (Spec 2026-09-27-chat-agent-and-area-insights). 증적 규칙은 위 상권 조회와 같다.
+				AnswerSource.External evidence = evidence(result.payload());
+				List<SummaryMetric> produced = AreaInsightAnswers.metrics(result.toolCode(), result.payload());
+				if (evidence == null || produced.isEmpty()) {
+					sourceSeq--;
+					continue;
+				}
+				sources.add(AnswerSource.commercialArea(sourceId, scopeLabel(result.payload()), evidence));
+				String storeSourceId = sourceId;
+				if (result.toolCode() == ToolCode.COMMERCIAL_AREA_TREND) {
+					// 우리 가게 쪽 값은 FIN-I02 에서 왔다 — 출처를 나눈다 (FR-AI-018).
+					sourceSeq++;
+					storeSourceId = "src_" + sourceSeq;
+					Long twin = number(result.payload().get("twinVersion"));
+					sources.add(AnswerSource.store(storeSourceId,
+							twin != null ? twin : result.basis().twinVersion()));
+				}
+				for (SummaryMetric metric : produced) {
+					metrics.add(metric);
+					sourceIdsByMetric.put(metric.code(),
+							List.of(metric.code().startsWith("AREA_TREND_STORE_") ? storeSourceId : sourceId));
+				}
+				limitations.addAll(AreaInsightAnswers.limitations(result.toolCode(), result.payload()));
 			} else if (WhatIfAnswers.isWhatIf(result.toolCode())) {
 				// 가정 계산. 규칙은 WhatIfAnswers 에 있다 (Spec 2026-09-26 §E). 계산하지 않은 결과는 수치가 없다.
 				WhatIfAnswers.Assembly whatIf = WhatIfAnswers.assemble(result.toolCode(), result.payload(), sourceId);

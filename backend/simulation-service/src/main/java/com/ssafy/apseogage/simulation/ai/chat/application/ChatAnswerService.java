@@ -212,8 +212,9 @@ public class ChatAnswerService {
 		// 지표별 출처와 "답변이 실제로 인용한 지표" 를 덧붙인다 (S15P21A308-454).
 		// 폐기된 답변에도 metrics 는 남으므로 출처는 그때도 정확해야 한다.
 		// 가정 계산의 그래프·버튼은 판정과 무관하게 붙는다 — 값이 전부 Engine 결과다.
-		return whatIf.attach(answer.withEvidence(
-				assembled.sourceIdsByMetric(), cited(answer.answer(), assembled.metrics())), results);
+		// 상권 순위·추세·2호점 그래프도 같은 이유로 판정과 무관하게 붙는다 (Spec 2026-09-27-chat-agent-and-area-insights).
+		return AreaInsightAnswers.attach(whatIf.attach(answer.withEvidence(
+				assembled.sourceIdsByMetric(), cited(answer.answer(), assembled.metrics())), results), results);
 	}
 
 	/**

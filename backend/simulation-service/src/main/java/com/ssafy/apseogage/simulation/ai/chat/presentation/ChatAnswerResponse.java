@@ -33,15 +33,27 @@ public record ChatAnswerResponse(
 		long elapsedMs,
 		Chart chart,
 		List<Action> actions,
-		List<Link> links) {
+		List<Link> links,
+		Collect collect) {
 
 	/**
-	 * 가정 계산의 월말 잔액 그래프 (Spec 2026-09-26 §E). 없으면 {@code null}.
+	 * 가정 계산의 월말 잔액 그래프 (Spec 2026-09-26 §E) · 상권 인사이트 그래프 (Spec 2026-09-27). 없으면 {@code null}.
 	 *
-	 * <p>값은 전부 Engine 결과다. 문장이 폐기돼도 그래프는 남는다.
+	 * <p>값은 전부 Engine·Tool 결과다. 문장이 폐기돼도 그래프는 남는다. {@code AREA_*} 에서는 {@code months} 가
+	 * x축 라벨이고 {@code highlight} 가 강조할 칸(우리 동네) 인덱스다. 가정 계산 그래프는 {@code highlight} 가 {@code null}.
 	 */
 	@JsonInclude(JsonInclude.Include.ALWAYS)
-	public record Chart(String kind, List<String> months, List<Series> series, Long reserve) {
+	public record Chart(String kind, List<String> months, List<Series> series, Long reserve, Integer highlight) {
+	}
+
+	/**
+	 * 가정 계산 턴에서 모은 조건 (Spec 2026-09-27-chat-agent-and-area-insights). 가정 계산 턴이 아니면 {@code null}.
+	 *
+	 * <p>사장님이 말한 값만 담긴다. {@code missing} 은 빠진 것(계산했으면 빈 배열).
+	 */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record Collect(String tool, String title, String presetId, Long amount, String startMonth,
+			Integer durationMonths, List<String> missing) {
 	}
 
 	@JsonInclude(JsonInclude.Include.ALWAYS)
@@ -224,13 +236,16 @@ public record ChatAnswerResponse(
 				answer.chart() == null ? null : new Chart(answer.chart().kind(), answer.chart().months(),
 						answer.chart().series().stream()
 								.map(s -> new Series(s.key(), s.label(), s.values())).toList(),
-						answer.chart().reserve()),
+						answer.chart().reserve(), answer.chart().highlight()),
 				answer.actions().stream()
 						.map(a -> new Action(a.type(), a.label(), new ActionPayload(a.payload().presetId(),
 								a.payload().title(), a.payload().amount(), a.payload().startMonth(),
 								a.payload().durationMonths())))
 						.toList(),
-				links(answer));
+				links(answer),
+				answer.collect() == null ? null : new Collect(answer.collect().tool(), answer.collect().title(),
+						answer.collect().presetId(), answer.collect().amount(), answer.collect().startMonth(),
+						answer.collect().durationMonths(), answer.collect().missing()));
 	}
 
 	/**

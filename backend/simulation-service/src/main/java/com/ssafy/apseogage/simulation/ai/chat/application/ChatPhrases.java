@@ -96,9 +96,12 @@ public final class ChatPhrases {
 				"「" + scenarioName + "」대로 하면 잔액이 언제 가장 낮아?");
 	}
 
-	/** 상권 질문. 비교 대상이 지역·업종이라 달을 붙이지 않는다 — 분기 자료다. */
+	/**
+	 * 상권 질문. 비교 대상이 지역·업종이라 달을 붙이지 않는다 — 분기 자료다.
+	 * 첫 칸은 상권 인사이트(순위) 질문이다 (Spec 2026-09-27-chat-agent-and-area-insights).
+	 */
 	public static final List<String> AREA_QUESTIONS =
-			List.of("우리 동네 같은 업종 평균이랑 비교하면 어때?");
+			List.of("우리 동네는 같은 구에서 몇 등이야?", "우리 동네 같은 업종 평균이랑 비교하면 어때?");
 
 	// ── LLM 이 실패했을 때 쓰는 문장 ─────────────────────────────
 
