@@ -172,6 +172,18 @@ export function externalEvidence(source: ChatAnswer['sources'][number]): string 
  * 결과 화면 이동 주소 (`Spec 2026-09-26 C3`). 서버는 종류와 공개 ID 만 주고 경로는 여기서 만든다.
  * 대시보드의 "계산 결과 자세히 보기" 와 같은 주소다.
  */
+/**
+ * 그래프의 "계획 시작"·가장 빠듯한 달을 찾기 시작하는 달. 계획이 여럿이면 가장 이른 시작 달 —
+ * 서버가 문장의 "가장 빠듯한 달" 을 고르는 규칙과 같다 (Spec 2026-09-27-chat-plan-basket).
+ */
+function planStart(payload: NonNullable<ChatAnswer['actions']>[number]['payload'] | undefined): string | null | undefined {
+  const starts = (payload?.items ?? [])
+    .map((item) => item.startMonth)
+    .filter((month): month is string => !!month)
+    .sort()
+  return starts[0] ?? payload?.startMonth
+}
+
 function resultLinkHref(link: NonNullable<ChatAnswer['links']>[number]): string | null {
   if (link.type !== 'RESULT' || !link.resultId) return null
   return `/scenarios/result?resultId=${encodeURIComponent(link.resultId)}`
@@ -445,7 +457,7 @@ function Answer({
       {response.metrics?.length > 0 && <MetricTable metrics={response.metrics} sources={sources} />}
       {/* 가정 계산 그래프 (Spec 2026-09-26 §E). 문장이 폐기돼도 Engine 값이라 그대로 그린다. */}
       {drawableChart(response.chart) && (
-        <WhatIfChart chart={response.chart} startMonth={simulate[0]?.payload.startMonth} />
+        <WhatIfChart chart={response.chart} startMonth={planStart(simulate[0]?.payload)} />
       )}
       {drawableStartChart(response.chart) && <StartMonthChart chart={response.chart} />}
       {/* 상권 인사이트 3종 (Spec 2026-09-27 화면 2). 값은 차트 배열·지표 그대로다. */}

@@ -88,8 +88,13 @@ public enum ToolCode {
 	 * 원문과 대조한다. 전부 선택이다 — 빠지면 계산 대신 되묻는다.
 	 */
 	WHAT_IF_SIMULATE(CapabilityCode.WHAT_IF_SIMULATION,
-			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.PARAMETERS.stream()
-					.map(name -> new Param(name, ParamRule.NON_BLANK, false)).toList(),
+			java.util.stream.Stream.concat(
+					com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.PARAMETERS.stream()
+							.map(name -> new Param(name, ParamRule.NON_BLANK, false)),
+					// 함께 계산할 계획 목록 (Spec 2026-09-27-chat-plan-basket). 원소 값은 가드가 원소마다 거른다.
+					java.util.stream.Stream.of(new Param(
+							com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.ITEMS,
+							ParamRule.JSON_ARRAY, false))).toList(),
 			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.DESCRIPTION),
 
 	/**
@@ -212,10 +217,28 @@ public enum ToolCode {
 					return false;
 				}
 			}
+		},
+
+		/**
+		 * JSON 배열 문자열 (Spec 2026-09-27-chat-plan-basket). 형태만 본다 — 원소의 뜻은 Tool 이 판단한다.
+		 * 원소 여러 개를 담으므로 {@link #NON_BLANK} 보다 길이를 넉넉히 둔다.
+		 */
+		JSON_ARRAY {
+			@Override
+			public boolean accepts(String value) {
+				if (value == null || value.length() > MAX_JSON_LENGTH) {
+					return false;
+				}
+				String trimmed = value.trim();
+				return trimmed.startsWith("[") && trimmed.endsWith("]");
+			}
 		};
 
 		/** 값이 길면 프롬프트·로그를 오염시킬 수 있다. */
 		private static final int MAX_LENGTH = 200;
+
+		/** 계획 5개 초안이 들어갈 만큼. */
+		private static final int MAX_JSON_LENGTH = 2_000;
 
 		public abstract boolean accepts(String value);
 	}

@@ -1960,13 +1960,15 @@ GET .../simulation-results/{simulationResultId}
 | chart | **선택.** 그래프. 가정 계산·상권 인사이트 답변이 아니면 null (아래 "말로 하는 시뮬레이션"·"상권 인사이트") | object \| null |
 | chart.kind | `MONTHLY_BALANCE`(가정 계산) / `START_MONTH_COMPARISON`(시작 달 비교) / `AMOUNT_LIMIT`(한도 찾기) — Spec `2026-09-26-chat-explore-tools`. `AREA_RANKING`(동네 순위) / `AREA_TREND`(동네 vs 우리 가게 추세) / `AREA_EXPANSION`(2호점 비교) — Spec `2026-09-27-chat-agent-and-area-insights` | enum |
 | chart.months | x축 라벨. 가정 계산은 `YYYY-MM` — 선 그래프(`MONTHLY_BALANCE`·`AMOUNT_LIMIT`)는 12개, `START_MONTH_COMPARISON`은 **계산한 시작 달**(12개 이하). `AREA_*`는 동 이름("역삼1동")·분기("2025년 1분기")·후보("마포구 서교동", 마지막 "우리 동네 역삼1동") | array&lt;string&gt; |
-| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획) / `PLAN_MIN_BY_START`(시작 달별 가장 적은 월말 잔액) / `PLAN_AT_LIMIT`(찾은 한도 금액 적용) / `AREA_PER_STORE_SALES`(점포당 월평균 매출, 원) / `STORE_MONTHLY_SALES`(우리 가게 월평균 매출, 원) / `AREA_STORE_COUNT`(경쟁 점포 수, **개 — 원 아님**). `values`는 `months`와 같은 길이의 정수 | array&lt;object&gt; |
+| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획 — 계획 여럿이면 합친 잔액, 라벨 "계획 N개 함께") / `PLAN_MIN_BY_START`(시작 달별 가장 적은 월말 잔액) / `PLAN_AT_LIMIT`(찾은 한도 금액 적용) / `AREA_PER_STORE_SALES`(점포당 월평균 매출, 원) / `STORE_MONTHLY_SALES`(우리 가게 월평균 매출, 원) / `AREA_STORE_COUNT`(경쟁 점포 수, **개 — 원 아님**). `values`는 `months`와 같은 길이의 정수 | array&lt;object&gt; |
 | chart.reserve | 최소 유지 잔액 선(원). 모르면 null. `AREA_*`는 항상 null | number \| null |
 | chart.highlight | `months`에서 강조할 칸 인덱스(우리 동네). 없으면 null — 가정 계산·`AREA_TREND`는 null | number \| null |
-| collect | **선택.** 가정 계산(`WHAT_IF_SIMULATE`·`WHAT_IF_BEST_START`·`WHAT_IF_LIMIT`) 턴에서 모은 조건 `{tool, title, presetId, amount, startMonth, durationMonths, missing}`. 되묻기·계산 완료 턴에만 있고 그 밖에는 null (아래 "대화로 조건 모으기") | object \| null |
+| collect | **선택.** 가정 계산(`WHAT_IF_SIMULATE`·`WHAT_IF_BEST_START`·`WHAT_IF_LIMIT`) 턴에서 모은 조건 `{tool, title, presetId, amount, startMonth, durationMonths, missing, items}`. 되묻기·계산 완료 턴에만 있고 그 밖에는 null (아래 "대화로 조건 모으기") | object \| null |
+| collect.items | 함께 모은 계획 전부 `[{title, presetId, amount, startMonth, durationMonths, missing}]`. 늘 1개 이상 — 계획 하나면 최상위와 같은 원소 하나. 최상위 필드는 **초점 계획**(빠진 게 있는 첫 계획, 없으면 마지막) — Spec `2026-09-27-chat-plan-basket` | array&lt;object&gt; |
 | actions | **선택.** 답변 아래 버튼. 없으면 빈 배열 | array&lt;object&gt; |
 | actions[].type / label | `OPEN_SIMULATION` / 버튼 문구 | enum / string |
-| actions[].payload | 사장님이 말한 카드 초안 `{presetId, title, amount, startMonth, durationMonths}`. 모르는 값은 null | object |
+| actions[].payload | 사장님이 말한 카드 초안 `{presetId, title, amount, startMonth, durationMonths, items}`. 모르는 값은 null. 최상위 필드는 첫 카드 | object |
+| actions[].payload.items | 화면이 채울 카드 전부 `[{presetId, title, amount, startMonth, durationMonths}]`. 늘 1개 이상 — Spec `2026-09-27-chat-plan-basket` | array&lt;object&gt; |
 | links | (선택) 답변 아래 이동 버튼. 근거에 계획 결과가 있으면 `{type:"RESULT", resultId, label:"결과 자세히 보기"}`. 경로는 화면이 만든다(`/scenarios/result?resultId=`). 없으면 빈 배열 — Spec `2026-09-26-ai-chat-demo-upgrade` C3 | array&lt;object&gt; |
 
 ```json
@@ -2172,7 +2174,42 @@ GET .../simulation-results/{simulationResultId}
   "answerStatus": "VERIFIED",
   "chart": null,
   "collect": { "tool": "WHAT_IF_SIMULATE", "title": "알바 채용", "presetId": "hire-part-timer",
-    "amount": null, "startMonth": null, "durationMonths": null, "missing": ["AMOUNT", "START_MONTH"] }
+    "amount": null, "startMonth": null, "durationMonths": null, "missing": ["AMOUNT", "START_MONTH"],
+    "items": [{ "title": "알바 채용", "presetId": "hire-part-timer", "amount": null, "startMonth": null,
+      "durationMonths": null, "missing": ["AMOUNT", "START_MONTH"] }] }
+}
+```
+
+#### 계획 바구니 — 여러 계획을 함께 가정 계산 (Spec `2026-09-27-chat-plan-basket`)
+
+"직원 채용 월 120만원, 12월부터" 뒤에 "아 장비 렌탈도 같이"라고 하면 두 계획을 **합쳐** 계산한다. 요청은 바뀌지 않는다 — 계획 목록은 AI 초안(`AI-I01` 파라미터 `items`, 최대 5개)이 대화에서 만들고, 서버가 원소마다 대조한다.
+
+- **가드는 계획마다.** 금액·시작 달·기간은 사장님 말(이번 질문과 앞선 질문)에 있는 값만 남는다. 계획이 **여럿이면 빠진 값을 앞선 말에서 채우지 않고 되묻는다** — 어느 계획의 값인지 결정적으로 가릴 수 없다. 계획이 하나면 지금과 같다.
+- **되묻기**: 빠진 게 있는 첫 계획의 첫 빠진 항목만 묻는다("「장비 렌탈」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요…"). `collect` 최상위는 그 계획, `collect.items`는 전부(계획마다 `missing`).
+- **계산**: 같은 Twin Snapshot에 카드 전부를 **한 번에** 얹는다(시뮬레이션 화면의 미리보기와 같은 경로). 기간 밖 시작 달의 1년 뒤 보정은 계획마다. 하나라도 계산할 수 없으면 전체를 계산하지 않는다.
+- **응답**: `chart`의 `PLAN`은 전부를 합친 잔액이고 라벨은 "계획 N개 함께"(N≥2). 지표는 합친 결과 그대로이며, N≥2이면 `WHAT_IF_AMOUNT` 대신 계획마다 `WHAT_IF_ITEM_{n}_AMOUNT`(원, 라벨 "「제목」 한 달 금액"/"「제목」 금액")를 싣는다. `WHAT_IF_START_MONTH`·가장 빠듯한 달은 가장 먼저 시작하는 계획부터 본다. `limitations`에 계획별 기간 가정과 "시작 달 찾기·한도 찾기는 계획 하나씩만 계산해요"를 밝힌다.
+- 비율·일수 카드가 섞이면 나머지만 계산하지 않고 비율 카드 안내로 돌아간다(부분 계산 금지). 6개 이상이면 앞 5개만 계산하고 `limitations`에 "한 번에 5개까지 계산해요…".
+- `WHAT_IF_BEST_START`·`WHAT_IF_LIMIT`은 계획 하나 기준 그대로다. 바구니는 저장하지 않는다(FR-AI-021 — 대화가 사라지면 바구니도 사라진다).
+
+```json
+{
+  "chart": { "kind": "MONTHLY_BALANCE", "months": ["2026-03", "…", "2027-02"],
+    "series": [
+      { "key": "BASELINE", "label": "지금 그대로", "values": [-100000, "…", -3400000] },
+      { "key": "PLAN", "label": "계획 2개 함께", "values": [-100000, "…", -7900000] }
+    ], "reserve": 500000, "highlight": null },
+  "actions": [{ "type": "OPEN_SIMULATION", "label": "이 계획으로 시뮬레이션 열기",
+    "payload": { "presetId": "hire-staff", "title": "직원 채용", "amount": 1200000, "startMonth": "2026-12", "durationMonths": 3,
+      "items": [
+        { "presetId": "hire-staff", "title": "직원 채용", "amount": 1200000, "startMonth": "2026-12", "durationMonths": 3 },
+        { "presetId": null, "title": "장비 렌탈", "amount": 300000, "startMonth": "2026-12", "durationMonths": 3 }
+      ] } }],
+  "collect": { "tool": "WHAT_IF_SIMULATE", "title": "장비 렌탈", "presetId": null, "amount": 300000,
+    "startMonth": "2026-12", "durationMonths": null, "missing": [],
+    "items": [
+      { "title": "직원 채용", "presetId": "hire-staff", "amount": 1200000, "startMonth": "2026-12", "durationMonths": null, "missing": [] },
+      { "title": "장비 렌탈", "presetId": null, "amount": 300000, "startMonth": "2026-12", "durationMonths": null, "missing": [] }
+    ] }
 }
 ```
 

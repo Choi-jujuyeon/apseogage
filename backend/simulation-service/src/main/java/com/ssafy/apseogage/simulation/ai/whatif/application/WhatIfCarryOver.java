@@ -42,6 +42,7 @@ final class WhatIfCarryOver {
 		PRESET_WORDS.put("커피머신", "buy-coffee-machine");
 		PRESET_WORDS.put("인테리어", "interior-renovation");
 		PRESET_WORDS.put("광고", "run-ads");
+		PRESET_WORDS.put("렌탈", "rent-equipment");
 		for (String word : List.of("인건비", "직원", "알바", "아르바이트", "월급", "급여")) {
 			LIMIT_TITLE_WORDS.put(word, "인건비 증가");
 		}

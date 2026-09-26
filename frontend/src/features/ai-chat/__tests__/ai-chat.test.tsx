@@ -893,6 +893,35 @@ it('draws the baseline and plan balances with the reserve line, then opens the s
   expect(takeChatHandoff()).toBeNull()
 })
 
+it('hands every plan of a basket to the simulation and labels the combined line as the server does', async () => {
+  // 계획 바구니 (Spec 2026-09-27-chat-plan-basket 화면 2·3).
+  const plans = [
+    { presetId: 'hire-employee', title: '직원 채용', amount: 1_200_000, startMonth: '2026-12', durationMonths: null },
+    { presetId: 'rent-equipment', title: '장비 렌탈', amount: 300_000, startMonth: '2026-12', durationMonths: null },
+  ]
+  const basket = {
+    ...whatIf,
+    chart: {
+      ...whatIf.chart,
+      series: [whatIf.chart.series[0]!, { ...whatIf.chart.series[1]!, label: '계획 2개 함께' }],
+    },
+    actions: [{ ...whatIf.actions[0]!, payload: { ...plans[0]!, items: plans } }],
+  }
+  const { fetcher } = setup((path) => Response.json(path.endsWith('/context') ? context : basket))
+  signIn()
+  window.location.hash = 'aichat'
+  await ask('직원 채용이랑 장비 렌탈 같이 하면?')
+
+  const chart = await screen.findByRole('img', { name: /지금 그대로와 이 계획 비교/ })
+  expect(chart.querySelector('[data-end="PLAN"]')).toHaveTextContent('계획 2개 함께2,450만원')
+  expect(screen.getByText(/「직원 채용」 120만원 · 「장비 렌탈」 30만원 · 2026년 12월부터/)).toBeInTheDocument()
+
+  const calls = fetcher.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' }))
+  expect(fetcher.mock.calls.length).toBe(calls)
+  expect(takeChatHandoff()?.items).toEqual(plans)
+})
+
 it('keeps the engine chart when the sentence was discarded', async () => {
   const discarded = { ...whatIf, answer: null, answerStatus: 'DISCARDED', notice: '표시하지 않습니다.' }
   setup((path) => Response.json(path.endsWith('/context') ? context : discarded))

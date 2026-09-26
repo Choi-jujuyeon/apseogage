@@ -91,6 +91,22 @@ class AiOpenApiContractTest {
 		assertThat(collect.at("/properties/tool").toString())
 				.contains("WHAT_IF_SIMULATE", "WHAT_IF_BEST_START", "WHAT_IF_LIMIT");
 		assertThat(collect.at("/properties/missing").toString()).contains("WHAT", "AMOUNT", "START_MONTH");
+
+		// 계획 바구니 (Spec 2026-09-27-chat-plan-basket). 추가 필드라 기존 required 는 그대로다.
+		assertThat(collect.at("/properties/items").toString()).contains("AiChatCollectItem");
+		assertThat(collect.path("required").toString()).doesNotContain("items");
+		JsonNode collectItem = spec.at("/components/schemas/AiChatCollectItem");
+		assertThat(collectItem.path("additionalProperties").asBoolean(true)).isFalse();
+		assertThat(collectItem.path("required").toString())
+				.contains("title", "presetId", "amount", "startMonth", "durationMonths", "missing");
+		assertThat(collectItem.at("/properties/missing").toString()).contains("WHAT", "AMOUNT", "START_MONTH");
+		JsonNode payload = spec.at("/components/schemas/AiChatActionPayload");
+		assertThat(payload.at("/properties/items").toString()).contains("AiChatActionPayloadItem");
+		assertThat(payload.path("required").toString()).doesNotContain("items");
+		JsonNode payloadItem = spec.at("/components/schemas/AiChatActionPayloadItem");
+		assertThat(payloadItem.path("additionalProperties").asBoolean(true)).isFalse();
+		assertThat(payloadItem.path("required").toString())
+				.contains("presetId", "title", "amount", "startMonth", "durationMonths");
 	}
 
 	@Test

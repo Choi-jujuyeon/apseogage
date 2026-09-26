@@ -57,7 +57,7 @@ public record BalanceChart(String kind, List<String> months, List<Series> series
 	}
 
 	/**
-	 * @param key {@code BASELINE} / {@code PLAN} / {@code PLAN_MIN_BY_START} / {@code PLAN_AT_LIMIT} /
+	 * @param key {@code BASELINE} / {@code PLAN}(계획 여럿이면 합친 잔액 — Spec 2026-09-27-chat-plan-basket) / {@code PLAN_MIN_BY_START} / {@code PLAN_AT_LIMIT} /
 	 *            {@code AREA_PER_STORE_SALES}(원) / {@code STORE_MONTHLY_SALES}(원) / {@code AREA_STORE_COUNT}(개, 원 아님)
 	 */
 	public record Series(String key, String label, List<Long> values) {

@@ -501,6 +501,13 @@ _WHAT_IF_GUIDE = (
     "해도 된다·하지 마라고 권하지 말고 숫자로 보여 주십시오."
 )
 
+#: 여러 계획을 함께 계산한 가정 계산 (Spec 2026-09-27-chat-plan-basket). 잔액 지표는 전부를 합친 결과다.
+_WHAT_IF_TOGETHER_GUIDE = (
+    "이번 계산은 계획 여러 개를 **함께** 한 결과입니다. 잔액·차이 지표는 전부를 합친 결과이니 "
+    "'두 계획을 함께 하면'처럼 말하고, 계획 하나만의 결과처럼 말하지 마십시오. "
+    "계획별 금액은 「제목」 이름이 붙은 금액 지표의 값만 쓰고, 금액을 더해 합계를 만들지 마십시오."
+)
+
 #: 최적 시작 달 답변 지시 (Spec 2026-09-26-chat-explore-tools §A).
 #:
 #: 서버가 같은 계획을 시작 달마다 넣어 **계산 기간 12개월 전체의 가장 적은 월말 잔액**을 비교했다
@@ -679,6 +686,12 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
         str(m.get("code", "")).startswith("WHAT_IF_") for m in payload.get("metrics") or []
     ):
         lines.append(_WHAT_IF_GUIDE)
+        lines.append("")
+    # 여러 계획을 함께 계산했으면 계획마다 금액 지표가 온다 (Spec 2026-09-27-chat-plan-basket).
+    if purpose == "CHAT_ANSWER" and any(
+        str(m.get("code", "")).startswith("WHAT_IF_ITEM_") for m in payload.get("metrics") or []
+    ):
+        lines.append(_WHAT_IF_TOGETHER_GUIDE)
         lines.append("")
     # 시작 달 비교·한도 찾기는 지표 접두어가 다르다 (Spec 2026-09-26-chat-explore-tools).
     codes = [str(m.get("code", "")) for m in payload.get("metrics") or []]
@@ -1095,6 +1108,21 @@ TOOL_PLAN_SYSTEM = """당신은 사용자 질문에 답하기 위해 어떤 조�
    - 앞 답변을 이어 묻는 짧은 질문("알바 채용은 언제 시작하는 게 제일 좋아?", "2026년 12월에 시작하면 1년 뒤
      잔액은 얼마야?", "매달 얼마까지 괜찮아?")도 같은 규칙입니다. 계획(presetId/title)·금액·기간은 이전 대화에서
      사장님이 말한 것을 이어받으십시오. "1년 뒤"는 기간이 아닙니다 — durationMonths에 넣지 마십시오.
+7-2. **계획 바구니 — 여러 계획을 함께 계산합니다** (WHAT_IF_SIMULATE의 items). 이전 대화에 가정 계산 계획이
+   있을 때 사장님 말에 따라 계획 목록을 만드십시오. 계획이 하나뿐이면 items 대신 단일 파라미터를 써도 됩니다.
+   - "~도 같이", "~도 추가로", "그리고 ~도" → 앞 계획들 + 새 계획을 items에 넣습니다.
+     예: 앞 턴 "직원 채용 해볼까? 월 120만원, 12월부터" → 이번 "아 장비 렌탈도 같이" →
+     items=[{"presetId":"hire-staff","amount":"1200000","startMonth":"2026-12"},
+            {"title":"장비 렌탈","flow":"MONTHLY_EXPENSE"}]
+   - "~말고 ~로", "~대신 ~", "~를 ~로 바꿔서" → 그 계획만 새 계획으로 바꾸고 나머지는 그대로 둡니다.
+     예: "아니 직원 말고 알바로" → 직원 채용 원소를 알바 채용(hire-part-timer)으로 바꿉니다.
+   - "~는 빼줘", "~빼고" → 그 계획을 목록에서 뺍니다. 남은 계획이 하나면 단일 파라미터로 불러도 됩니다.
+   - items는 JSON 배열 문자열 하나입니다. 원소 이름은 presetId·title·flow·amount·startMonth·durationMonths이고
+     뜻은 규칙 7과 같습니다. 최대 5개입니다.
+   - 앞 계획의 금액·시작 달·기간은 **앞선 사장님 말에 있는 값만** 원소에 옮기십시오. 사장님이 말하지 않은 값은
+     넣지 마십시오 — 짐작해 넣어도 서버가 지우고 되묻습니다. 새 계획의 값도 규칙 7과 같습니다.
+   - 한 계획의 값을 다른 계획에 옮겨 적지 마십시오 ("월 30만원"은 방금 물은 계획의 금액입니다).
+   - 시작 달 찾기(WHAT_IF_BEST_START)·한도 찾기(WHAT_IF_LIMIT)는 계획 하나로만 부릅니다. items를 넣지 마십시오.
 8. 질문 종류별 조회:
    - "어제 매출 왜 줄었어?", "최근 알림 알려줘", "이상한 거 없어?"처럼 이미 일어난 변화의
      이유·알림을 물으면 ALERT_READ를 고르십시오. 매출 수치도 필요하면 STORE_FINANCIAL_READ를 함께 고릅니다.

@@ -18,6 +18,7 @@ import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobEx
 import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.ResolvedCard;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,8 +27,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
- * 저장하지 않은 카드 <b>한 장</b>을 지금 Twin 에 얹어 12개월을 계산한다
- * (Spec 2026-09-26-ai-chat-demo-upgrade §E — 챗봇의 "말로 하는 시뮬레이션").
+ * 저장하지 않은 카드 <b>한 장</b>(또는 함께 계산할 여러 장 — Spec 2026-09-27-chat-plan-basket)을 지금 Twin 에
+ * 얹어 12개월을 계산한다 (Spec 2026-09-26-ai-chat-demo-upgrade §E — 챗봇의 "말로 하는 시뮬레이션").
  *
  * <p><b>계산은 CARD-08 미리보기와 같은 경로다.</b> {@link ScenarioPreviewService} 가 쓰는
  * {@link OptimizationJobExecutor#computePlacement} 를 그대로 부르고, 기준 미래도 같은 메서드에
@@ -128,22 +129,38 @@ public class EphemeralPlanPreview {
 
 	/**
 	 * @param reserve        그 Twin 의 기준 미래가 고정한 최소 유지 잔액. 모르면 {@code null}
-	 * @param durationMonths 계산에 쓴 기간
-	 * @param durationAssumed 사용자가 기간을 말하지 않아 12개월 범위 끝까지로 계산했는가
+	 * @param durationMonths 계산에 쓴 기간 (여러 장이면 첫 카드)
+	 * @param durationAssumed 사용자가 기간을 말하지 않아 12개월 범위 끝까지로 계산했는가 (여러 장이면 첫 카드)
+	 * @param cards          카드마다 계산에 쓴 기간. 넘긴 카드 순서와 같다. 계산하지 못했으면 빈 목록
 	 */
 	public record Result(Status status, YearMonth baseMonth, List<YearMonth> months, List<Long> baseline,
 			List<Long> plan, Long reserve, Risk baselineRisk, Risk planRisk, int durationMonths,
-			boolean durationAssumed, long twinVersion, String engineVersion) {
+			boolean durationAssumed, long twinVersion, String engineVersion, List<Placed> cards) {
 
 		public Result {
 			months = months == null ? List.of() : List.copyOf(months);
 			baseline = baseline == null ? List.of() : List.copyOf(baseline);
 			plan = plan == null ? List.of() : List.copyOf(plan);
+			cards = cards == null ? List.of() : List.copyOf(cards);
 		}
 
 		static Result of(Status status, YearMonth baseMonth, long twinVersion) {
-			return new Result(status, baseMonth, null, null, null, null, null, null, 0, false, twinVersion, null);
+			return new Result(status, baseMonth, null, null, null, null, null, null, 0, false, twinVersion, null, null);
 		}
+	}
+
+	/** 카드 한 장이 계산에 쓴 기간 (Spec 2026-09-27-chat-plan-basket). */
+	public record Placed(int durationMonths, boolean durationAssumed) {
+	}
+
+	/**
+	 * 저장하지 않은 카드 한 장의 입력 (Spec 2026-09-27-chat-plan-basket — 여러 장을 함께 계산할 때).
+	 *
+	 * @param amount         사용자가 말한 금액(원). 반복이면 한 달, 한 번이면 전체 금액
+	 * @param durationMonths 사용자가 말한 기간. 없으면 반복 카드는 12개월 범위 끝까지다
+	 */
+	public record PlanCard(String presetId, String title, Shape shape, long amount, YearMonth startMonth,
+			Integer durationMonths) {
 	}
 
 	/**
@@ -196,6 +213,15 @@ public class EphemeralPlanPreview {
 	/** 이미 읽은 Snapshot 위에서 카드 한 장을 계산한다. Twin 을 읽지 않는다. */
 	public Result compute(Snapshot snapshot, String presetId, String title, Shape shape, long amount,
 			YearMonth startMonth, Integer durationMonths) {
+		return compute(snapshot, List.of(new PlanCard(presetId, title, shape, amount, startMonth, durationMonths)));
+	}
+
+	/**
+	 * 이미 읽은 Snapshot 위에서 카드 여러 장을 <b>함께</b> 계산한다 (Spec 2026-09-27-chat-plan-basket).
+	 * 시뮬레이션 화면처럼 카드 전부를 {@code computePlacement} 한 번에 넘긴다. Twin 을 읽지 않는다.
+	 * 한 장이라도 기간 밖이거나 계산에 넣지 못하면 전체를 계산하지 않는다 — 일부만 뺀 숫자를 보여 주지 않는다.
+	 */
+	public Result compute(Snapshot snapshot, List<PlanCard> plans) {
 
 		long twinVersion = snapshot.twinVersion();
 		if (snapshot.failure() != null) {
@@ -206,23 +232,30 @@ public class EphemeralPlanPreview {
 
 		YearMonth baseMonth = snapshot.baseMonth();
 		YearMonth lastMonth = baseMonth.plusMonths(HORIZON_MONTHS - 1);
-		if (startMonth.isBefore(baseMonth) || startMonth.isAfter(lastMonth)) {
-			return Result.of(Status.OUT_OF_RANGE, baseMonth, twinVersion);
-		}
+		List<Placed> placed = new ArrayList<>();
+		List<CardSnapshot> prepared = new ArrayList<>();
+		for (int i = 0; i < plans.size(); i++) {
+			PlanCard plan = plans.get(i);
+			YearMonth startMonth = plan.startMonth();
+			if (startMonth.isBefore(baseMonth) || startMonth.isAfter(lastMonth)) {
+				return Result.of(Status.OUT_OF_RANGE, baseMonth, twinVersion);
+			}
 
-		int remaining = (int) ChronoUnit.MONTHS.between(startMonth, lastMonth) + 1;
-		boolean assumed = durationMonths == null && shape.recurring();
-		int duration = durationMonths != null ? Math.max(1, Math.min(HORIZON_MONTHS, durationMonths))
-				: shape.recurring() ? remaining : 1;
-
-		List<ResolvedCard> cards;
-		try {
-			CardSnapshot card = CardInputValidator.prepare(card(presetId, title, shape, amount, startMonth, duration));
-			cards = ResolvedCard.executableFrom(List.of(card));
-		} catch (BusinessException invalid) {
-			return Result.of(Status.NOT_COMPUTABLE, baseMonth, twinVersion);
+			int remaining = (int) ChronoUnit.MONTHS.between(startMonth, lastMonth) + 1;
+			Shape shape = plan.shape();
+			boolean assumed = plan.durationMonths() == null && shape.recurring();
+			int duration = plan.durationMonths() != null ? Math.max(1, Math.min(HORIZON_MONTHS, plan.durationMonths()))
+					: shape.recurring() ? remaining : 1;
+			placed.add(new Placed(duration, assumed));
+			try {
+				prepared.add(CardInputValidator.prepare(card(cardId(i), plan.presetId(), plan.title(), shape,
+						plan.amount(), startMonth, duration)));
+			} catch (BusinessException invalid) {
+				return Result.of(Status.NOT_COMPUTABLE, baseMonth, twinVersion);
+			}
 		}
-		if (cards.isEmpty()) {
+		List<ResolvedCard> cards = ResolvedCard.executableFrom(prepared);
+		if (cards.isEmpty() || cards.size() != prepared.size()) {
 			return Result.of(Status.NOT_COMPUTABLE, baseMonth, twinVersion);
 		}
 
@@ -243,7 +276,13 @@ public class EphemeralPlanPreview {
 		return new Result(Status.COMPUTED, baseMonth,
 				p.months().stream().map(MonthlyProjection.Month::month).toList(),
 				endings(b), endings(p), reserve, risk(b, reserve != null), risk(p, reserve != null),
-				duration, assumed, twinVersion, SimulationEngine.ENGINE_VERSION);
+				placed.get(0).durationMonths(), placed.get(0).durationAssumed(), twinVersion,
+				SimulationEngine.ENGINE_VERSION, placed);
+	}
+
+	/** 첫 카드는 예전 ID 그대로 — 한 장 계산이 예전과 같은 카드를 만든다. */
+	private static String cardId(int index) {
+		return index == 0 ? "chat-what-if" : "chat-what-if-" + (index + 1);
 	}
 
 	/**
@@ -264,7 +303,7 @@ public class EphemeralPlanPreview {
 	 * 화면에서 프리셋 카드를 추가하고 일정을 확정했을 때 저장되는 모양과 같다
 	 * ({@code editorInput.cardCreateInput} + 타임라인 승인 시 {@code durationMonths} 확정).
 	 */
-	private static CardSnapshot card(String presetId, String title, Shape shape, long amount,
+	private static CardSnapshot card(String cardId, String presetId, String title, Shape shape, long amount,
 			YearMonth startMonth, int duration) {
 		String effectType = shape.recurring() ? "RECURRING" : "ONE_TIME";
 		String direction = shape.income() ? "IN" : "OUT";
@@ -294,7 +333,7 @@ public class EphemeralPlanPreview {
 				.build();
 		String actionType = presetId == null ? null : PresetActionType.of(presetId);
 		return CardSnapshot.builder()
-				.cardId("chat-what-if")
+				.cardId(cardId)
 				.presetId(presetId)
 				.kind("DECISION")
 				.actionType(actionType == null ? "CUSTOM" : actionType)

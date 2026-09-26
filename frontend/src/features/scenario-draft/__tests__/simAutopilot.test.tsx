@@ -130,17 +130,20 @@ function server({ catalog = [preset] as unknown[], autoPlaced = false, failTimel
     if (url.includes('?status=DRAFT')) return Response.json({ content: [], page: { totalElements: 0, totalPages: 0 } })
     if (url.endsWith('/scenarios') && method === 'POST') return Response.json({ scenarioId: 'scn_1' })
     if (url.endsWith('/cards') && method === 'POST') {
+      const cardId = `card_${document.cards.length + 1}`
       const created = {
         ...body,
-        cardId: 'card_1',
+        cardId,
         status: 'INCOMPLETE',
-        effects: body.effects.map((e: object) => ({ ...e, effectId: 'effect_1' })),
+        effects: body.effects.map((e: object) => ({ ...e, effectId: `effect_${cardId}` })),
       }
       bump({ cards: [...document.cards, created] })
-      return Response.json({ cardId: 'card_1', scenarioVersion: document.scenarioVersion }, { headers: { ETag: '"2"' } })
+      return Response.json({ cardId, scenarioVersion: document.scenarioVersion }, { headers: { ETag: '"2"' } })
     }
-    if (url.includes('/cards/') && method === 'PATCH')
-      return bump({ cards: document.cards.map((card: any) => ({ ...card, ...body })) })
+    if (url.includes('/cards/') && method === 'PATCH') {
+      const cardId = url.split('/cards/')[1]
+      return bump({ cards: document.cards.map((card: any) => (card.cardId === cardId ? { ...card, ...body } : card)) })
+    }
     if (url.endsWith('/timeline') && method === 'PATCH') {
       if (failTimeline && body.moves.length)
         return Response.json(
@@ -328,6 +331,38 @@ it('stops when the owner presses 멈추기', async () => {
   await waitFor(() => expect(view()).toBe('sim-place'))
   await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
   expect(routes()).not.toContain('POST /scenarios/scn_1/simulations')
+})
+
+it('saves every chat plan of a basket, then both schedules in one timeline, and stops at the type step', async () => {
+  // 같은 인력 탭의 두 번째 카드 (Spec 2026-09-27-chat-plan-basket 화면 3).
+  const employee = { ...preset, presetId: 'hire-employee', title: '직원 채용' }
+  const employeePlan = { presetId: 'hire-employee', title: '직원 채용', amount: 2_500_000, startMonth: '2027-01', durationMonths: null }
+  const { writes, routes } = server({ catalog: [preset, employee] })
+  setChatHandoff({ ...handoff, items: [handoff, employeePlan] })
+  open()
+  expect(await screen.findByRole('button', { name: /2장으로 시작/ })).toBeEnabled()
+  expect(writes).toEqual([])
+  await userEvent.click(screen.getByRole('button', { name: 'AI가 이어서 진행' }))
+
+  await waitFor(() => expect(view()).toBe('sim-type'))
+  expect(routes()).toEqual([
+    'POST /scenarios',
+    'POST /scenarios/scn_1/cards',
+    'POST /scenarios/scn_1/cards',
+    'PATCH /scenarios/scn_1/cards/card_1',
+    'PATCH /scenarios/scn_1/cards/card_2',
+    'PATCH /scenarios/scn_1/timeline',
+  ])
+  expect(writes[1]!.body).toMatchObject({ presetId: 'hire-part-timer', effects: [{ value: 1_200_000 }] })
+  expect(writes[2]!.body).toMatchObject({ presetId: 'hire-employee', effects: [{ value: 2_500_000 }] })
+  // 기간을 말하지 않은 반복 카드는 계산 기간 끝까지 (2027-01 부터 9개월).
+  expect(writes[5]!.body.moves).toEqual([
+    expect.objectContaining({ cardId: 'card_1', executionMonths: ['2026-12'], runDurationMonths: 10 }),
+    expect.objectContaining({ cardId: 'card_2', executionMonths: ['2027-01'], runDurationMonths: 9 }),
+  ])
+  expect(await screen.findByText(MESSAGE_TYPE)).toBeVisible()
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  expect(writes).toHaveLength(6)
 })
 
 it('does not offer the autopilot when the chat card is not in the catalog', async () => {

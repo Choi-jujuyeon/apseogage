@@ -73,14 +73,29 @@ const cellBase: CSSProperties = {
   padding: '10px 12px',
   background: 'var(--white)',
 }
+const slotGrid: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+  gap: 1,
+  background: 'var(--line)',
+  border: '1px solid var(--line)',
+}
 
-/** 대화형 에이전트의 "모은 조건" 카드 (Spec 2026-09-27-chat-agent-and-area-insights 화면 3). */
+/**
+ * 대화형 에이전트의 "모은 조건" 카드 (Spec 2026-09-27-chat-agent-and-area-insights 화면 3).
+ * 가정 계산 바구니에 계획이 둘 이상이면 계획마다 한 줄로 적는다 (Spec 2026-09-27-chat-plan-basket 화면 1).
+ * 하나거나 `items` 가 없는 옛 응답이면 지금 카드 그대로다.
+ */
 export function CollectCard({ collect, previous }: { collect: Collect; previous?: Collect | null }) {
   const reduced = useReducedMotion()
+  const items = collect.items ?? []
+  const basket = items.length >= 2
   const slots = collectSlots(collect)
   const before = previous ? collectSlots(previous) : []
   const firstMissing = (collect.missing ?? [])[0] ?? null
-  const done = (collect.missing ?? []).length === 0
+  const done = basket
+    ? items.every((item) => (item.missing ?? []).length === 0)
+    : (collect.missing ?? []).length === 0
   return (
     <section
       aria-label="모은 조건"
@@ -117,97 +132,213 @@ export function CollectCard({ collect, previous }: { collect: Collect; previous?
             color: done ? 'var(--success-text)' : 'var(--text-muted)',
           }}
         >
-          {done ? '조건이 다 모였어요 · 저장하지 않고 계산했어요' : '조건을 모으는 중이에요'}
+          {basket
+            ? done
+              ? `계획 ${items.length}개 조건이 다 모였어요 · 저장하지 않고 계산했어요`
+              : `계획 ${items.length}개를 모으는 중이에요`
+            : done
+              ? '조건이 다 모였어요 · 저장하지 않고 계산했어요'
+              : '조건을 모으는 중이에요'}
         </span>
       </div>
-      <div
-        role="list"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-          gap: 1,
-          background: 'var(--line)',
-          border: '1px solid var(--line)',
-        }}
-      >
-        {slots.map((slot) => {
-          const first = slot.state === 'asking' && slot.key === firstMissing
-          const fresh =
-            slot.state === 'filled' && before.find((b) => b.key === slot.key)?.state !== 'filled'
-          const animate = fresh && !reduced
-          return (
-            <div
-              key={slot.key}
-              role="listitem"
-              data-slot={slot.key}
-              data-state={slot.state}
-              data-first={first ? 'true' : undefined}
-              aria-current={first ? 'step' : undefined}
-              className={animate ? 'lfc-slot-in' : undefined}
+      {basket ? (
+        <PlanRows collect={collect} previous={previous} reduced={reduced} />
+      ) : (
+        <div role="list" style={slotGrid}>
+          {slots.map((slot) => {
+            const first = slot.state === 'asking' && slot.key === firstMissing
+            const fresh =
+              slot.state === 'filled' && before.find((b) => b.key === slot.key)?.state !== 'filled'
+            return <SlotCell key={slot.key} slot={slot} first={first} animate={fresh && !reduced} reduced={reduced} />
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/**
+ * 바구니의 계획마다 한 줄. 빠진 게 있는 첫 계획(서버가 지금 묻는 계획)을 강조한다.
+ * 앞 턴보다 새로 들어온 계획·새로 채워진 칸만 움직인다.
+ */
+function PlanRows({ collect, previous, reduced }: { collect: Collect; previous?: Collect | null; reduced: boolean }) {
+  const items = collect.items ?? []
+  const beforeItems = previous ? (previous.items?.length ? previous.items : [previous]) : []
+  const focus = items.findIndex((item) => (item.missing ?? []).length > 0)
+  return (
+    <div role="list" aria-label={`계획 ${items.length}개`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {items.map((item, index) => {
+        const slots = collectSlots({ ...collect, ...item })
+        const prior = beforeItems[index]
+        const before = prior ? collectSlots({ ...(previous as Collect), ...prior }) : []
+        const focused = index === focus
+        const firstMissing = focused ? (item.missing ?? [])[0] ?? null : null
+        const complete = (item.missing ?? []).length === 0
+        const added = !prior && !reduced
+        return (
+          <div
+            key={index}
+            role="listitem"
+            data-plan={index + 1}
+            data-focus={focused ? 'true' : undefined}
+            aria-current={focused ? 'step' : undefined}
+            aria-label={`계획 ${index + 1}${item.title ? ` 「${item.title}」` : ''}`}
+            className={added ? 'lfc-rise' : undefined}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: '8px 10px 10px',
+              background: focused ? 'var(--brand-bg)' : 'var(--white)',
+              boxShadow: focused ? 'inset 0 0 0 2px var(--brand)' : 'inset 0 0 0 1px var(--line)',
+              ...(added ? { animationDelay: `${index * 80}ms` } : {}),
+            }}
+          >
+            <span
               style={{
-                ...cellBase,
-                boxShadow: first ? 'inset 0 0 0 2px var(--brand)' : undefined,
-                background: first ? 'var(--brand-bg)' : 'var(--white)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                font: 'var(--fw-bold) 12px/1.4 var(--font-ui)',
               }}
             >
-              <span
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  font: 'var(--fw-bold) 11px/1.3 var(--font-ui)',
-                  color: 'var(--text-muted)',
-                }}
-              >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-title)' }}>
                 <span
                   aria-hidden="true"
-                  className={animate ? 'lfc-check' : slot.state === 'asking' && first && !reduced ? 'lfc-pulse' : undefined}
                   style={{
-                    width: 16,
-                    height: 16,
-                    borderRadius: 8,
+                    width: 18,
+                    height: 18,
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    font: '800 10px/1 var(--font-ui)',
-                    background:
-                      slot.state === 'filled'
-                        ? 'var(--success-text)'
-                        : slot.state === 'asking'
-                          ? first
-                            ? 'var(--brand)'
-                            : 'var(--ink-200)'
-                          : slot.state === 'engine'
-                            ? 'var(--info-text)'
-                            : 'var(--ink-200)',
+                    background: focused ? 'var(--brand)' : 'var(--ink-900)',
                     color: 'var(--white)',
+                    font: '800 11px/1 var(--font-ui)',
                   }}
                 >
-                  {slot.state === 'filled' ? '✓' : slot.state === 'engine' ? '⚙' : slot.state === 'asking' ? '?' : ''}
+                  {index + 1}
                 </span>
-                {slot.label}
+                계획 {index + 1}
               </span>
               <span
                 style={{
-                  font: `${slot.state === 'filled' ? 800 : 600} 15px/1.35 var(--font-ui)`,
-                  color:
-                    slot.state === 'filled'
-                      ? 'var(--text-title)'
-                      : first
-                        ? 'var(--brand-deep)'
-                        : slot.state === 'engine'
-                          ? 'var(--info-text)'
-                          : 'var(--text-muted)',
-                  overflowWrap: 'anywhere',
-                  fontVariantNumeric: 'tabular-nums',
+                  color: complete ? 'var(--success-text)' : focused ? 'var(--brand-deep)' : 'var(--text-muted)',
                 }}
               >
-                {slot.value}
+                {complete ? '✓ 다 모였어요' : focused ? '지금 물어보는 중' : '다음에 물어봐요'}
               </span>
+            </span>
+            <div role="list" style={slotGrid}>
+              {slots.map((slot) => {
+                const first = slot.state === 'asking' && slot.key === firstMissing
+                const was = before.find((b) => b.key === slot.key)
+                const fresh = slot.state === 'filled' && (was?.state !== 'filled' || was.value !== slot.value)
+                return (
+                  <SlotCell
+                    key={slot.key}
+                    slot={slot}
+                    first={first}
+                    animate={fresh && !reduced}
+                    reduced={reduced}
+                    compact
+                  />
+                )
+              })}
             </div>
-          )
-        })}
-      </div>
-    </section>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** 한 칸. `compact` 는 바구니의 계획 줄 — 좁은 챗봇 패널에 네 칸이 들어가게 줄인다. */
+function SlotCell({
+  slot,
+  first,
+  animate,
+  reduced,
+  compact = false,
+}: {
+  slot: Slot
+  first: boolean
+  animate: boolean
+  reduced: boolean
+  compact?: boolean
+}) {
+  return (
+    <div
+      role="listitem"
+      data-slot={slot.key}
+      data-state={slot.state}
+      data-first={first ? 'true' : undefined}
+      aria-current={first ? 'step' : undefined}
+      className={animate ? 'lfc-slot-in' : undefined}
+      style={{
+        ...cellBase,
+        ...(compact ? { gap: 3, padding: '7px 8px' } : {}),
+        boxShadow: first ? 'inset 0 0 0 2px var(--brand)' : undefined,
+        background: first ? 'var(--brand-bg)' : 'var(--white)',
+      }}
+    >
+      <span
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: compact ? 4 : 6,
+          font: `var(--fw-bold) ${compact ? '10.5px' : '11px'}/1.3 var(--font-ui)`,
+          color: 'var(--text-muted)',
+          whiteSpace: compact ? 'nowrap' : undefined,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className={animate ? 'lfc-check' : slot.state === 'asking' && first && !reduced ? 'lfc-pulse' : undefined}
+          style={{
+            width: compact ? 14 : 16,
+            height: compact ? 14 : 16,
+            flexShrink: compact ? 0 : undefined,
+            borderRadius: compact ? 7 : 8,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            font: `800 ${compact ? '9px' : '10px'}/1 var(--font-ui)`,
+            background:
+              slot.state === 'filled'
+                ? 'var(--success-text)'
+                : slot.state === 'asking'
+                  ? first
+                    ? 'var(--brand)'
+                    : 'var(--ink-200)'
+                  : slot.state === 'engine'
+                    ? 'var(--info-text)'
+                    : 'var(--ink-200)',
+            color: 'var(--white)',
+          }}
+        >
+          {slot.state === 'filled' ? '✓' : slot.state === 'engine' ? '⚙' : slot.state === 'asking' ? '?' : ''}
+        </span>
+        {slot.label}
+      </span>
+      <span
+        style={{
+          font: `${slot.state === 'filled' ? 800 : 600} ${compact ? '13px/1.3' : '15px/1.35'} var(--font-ui)`,
+          color:
+            slot.state === 'filled'
+              ? 'var(--text-title)'
+              : first
+                ? 'var(--brand-deep)'
+                : slot.state === 'engine'
+                  ? 'var(--info-text)'
+                  : 'var(--text-muted)',
+          overflowWrap: 'anywhere',
+          wordBreak: compact ? 'keep-all' : undefined,
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {slot.value}
+      </span>
+    </div>
   )
 }

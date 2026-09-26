@@ -2364,7 +2364,19 @@ export interface components {
             startMonth: string | null;
             /** Format: int32 */
             durationMonths: number | null;
+            /** @description 화면이 채울 카드 전부. 늘 1개 이상 — 카드 하나면 최상위와 같은 원소 하나 (Spec 2026-09-27-chat-plan-basket) */
+            items?: components["schemas"]["AiChatActionPayloadItem"][];
         };
+        AiChatActionPayloadItem: {
+            presetId: string | null;
+            title: string | null;
+            /** Format: int64 */
+            amount: number | null;
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
+        };
+        /** @description 최상위 필드는 초점 계획 — 빠진 게 있는 첫 계획, 없으면 마지막 계획. 계획 전부는 items (Spec 2026-09-27-chat-plan-basket) */
         AiChatCollect: {
             /** @enum {string} */
             tool: "WHAT_IF_SIMULATE" | "WHAT_IF_BEST_START" | "WHAT_IF_LIMIT";
@@ -2380,6 +2392,23 @@ export interface components {
             /** Format: int32 */
             durationMonths: number | null;
             /** @description 그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열 */
+            missing: ("WHAT" | "AMOUNT" | "START_MONTH")[];
+            /** @description 함께 모은 계획 전부. 늘 1개 이상 — 계획 하나면 최상위와 같은 원소 하나. 시작 달 찾기·한도 찾기는 계획 하나 (Spec 2026-09-27-chat-plan-basket) */
+            items?: components["schemas"]["AiChatCollectItem"][];
+        };
+        AiChatCollectItem: {
+            title: string | null;
+            presetId: string | null;
+            /**
+             * Format: int64
+             * @description 원. 반복 계획이면 한 달 금액
+             */
+            amount: number | null;
+            /** @description YYYY-MM */
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
+            /** @description 이 계획에서 빠진 것. 계산 완료면 빈 배열 */
             missing: ("WHAT" | "AMOUNT" | "START_MONTH")[];
         };
         AiChatLink: {
