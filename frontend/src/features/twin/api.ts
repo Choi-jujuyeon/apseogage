@@ -161,7 +161,8 @@ export function projectJob(job: TwinJob, scope: JobScope): JobSnapshot {
     jobId: job.jobId,
     status: job.status as JobSnapshot['status'],
     retryable: job.retryable,
-    currentStepLabel: '저장된 자료로 분석 만들기',
+    // 단계 이름이 없다(TWIN_BUILD 는 stage 만 준다). 지어낸 이름을 보이지 않는다.
+    currentStepLabel: '',
     count: null,
     staleInput: job.staleTwin === true,
     failureReason: job.status === 'FAILED' ? 'UNAVAILABLE' : null,
