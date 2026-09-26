@@ -55,7 +55,7 @@ function CollectedAnalysis(props: Props & { scope: TwinScope }) {
   },[props.scope.businessId,props.startFor?.collectionRequestId,props.startFor?.settlementStoreId,attempt])
   if(done)return <ConnectedAnalysis {...props}/>
   if(error)return <div className={styles.panel}><h2>거래 수집을 마치지 못했어요</h2><p role="alert">{error}</p><p>완료한 항목은 유지하고 남은 거래를 다시 가져와요.</p><button className={styles.button} onClick={()=>setAttempt(v=>v+1)}>수집 다시 시도</button><button className={styles.button} onClick={props.onConnections}>연결 상태 확인</button></div>
-  return <Waiting label={label} onLeave={props.onConnections} tips={['계좌·카드 등 연결한 자료의 거래를 가져와요.','수집이 끝나면 AI 분류와 분석이 이어져요.']} />
+  return <Waiting label={label} tips={['계좌·카드 등 연결한 자료의 거래를 가져와요.','수집이 끝나면 AI 분류와 분석이 이어져요.']} />
 }
 function ConnectedAnalysis({
   scope,

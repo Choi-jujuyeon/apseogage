@@ -263,9 +263,6 @@ export function SyncView({
               : '진행 중인 분석을 찾지 못했어요. 연결 화면에서 분석을 시작해 주세요.'}
           </p>
         )}
-        {job?.status === 'QUEUED' && !state?.readError && (
-          <p>요청을 접수했어요. 순서가 되면 분석을 시작해요.</p>
-        )}
         {state?.readError && (
           <div role="alert" className={styles.notice}>
             {state.readError === 'ACCESS'
@@ -319,7 +316,8 @@ export function SyncView({
                     </span>
                   )}
                 </div>
-                <p>{step.caption}</p>
+                {/* 순서를 기다리는 동안에는 제목만 — 설명 줄이 쌓이면 대기 화면이 산만해진다. */}
+                {job?.status === 'QUEUED' ? null : <p>{step.caption}</p>}
               </div>
             </li>
           ))}
