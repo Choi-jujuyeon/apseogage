@@ -437,3 +437,16 @@ it.each(['QUEUED', 'FAILED', 'CANCELLED'] as const)('does not render %s as compl
   expect(screen.getByRole('progressbar').querySelectorAll('[data-lit]')).toHaveLength(0)
   expect(screen.queryByText('100%')).not.toBeInTheDocument()
 })
+
+it('순서를 기다리는 동안에는 제목만 두고 작은 설명 글씨를 보이지 않는다', () => {
+  render(<SyncView state={{job: snapshot({status: 'QUEUED'})} as never} />)
+  expect(screen.getByText('분석 순서를 기다리고 있어요')).toBeInTheDocument()
+  expect(screen.queryByText(/요청을 접수했어요/)).not.toBeInTheDocument()
+  expect(screen.getByText('주문·결제 내역 불러오기')).toBeInTheDocument()
+  expect(screen.queryByText('연결한 POS의 자료')).not.toBeInTheDocument()
+})
+
+it('진행 중에는 단계 설명을 그대로 보인다', () => {
+  render(<SyncView state={{job: snapshot()} as never} />)
+  expect(screen.getByText('연결한 POS의 자료')).toBeInTheDocument()
+})

@@ -23,7 +23,6 @@ afterEach(() => {
   useSelectedBusiness.getState().clear()
   sessionStorage.clear()
   window.location.hash = ''
-  localStorage.removeItem('ag.alwaysVerifyAccount')
 })
 beforeEach(() => {
   window.scrollTo = vi.fn()
@@ -335,9 +334,8 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument()
   })
 
-  it('스위치를 켜면 이미 연결된 계좌도 1원 인증을 거치되 연결을 다시 만들지는 않는다', async () => {
+  it('이미 연결된 계좌도 매번 1원 인증을 거치되 연결을 다시 만들지는 않는다', async () => {
     useSelectedBusiness.getState().select('biz_1')
-    localStorage.setItem('ag.alwaysVerifyAccount', '1')
     const calls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       const path = new URL(url, 'http://x').pathname
@@ -598,12 +596,15 @@ describe('연결 시연 화면의 안내와 복귀', () => {
     const user = userEvent.setup()
     render(<PrototypeV7App />)
     await user.click(await screen.findByRole('button', { name: /카드 없이 넘어가기/ }))
-    expect(screen.getByText('배달 정산 파일을 올려주세요')).toBeInTheDocument()
     const request = await screen.findByRole('button', { name: '카드·배달 정산 불러오기' })
+    // 서버 연동 버튼이 있는 가게는 버튼 한 번으로 불러오는 흐름으로 안내한다.
+    expect(screen.getByText('카드·배달 정산을 불러올게요')).toBeInTheDocument()
+    expect(screen.getByText(/한 번이면 카드사·배달앱 정산 내역을 자동으로 가져와요/)).toBeInTheDocument()
     await waitFor(() => expect(request).toBeEnabled())
     await user.click(request)
     // 여기서는 접수만 한다 — 은행 수집 전이라 서버가 받지 않는다.
     expect(order).toEqual([])
+    expect(screen.queryByText(/분석하기를 누르면 계좌 거래를 가져온 뒤/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '정산 불러오기로 계속하기' }))
     expect(screen.getByText('카드·배달 정산 불러오기')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^분석하기/ }))

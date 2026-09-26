@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { z } from 'zod'
@@ -101,7 +101,7 @@ const TOWERS = [{ h: '46%', d: '0s', fill: 'var(--line-strong)' }, { h: '84%', d
 /** 카드로 흘러드는 숫자들. */
 const NUMS = [{ t: '+1,240', x: '-52px', d: '0s' }, { t: '-860', x: '46px', d: '.5s' }, { t: '+3,100', x: '-14px', d: '1s' }]
 
-export function Waiting({ label, phase, onLeave, tips = TIPS }: { label: string; phase?: WaitPhase; onLeave?: () => void; tips?: readonly string[] }) {
+export function Waiting({ label, phase, tips = TIPS }: { label: string; phase?: WaitPhase; tips?: readonly string[] }) {
   const [tip, setTip] = useState(0)
   useEffect(() => {
     const timer = window.setInterval(() => setTip(v => (v + 1) % tips.length), TIP_MS)
@@ -154,34 +154,10 @@ export function Waiting({ label, phase, onLeave, tips = TIPS }: { label: string;
         ) : null}
         {/* 문구가 바뀔 때마다 새로 읽히도록 key 를 준다. 모션은 CSS 가 맡는다. */}
         <span key={tip} className={styles.tip}>{tips[tip]}</span>
-        {/* 오래 걸릴 때만 문을 연다 — 기다리는 화면에 누를 것이 늘 같이 있으면 다시 산만해진다. */}
-        {onLeave ? <>
-          <span className={styles.caption}>수집은 계속돼요. 결과는 마이페이지에서 볼 수 있어요.</span>
-          <button type="button" className={styles.secondary} onClick={onLeave}>나중에 확인할게요</button>
-        </> : null}
       </div>
     </div>,
     document.body,
   )
-}
-
-/**
- * 개발·시연에서만 켜는 스위치. 이미 연결된 계좌도 소유 확인을 다시 거치게 한다.
- *
- * <p>평소에는 다시 수집할 때 1원을 또 보내지 않는다 — 돈을 움직이는 일을 사용자가
- * 요청하지 않았는데 반복하지 않기 위한 보장이다. 그런데 소유 확인 화면을 확인하려면
- * 연결이 없는 계좌가 필요해, 이미 연결을 끝낸 뒤에는 그 화면을 다시 볼 수 없다.
- *
- * <p>이 스위치는 검사를 <b>빼는</b> 것이 아니라 <b>더 거는</b> 쪽이다. 켜져 있어도
- * 확인을 통과해야만 진행되고, 연결을 새로 만들거나 덮어쓰지 않는다. 켜면 확인할 때마다
- * 실제로 1원이 나간다.
- *
- * <p>켜기: 브라우저 콘솔에서 {@code localStorage.setItem('ag.alwaysVerifyAccount', '1')}
- * 끄기: {@code localStorage.removeItem('ag.alwaysVerifyAccount')}
- */
-function alwaysVerifyAccount(): boolean {
-  // 저장소를 막아 둔 브라우저나 비공개 창에서는 읽기가 던진다. 그때는 꺼진 것으로 본다.
-  try { return localStorage.getItem('ag.alwaysVerifyAccount') === '1' } catch { return false }
 }
 
 /**
@@ -202,9 +178,6 @@ function Collapsible({ when, label, children }: { when: boolean; label: string; 
 */
 const POLL_MS = [250, 400, 700, 1_200, 2_000]
 const pollDelay = (tries: number) => POLL_MS[Math.min(tries, POLL_MS.length - 1)]!
-
-/** 수집이 이만큼 길어지면 기다릴지 말지를 사용자가 정하게 한다. */
-const SLOW_MS = 10_000
 
 
 function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingCards = false, deferCollection = false, scope }: Props & { businessId: string; scope: string }) {
@@ -231,6 +204,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const [correctingTarget, setCorrectingTarget] = useState(false)
   const [pending, setPending] = useState<Pending | null>(initial?.pending ?? null)
   const [verified, setVerified] = useState(initial?.verified ?? false)
+  // 이번 흐름에서 사장님이 계좌 하나를 직접 확인했는지. 그 뒤 계좌는 확인을 자동으로 잇는다.
+  const [vouched, setVouched] = useState(false)
   const [code, setCode] = useState('')
   const [sourceId, setSourceId] = useState<string | null>(initial?.sourceId ?? null)
   const [jobId, setJobId] = useState<string | null>(initial?.jobId ?? null)
@@ -238,13 +213,16 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const [completed, setCompleted] = useState<ConnectedBankAccount[]>(initial?.completed ?? [])
   const alive = useRef(true)
   const inFlight = useRef(false)
+  // 요청이 끝날 때마다 한 번 다시 그린다. busy 가 이미 false 면 setBusy 만으로는 다시 그리지 않아, 다음 계좌의 자동 시작이 멈춘다.
+  const [, settle] = useReducer((n: number) => n + 1, 0)
   const keys = useRef(initial?.keys ?? newReceipts())
   const [locked, setLocked] = useState(initial?.locked ?? false)
   const root = `/businesses/${encodeURIComponent(businessId)}`
   const active = accounts.find(a => selected.includes(a.accountId) && !completed.some(c => c.accountId === a.accountId))
   /*
     고른 계좌를 차례로 소유 확인하고 연결한 뒤 다음 단계로 간다. 확인은 계좌마다 1원이 나가고
-    인증도 계좌마다 따로다(FR-DATA-024) — 사용자가 고른 수만큼만 나간다.
+    인증도 계좌마다 따로다(FR-DATA-024) — 사용자가 고른 수만큼만 나간다. 사장님이 직접 입력하는
+    것은 첫 계좌뿐이고, 이어지는 계좌는 서버가 1원 적요에서 읽어 준 코드로 화면이 확인을 잇는다.
   */
   const allDone = selected.length > 0 && !active && completed.length > 0
   const activeOrder = active ? accounts.filter(a => selected.includes(a.accountId)).findIndex(a => a.accountId === active.accountId) + 1 : 0
@@ -256,8 +234,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
   const needsReconnect = existing && ['FAILED', 'DISCONNECTED'].includes(existing.status)
   const canResume = existing && ['CONNECTED', 'PARTIAL'].includes(existing.status)
-  // 스위치가 켜지면 이미 연결된 계좌도 곧장 수집으로 가지 않고 소유 확인을 먼저 거친다.
-  const reverify = !!canResume && alwaysVerifyAccount()
   const ambiguous = ((active?.connected || !!reconnectSourceId) && !existing) || (!!reconnectSourceId && !needsReconnect && !canResume)
   useEffect(() => {
     savedFlow = { scope, businessId, selected, pending, verified, sourceId, jobId, completed, locked, keys: keys.current, explicitSourceId }
@@ -286,7 +262,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
         }
         setRestartable(e instanceof ApiError && ['BANK_ACCOUNT_VERIFICATION_EXPIRED', 'BANK_ACCOUNT_VERIFICATION_ATTEMPTS_EXCEEDED'].includes(e.body.code))
       }
-    } finally { inFlight.current = false; if (alive.current) setBusy(false) }
+    } finally { inFlight.current = false; if (alive.current) { setBusy(false); settle() } }
   }, [reconnectSourceId])
   const load = useCallback(async () => {
     await run(async () => {
@@ -309,7 +285,13 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     void run(async () => {
       const result = pendingSchema.parse(await post('/bank-account-verifications', { provider, adapterMode, accountId: active.accountId }, 'start'))
       // 코드가 딸려 오면 입력칸을 누를 때 채운다. 없으면 사용자가 거래내역을 보고 입력한다.
-      if (alive.current) { setPending(result); setCode(''); setRestartable(false) }
+      if (!alive.current) return
+      setPending(result); setCode(''); setRestartable(false)
+      /*
+        첫 계좌를 사장님이 확인한 뒤에는, 서버가 1원 적요에서 읽어 준 코드로 확인을 곧바로 보낸다.
+        서버는 계좌마다 확인을 그대로 거친다(FR-DATA-024). 코드가 없거나 실패하면 입력 칸이 남는다.
+      */
+      if (vouched && result.challengeCode) await confirm(result, result.challengeCode)
     })
   }
   /**
@@ -339,23 +321,25 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     const result = acceptanceSchema.parse(await post('/sync-jobs', { syncType: keys.current.syncType, dataSourceIds: [dataSourceId] }, 'sync'))
     if (alive.current) setJobId(result.jobId)
   }
+  async function confirm(verification: Pending, entered: string) {
+    const result = verifiedSchema.parse(await post(`/bank-account-verifications/${verification.verificationId}/verify`, { verificationCode: entered }))
+    if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
+    if (!alive.current) return
+    setVerified(true); setCode(''); setVouched(true)
+    /*
+      이미 살아 있는 연결이면 소유만 다시 확인하고 수집으로 넘어간다.
+      DS-02 는 ALREADY_CONNECTED, DS-04 는 NOT_RECONNECTABLE 로 거절하므로
+      여기서 연결을 부르면 인증까지 마친 사용자가 마지막에 오류를 본다.
+    */
+    if (canResume && existing) { await resumeExisting(existing); return }
+    const dataSourceId = await connectVerified(verification.verificationId)
+    if (dataSourceId) await startSync(dataSourceId)
+  }
   function verify() {
     if (!pending || !code.trim()) return
     const verification = pending
-    void run(async () => {
-      const result = verifiedSchema.parse(await post(`/bank-account-verifications/${verification.verificationId}/verify`, { verificationCode: code.trim() }))
-      if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
-      if (!alive.current) return
-      setVerified(true); setCode('')
-      /*
-        이미 살아 있는 연결이면 소유만 다시 확인하고 수집으로 넘어간다.
-        DS-02 는 ALREADY_CONNECTED, DS-04 는 NOT_RECONNECTABLE 로 거절하므로
-        여기서 연결을 부르면 인증까지 마친 사용자가 마지막에 오류를 본다.
-      */
-      if (canResume && existing) { await resumeExisting(existing); return }
-      const dataSourceId = await connectVerified(verification.verificationId)
-      if (dataSourceId) await startSync(dataSourceId)
-    })
+    const entered = code.trim()
+    void run(() => confirm(verification, entered))
   }
   function connect() {
     if (!pending || !verified) return
@@ -386,12 +370,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     if (running) { setJobId(running.jobId); return }
     // 돌고 있는 수집이 없으면 곧바로 시작한다 — 버튼을 한 번 더 누르게 하지 않는다.
     await startSync(source.dataSourceId)
-  }
-  function resume() {
-    if (!existing) return
-    const source = existing
-    setLocked(true)
-    void run(() => resumeExisting(source))
   }
   const poll = useCallback(async () => {
     if (!jobId) return
@@ -459,13 +437,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     누르는 것이 "채워 달라" 는 뜻이 된다.
   */
 
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    if (!collecting) { setSlow(false); return }
-    const timer = window.setTimeout(() => { if (alive.current) setSlow(true) }, SLOW_MS)
-    return () => window.clearTimeout(timer)
-  }, [collecting])
-
   /*
     여러 계좌를 골랐으면 하나가 끝나는 대로 다음 계좌로 잇는다. 사용자는 계좌를 고를 때
     이미 한 번 동의했으므로 중간에 같은 버튼을 다시 두지 않는다. 계좌당 한 번만 자동으로
@@ -476,11 +447,12 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   useEffect(() => {
     if (allDone) return
     if (!completed.length || !active || pending || sourceId || jobId || busy || error || ambiguous) return
+    // 앞 계좌의 요청이 아직 끝나지 않았으면 기다린다 — 그 사이에 시작하면 run 이 조용히 무시한다.
+    if (inFlight.current) return
     if (autoStarted.current.has(active.accountId)) return
     autoStarted.current.add(active.accountId)
-    // 스위치가 켜졌으면 이미 연결된 계좌도 확인부터 — 확인을 마치면 verify 가 수집으로 잇는다.
-    if (canResume && !reverify) resume()
-    else start()
+    // 이미 연결된 계좌도 확인부터 — 확인을 마치면 verify 가 수집으로 잇는다.
+    start()
   })
 
   const chosenNames = accounts.filter(a => selected.includes(a.accountId))
@@ -497,7 +469,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       {/*
         이미 연결된 계좌라도 목록에서는 다른 계좌와 똑같이 보인다. 고를 수 있는 목록에서
         절반이 "이미 등록됨" 을 달고 있으면 못 고르는 것으로 읽힌다. 실제로는 고를 수 있고,
-        고른 뒤 버튼이 "등록된 계좌 수집 상태 확인" 으로 바뀌어 무엇을 하는지 그때 말한다.
+        고르면 다른 계좌처럼 소유 확인을 거친 뒤 연결을 새로 만들지 않고 수집을 잇는다.
       */}
       <span className={styles.name}>{a.bankName} {a.accountNumberMasked}</span>
       <span className={styles.balance}>{a.balance.toLocaleString('ko-KR')}원</span>
@@ -526,9 +498,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       이미 연결된 계좌든 아니든 같은 버튼이다. 소유 확인은 언제나 거치고, 확인을 마친 뒤
       연결을 새로 만들지 수집만 이을지는 verify 가 정한다 — 사용자가 고를 일이 아니다.
     */}
-    {!pending && !sourceId && !jobId && !allDone && canResume && !reverify
-      ? <button className={styles.primary} disabled={busy} onClick={resume}>{deferCollection ? '등록된 계좌 연결 확인' : '등록된 계좌 수집 상태 확인'}</button> : null}
-    {!pending && !sourceId && !jobId && !allDone && (!canResume || reverify) ? (
+    {!pending && !sourceId && !jobId && !allDone ? (
       <button className={styles.primary} disabled={busy || !active || ambiguous} onClick={start}>{busy ? '요청 중…' : '계좌 확인 시작'}</button>
     ) : null}
     {/*
@@ -584,7 +554,6 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     {waiting || collectingCards ? <Waiting
       label={collectingCards ? (deferCollection ? '카드 연결을 확인하고 있어요' : '카드 거래를 가져오고 있어요') : collecting ? '계좌 거래를 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
       phase={deferCollection ? undefined : collectingCards ? 'card' : collecting ? 'sync' : 'account'}
-      tips={deferCollection ? ['계좌와 카드의 연결을 확인하고 있어요.', '거래 수집과 AI 분류는 마지막 분석하기에서 시작해요.'] : undefined}
-      onLeave={!collectingCards && slow && collecting ? handOff : undefined} /> : null}
+      tips={deferCollection ? ['계좌와 카드의 연결을 확인하고 있어요.', '거래 수집과 AI 분류는 마지막 분석하기에서 시작해요.'] : undefined} /> : null}
   </div>
 }

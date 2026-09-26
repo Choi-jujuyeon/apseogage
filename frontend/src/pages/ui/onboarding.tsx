@@ -1437,7 +1437,7 @@ const LFASSET = A;
     const startAt = initial === 'done' ? CONNECT_STEPS.length : (STAGE_AT[initial] || 0);
     const [step, setStep] = React.useState(startAt);
     const baseStep = CONNECT_STEPS[step];
-    const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 계좌를 선택해 소유 확인과 연결을 마쳐요. 거래내역은 마지막 분석하기에서 가져와요.' }
+    const cur = live && baseStep?.acctPick ? { ...baseStep, help: '가게 계좌를 골라 주세요. 첫 계좌만 1원으로 확인하면 나머지 계좌는 이어서 연결해요. 거래내역은 마지막 분석하기에서 가져와요.' }
       : baseStep;
     const [fetching, setFetching] = React.useState(false);
     /* 연결 1회당 한 번 받는다. 서버에 남기지 않으므로 사업장·세션이 바뀌면 다시 받는다. */
@@ -1475,6 +1475,12 @@ const LFASSET = A;
         .catch(() => {});
       return () => controller.abort();
     }, [live, seedScopeBusiness, seedScopeStore]);
+    /* 서버 연동 버튼이 보이는 시드 가게에서는 버튼 한 번으로 불러오는 흐름에 맞춰 안내한다. */
+    const SEED_COPY = {
+      code: { help: 'POS에 서비스 코드를 입력했다면 [POS 연결] 한 번으로 매출을 자동으로 가져와요.' },
+      delivery: { q: '카드·배달 정산을 불러올게요', help: '[카드·배달 정산 불러오기] 한 번이면 카드사·배달앱 정산 내역을 자동으로 가져와요. 파일로 올려도 돼요.' }
+    };
+    const shown = live && seedStore && cur && SEED_COPY[cur.key] ? { ...cur, ...SEED_COPY[cur.key] } : cur;
     const [cardError, setCardError] = React.useState('');
     const [cardBusy, setCardBusy] = React.useState(false);
     const [cardOrigin, setCardOrigin] = React.useState('');
@@ -1658,7 +1664,7 @@ const LFASSET = A;
         ? ['배달 정산 ' + files.length + '개 파일', files.map(f => f.app).join(' · '),
            (files.every(f => f.status === 'saved') ? '명세 저장 완료 · 현금흐름 미반영' : '저장 결과 확인 필요') + (settlementRequested ? ' · 카드·배달 정산은 분석하기에서 불러와요' : ''), true]
         : settlementRequested
-        ? ['카드·배달 정산 불러오기', '접수됨', '분석하기에서 계좌 거래를 가져온 뒤 불러와요', true]
+        ? ['카드·배달 정산 불러오기', '접수됨', '분석하기에서 자동으로 불러와요', true]
         : ['배달 정산 없음', '건너뜀', '이번 연결 대상에 포함하지 않아요', false]
     ];
     const connectedCount = summaryRows.filter(row => row[3]).length;
@@ -2013,8 +2019,8 @@ const LFASSET = A;
               animation: 'lfRise .34s cubic-bezier(.2,.8,.2,1) both'
             }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingBottom: 8 }}>
-                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{cur.q}</span>
-                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{cur.help}</span>
+                <span style={{ margin: 0, font: '700 22px/1.4 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em', textWrap: 'pretty' }}>{shown.q}</span>
+                <span style={{ margin: 0, font: '400 14px/1.7 var(--font-ui)', color: 'var(--text-muted)', textWrap: 'pretty' }}>{shown.help}</span>
               </div>
 
               {cur.codeBox ? (
@@ -2247,7 +2253,6 @@ const LFASSET = A;
                   <button type="button" style={authQuiet(settlementRequested || !delivery.ready)} disabled={settlementRequested || !delivery.ready} onClick={() => setSettlementRequested(true)}>
                     {settlementRequested ? '카드·배달 정산 불러오기 접수됨' : '카드·배달 정산 불러오기'}
                   </button>
-                  {settlementRequested ? <span role="status">분석하기를 누르면 계좌 거래를 가져온 뒤 정산 자료를 불러와요.</span> : null}
                 </span>
               ) : null}
               {cur.upload ? (
