@@ -126,6 +126,12 @@ public class WhatIfLimitTool implements ReadOnlyTool {
 			start = base;
 			out.put("startMonth", start.toString());
 		}
+		// 연도 없이 말한 달을 지난해로 풀었으면 1년 뒤로 본다 (WhatIfSimulateTool 과 같은 규칙).
+		YearMonth nextYear = WhatIfSimulateTool.rolledIntoHorizon(start, base);
+		if (nextYear != null) {
+			start = nextYear;
+			out.put("startMonth", start.toString());
+		}
 		if (start.isBefore(base) || start.isAfter(last)) {
 			out.put(WhatIfSimulateTool.STATUS, EphemeralPlanPreview.Status.OUT_OF_RANGE.name());
 			return out;

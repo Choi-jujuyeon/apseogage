@@ -470,8 +470,13 @@ public class ChatAnswerService {
 		return Set.copyOf(out);
 	}
 
-	/** 문장을 한 덩어리로 합친다. 계약의 {@code answer} 는 문자열 하나다. */
-	private static String answerText(GeneratedSummary draft) {
+	/**
+	 * 문장을 한 덩어리로 합친다. 계약의 {@code answer} 는 문자열 하나다.
+	 *
+	 * <p>첫 문장은 마침표 없이 오는 일이 잦다. 그대로 이으면 "…원이에요 그 금액이면…" 처럼
+	 * 두 문장이 붙어 읽힌다. 마지막 조각을 뺀 조각이 문장 부호로 끝나지 않으면 마침표를 붙인다.
+	 */
+	static String answerText(GeneratedSummary draft) {
 		List<String> parts = new ArrayList<>();
 		if (draft.headline() != null && !draft.headline().isBlank()) {
 			parts.add(draft.headline().trim());
@@ -480,6 +485,12 @@ public class ChatAnswerService {
 				.filter(s -> s != null && !s.isBlank())
 				.map(String::trim)
 				.forEach(parts::add);
+		for (int i = 0; i < parts.size() - 1; i++) {
+			String part = parts.get(i);
+			if (!part.matches(".*[.!?。…:)\\]\"'”’]$")) {
+				parts.set(i, part + ".");
+			}
+		}
 		return String.join(" ", parts);
 	}
 
