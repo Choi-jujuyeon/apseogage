@@ -19,11 +19,7 @@ function at(url: string) {
   return render(<AppProviders><App /></AppProviders>)
 }
 
-/**
- * Topbar 는 레이아웃 균형을 맞추려고 `utility` 를 `aria-hidden` 사본으로 한 번 더 그린다
- * (`prototype-nav-balance`). 텍스트 질의는 사본까지 잡으므로 **실제 계정 행으로 한정한다.**
- * role 질의는 aria-hidden 을 건너뛰므로 그대로 써도 된다.
- */
+/** 계정·가게 표시는 계정 행에 있다. 질의를 그 행으로 한정한다. */
 function accountRow() {
   const row = document.querySelector('.prototype-account-row')
   if (!row) throw new Error('앱 셸의 계정 행을 찾지 못했다')

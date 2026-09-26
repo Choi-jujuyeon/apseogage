@@ -772,16 +772,18 @@ function Topbar({ logo, tagline, mascot, bubble, kpis, center, art, utility, sty
         height: utility ? 72 : 84, padding: utility ? '0 48px' : '14px 48px 0',
         boxSizing: 'border-box', borderBottom: '1px solid var(--line)'
       }}>
-        {logo}
-        {tagline}
-        {/* 위층 계정 영역이 같은 줄에 있다고 보고 양쪽 간격을 같게 맞춥니다 */}
-        <span className="prototype-nav-spacer" style={{ flex: 1, minWidth: 0 }} />
-        <span style={{ flex: '0 0 auto', minWidth: 0 }}>{center}</span>
-        <span className="prototype-nav-spacer" style={{ flex: 1, minWidth: 0 }} />
-        {utility ? (
-          <span className="prototype-nav-balance" aria-hidden="true" style={{ flex: '0 0 auto', visibility: 'hidden', pointerEvents: 'none' }}>{utility}</span>
-        ) : null}
-        {art}
+        {/*
+          메뉴를 화면 정중앙에 둔다. 왼쪽(로고)과 오른쪽 칸을 같은 몫(flex 1 1 0)으로 나눠야 가운데가 맞는다 —
+          예전에는 오른쪽에 계정 영역 사본을 숨겨 두어 그 폭만큼 메뉴가 왼쪽으로 쏠렸다.
+        */}
+        <span className="prototype-nav-side" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', gap: 40 }}>
+          {logo}
+          {tagline}
+        </span>
+        {center ? <span style={{ flex: '0 0 auto', minWidth: 0 }}>{center}</span> : null}
+        <span className="prototype-nav-side" style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+          {art}
+        </span>
       </div>
     </header>
   );

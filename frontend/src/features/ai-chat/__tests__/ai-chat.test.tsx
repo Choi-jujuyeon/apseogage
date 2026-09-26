@@ -591,6 +591,14 @@ it('links a plan-result answer to its result screen and shows the verdict as wor
   // 판정은 순서 번호(1개)가 아니라 단어로 보인다.
   expect(screen.getByText('최소 유지 잔액 미달')).toBeInTheDocument()
   expect(screen.queryByText('1개')).not.toBeInTheDocument()
+  // 누르면 새로고침 없이 결과 화면으로 간다 — 대화가 남는다.
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+  link.dispatchEvent(click)
+  expect(click.defaultPrevented).toBe(true)
+  expect(new URLSearchParams(window.location.search).get('resultId')).toBe('res_01JAV8')
+  expect(window.location.hash).toBe('#sim-result')
+  expect(screen.getByText('계획대로 가면 안전해?')).toBeInTheDocument()
+  window.history.replaceState(null, '', '/')
 })
 
 it('adds no result link when the answer has none', async () => {

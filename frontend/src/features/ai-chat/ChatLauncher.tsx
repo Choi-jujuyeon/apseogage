@@ -28,6 +28,8 @@ export function ChatLauncher({
   onClose: () => void
 }) {
   const [started, setStarted] = useState(open)
+  // 크게 보기 — 그래프·표를 넓게 본다. 닫았다 열어도 고른 크기를 유지한다.
+  const [large, setLarge] = useState(false)
   if (open && !started) setStarted(true)
   const shown = visible && open
   const panelRef = useRef<HTMLElement>(null)
@@ -87,6 +89,7 @@ export function ChatLauncher({
           ref={panelRef}
           className="lfchat-panel"
           data-open={shown}
+          data-size={large ? 'large' : 'side'}
           role="dialog"
           aria-modal="false"
           aria-label="앞서가게 AI"
@@ -101,6 +104,23 @@ export function ChatLauncher({
               <strong>앞서가게 AI</strong>
               <span>내 가게 자료로 답해요</span>
             </span>
+            <button
+              type="button"
+              className="lfchat-panel-size"
+              aria-pressed={large}
+              aria-label={large ? 'AI 대화 작게 보기' : 'AI 대화 크게 보기'}
+              title={large ? '작게 보기' : '크게 보기'}
+              onClick={() => setLarge((value) => !value)}
+            >
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                {large ? (
+                  <path d="M6 2v4H2M10 14v-4h4M14 6h-4V2M2 10h4v4" />
+                ) : (
+                  <path d="M2 6V2h4M14 10v4h-4M10 2h4v4M6 14H2v-4" />
+                )}
+              </svg>
+              <span>{large ? '작게' : '크게'}</span>
+            </button>
             <button
               type="button"
               className="lfchat-panel-close"
