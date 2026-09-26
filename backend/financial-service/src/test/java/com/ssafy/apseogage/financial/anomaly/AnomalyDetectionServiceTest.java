@@ -2,6 +2,7 @@ package com.ssafy.apseogage.financial.anomaly;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ssafy.apseogage.financial.anomaly.application.AnomalyDetectionService;
 import com.ssafy.apseogage.financial.anomaly.infrastructure.AnomalyEvidenceReader;
@@ -33,6 +34,70 @@ class AnomalyDetectionServiceTest {
     @Test void classifiedExpenseWithTheSameAmountsStillTriggers() {
         capture(expenses("OTHER"));
         verify(store).save(eq(scope),eq(1L),argThat(p->p.type().equals("LARGE_EXPENSE")),anyMap(),any(),eq(now));
+    }
+
+    @Test void merchantWithdrawalUsesMedianWithoutConfirmedCategoriesAndDoesNotDuplicateCategoryAlert() {
+        var expenses=merchantExpenses();
+        var cash=expenses.stream().map(e->new Cash(e.id(),e.date(),"OUT",e.amount(),"OTHER")).toList();
+        capture(new Facts(List.of(),cash,List.of(),List.of(),false,false,null,expenses));
+        verify(store,times(1)).save(eq(scope),eq(1L),argThat(p->p.type().equals("LARGE_EXPENSE")),argThat(payload->{
+            assertThat(payload.get("title")).isEqualTo("한우리마트 출금이 평소보다 컸어요");
+            assertThat(payload.get("previousValue")).isEqualTo(Map.of("label","비교 기준","amount",35000L));
+            assertThat(payload.get("currentValue")).isEqualTo(Map.of("label","현재 값","amount",480000L));
+            var detector=(Map<?,?>)payload.get("detector");
+            assertThat(detector.get("baselineWindow")).isEqualTo("PREVIOUS_28D_MERCHANT");
+            assertThat(detector.get("sampleCount")).isEqualTo(12);
+            return true;
+        }),any(),eq(now));
+    }
+
+    @Test void merchantWithdrawalCanBeDetectedWithoutAnyConfirmedCash() {
+        capture(new Facts(List.of(),List.of(),List.of(),List.of(),false,false,null,merchantExpenses()));
+        verify(store).save(eq(scope),eq(1L),argThat(p->p.type().equals("LARGE_EXPENSE")),anyMap(),any(),eq(now));
+    }
+
+    @Test void longMerchantNameDoesNotExceedNotificationTitleLimit() {
+        var rows=merchantExpenses().stream().map(e->new MerchantExpense(e.id(),e.date(),e.amount(),"가".repeat(200))).toList();
+        capture(new Facts(List.of(),List.of(),List.of(),List.of(),false,false,null,rows));
+        verify(store).save(eq(scope),eq(1L),any(),argThat(payload->((String)payload.get("title")).length()<=200),any(),eq(now));
+    }
+
+    @Test void otherMerchantsOldAndSameDayWithdrawalsDoNotCompleteMerchantSample() {
+        var rows=new ArrayList<>(merchantExpenses().subList(0,9));
+        LocalDate day=LocalDate.of(2026,9,18);
+        rows.add(new MerchantExpense("other",day.minusDays(1),30000,"다른마트"));
+        rows.add(new MerchantExpense("old",day.minusDays(29),30000,"한우리마트"));
+        rows.add(new MerchantExpense("same_day",day,30000,"한우리마트"));
+        rows.add(new MerchantExpense("candidate",day,480000,"한우리마트"));
+        capture(new Facts(List.of(),List.of(),List.of(),List.of(),false,false,null,rows));
+        verify(store,never()).save(any(),anyLong(),any(),anyMap(),any(),any());
+    }
+
+    private List<MerchantExpense> merchantExpenses() {
+        LocalDate day=LocalDate.of(2026,9,18);
+        var rows=new ArrayList<MerchantExpense>();
+        long[] amounts={28000,30000,30000,32000,34000,34000,36000,36000,38000,40000,40000,42000};
+        for(int i=0;i<amounts.length;i++)rows.add(new MerchantExpense("sample_"+i,day.minusDays(i+1),amounts[i],"한우리마트"));
+        rows.add(new MerchantExpense("candidate",day,480000,"한우리마트"));
+        return rows;
+    }
+
+    @Test void september26RestaurantFixtureProducesThe480000WonMerchantAlert() throws Exception {
+        var expenses=new ArrayList<MerchantExpense>();
+        try(var stream=getClass().getResourceAsStream("/seed/2.2.20260926/raw/bank-transactions.json")) {
+            assertThat(stream).isNotNull();
+            var rows=new tools.jackson.databind.ObjectMapper().readTree(stream).get("transactions");
+            for(var row:rows) if("OUT".equals(row.path("direction").asText())&&"한우리마트".equals(row.path("counterpartyName").asText()))
+                expenses.add(new MerchantExpense(row.path("sourceRecordId").asText(),LocalDate.parse(row.path("occurredDate").asText()),row.path("amount").asLong(),"한우리마트"));
+        }
+        Instant asOf=Instant.parse("2026-09-26T03:00:00Z");
+        capture(new Facts(List.of(),List.of(),List.of(),List.of(),false,false,null,expenses),asOf);
+        verify(store).save(eq(scope),eq(1L),argThat(p->p.type().equals("LARGE_EXPENSE")),argThat(payload->{
+            assertThat(payload.get("previousValue")).isEqualTo(Map.of("label","비교 기준","amount",35000L));
+            assertThat(payload.get("currentValue")).isEqualTo(Map.of("label","현재 값","amount",480000L));
+            assertThat(((Map<?,?>)payload.get("detector")).get("sampleCount")).isEqualTo(12);
+            return true;
+        }),any(),eq(asOf));
     }
 
     @Test void missingPosChannelForAnEntireMonthDoesNotCreateMaterialSpike() {
@@ -73,6 +138,10 @@ class AnomalyDetectionServiceTest {
     }
 
     private void capture(Facts facts) {
+        capture(facts,now);
+    }
+
+    private void capture(Facts facts,Instant asOf) {
         var policies=new HashMap<String,Policy>();
         policy(policies,"SALES_DROP","-0.15",3);
         policy(policies,"MATERIAL_COST_RATIO_SPIKE","0.03",2);
@@ -81,9 +150,9 @@ class AnomalyDetectionServiceTest {
         policy(policies,"RECURRING_COST_CHANGED","0.05",2);
         policy(policies,"LARGE_EXPENSE","3",10);
         policy(policies,"FORECAST_DEVIATION","0.30",1);
-        when(reader.read(scope,1L,now)).thenReturn(facts);
-        when(store.policies(scope,now)).thenReturn(policies);
-        service.capture(scope,1L,1L,now);
+        when(reader.read(scope,1L,asOf)).thenReturn(facts);
+        when(store.policies(scope,asOf)).thenReturn(policies);
+        service.capture(scope,1L,1L,asOf);
     }
 
     private void policy(Map<String,Policy> policies,String type,String threshold,int samples) {

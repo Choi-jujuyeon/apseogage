@@ -50,6 +50,7 @@ export function baselineSentence(window: string | undefined, samples: number | u
   const counted: Record<string, (n: string) => string> = {
     RECENT_4W_SAME_WEEKDAY: (n) => `최근 4주 같은 요일${n}과 비교했어요.`,
     PREVIOUS_28D_CATEGORY: (n) => `직전 28일 같은 분류 지출${n}과 비교했어요.`,
+    PREVIOUS_28D_MERCHANT: (n) => `직전 28일 같은 거래처 출금${n}의 중앙값과 비교했어요.`,
   }
   const fixed: Record<string, string> = {
     PREVIOUS_CONFIRMED_VERSION: '이전에 확인한 금액과 비교했어요.',

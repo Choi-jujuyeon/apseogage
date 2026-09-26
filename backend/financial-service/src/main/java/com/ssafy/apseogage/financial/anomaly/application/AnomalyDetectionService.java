@@ -39,7 +39,21 @@ public class AnomalyDetectionService {
             }
         }
         Policy large=policies.get("LARGE_EXPENSE");
-        for(var c:facts.cash()) if(c.date().equals(day)&&c.direction().equals("OUT")&&c.category()!=null&&!Set.of("UNCLASSIFIED","UNKNOWN").contains(c.category())) {
+        var merchantDetected=new HashSet<String>();
+        for(var c:facts.merchantExpenses()) if(c.date().equals(day)) {
+            var samples=facts.merchantExpenses().stream()
+                .filter(p->p.merchant().equals(c.merchant())&&p.date().isBefore(day)&&!p.date().isBefore(day.minusDays(28)))
+                .map(MerchantExpense::amount).toList();
+            if(samples.size()>=large.samples()&&AnomalyRules.large(samples,c.amount(),large.threshold())) {
+                merchantDetected.add(c.id());
+                String title=(c.merchant().length()<=160?c.merchant():"거래처")+" 출금이 평소보다 컸어요";
+                post(scope,version,number,now,large,"expense:"+c.id(),title,
+                  c.date()+" · 계좌 출금 · 같은 거래처의 직전 28일 출금 중앙값과 비교했어요.",
+                  "EXPENSE_AMOUNT","KRW",AnomalyRules.median(samples).setScale(0,RoundingMode.HALF_UP).longValueExact(),c.amount(),"GREATER_THAN_OR_EQUAL",large.threshold(),"RATIO",
+                  samples.size(),"PREVIOUS_28D_MERCHANT",List.of(c.id()),Map.of("date",day,"merchant",c.merchant(),"samples",samples,"current",c.amount(),"sourceId",c.id(),"minimumAmount",100000));
+            }
+        }
+        for(var c:facts.cash()) if(!merchantDetected.contains(c.id())&&c.date().equals(day)&&c.direction().equals("OUT")&&c.category()!=null&&!Set.of("UNCLASSIFIED","UNKNOWN").contains(c.category())) {
             var samples=facts.cash().stream().filter(p->p.direction().equals("OUT")&&Objects.equals(p.category(),c.category())&&p.date().isBefore(day)&&!p.date().isBefore(day.minusDays(28))).map(Cash::amount).toList();
             if(samples.size()>=large.samples()&&AnomalyRules.large(samples,c.amount(),large.threshold()))
                 post(scope,version,number,now,large,"expense:"+c.id(),"평소보다 큰 지출이 있었어요","같은 분류의 직전 28일 지출 중앙값과 비교했어요.",
