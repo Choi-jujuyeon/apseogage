@@ -374,6 +374,62 @@ class TestWhatIf:
         assert "같은 달 지금 그대로보다" in prompt
 
 
+class TestPlanBasket:
+    """계획 바구니 — 여러 계획을 함께 가정 계산 (Spec 2026-09-27-chat-plan-basket)."""
+
+    def test_planner_adds_plans_with_items(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "계획 바구니" in TOOL_PLAN_SYSTEM
+        for phrase in ('"~도 같이"', '"~도 추가로"', '"그리고 ~도"'):
+            assert phrase in TOOL_PLAN_SYSTEM
+        assert "앞 계획들 + 새 계획을 items에 넣습니다" in TOOL_PLAN_SYSTEM
+        # 예시: 앞 계획은 앞선 말의 값 그대로, 새 계획은 말하지 않은 금액 없이.
+        assert '"아 장비 렌탈도 같이"' in TOOL_PLAN_SYSTEM
+        assert '{"presetId":"hire-staff","amount":"1200000","startMonth":"2026-12"}' in TOOL_PLAN_SYSTEM
+        assert '{"title":"장비 렌탈","flow":"MONTHLY_EXPENSE"}' in TOOL_PLAN_SYSTEM
+        assert "최대 5개" in TOOL_PLAN_SYSTEM
+
+    def test_planner_replaces_and_removes(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        for phrase in ('"~말고 ~로"', '"~대신 ~"', '"~를 ~로 바꿔서"'):
+            assert phrase in TOOL_PLAN_SYSTEM
+        assert "그 계획만 새 계획으로 바꾸고 나머지는 그대로 둡니다" in TOOL_PLAN_SYSTEM
+        assert '"아니 직원 말고 알바로"' in TOOL_PLAN_SYSTEM
+        for phrase in ('"~는 빼줘"', '"~빼고"'):
+            assert phrase in TOOL_PLAN_SYSTEM
+        assert "그 계획을 목록에서 뺍니다" in TOOL_PLAN_SYSTEM
+
+    def test_planner_copies_only_said_values_and_keeps_explore_single(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "앞선 사장님 말에 있는 값만" in TOOL_PLAN_SYSTEM
+        assert "한 계획의 값을 다른 계획에 옮겨 적지 마십시오" in TOOL_PLAN_SYSTEM
+        assert "계획 하나로만 부릅니다. items를 넣지 마십시오" in TOOL_PLAN_SYSTEM
+
+    def test_narrative_speaks_of_plans_together_only_with_item_metrics(self):
+        together = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "월 30만원",
+            "metrics": TestWhatIf.WHAT_IF_METRICS + [
+                {"code": "WHAT_IF_ITEM_1_AMOUNT", "label": "「직원 채용」 한 달 금액",
+                 "value": 1_200_000, "unit": "KRW"},
+                {"code": "WHAT_IF_ITEM_2_AMOUNT", "label": "「장비 렌탈」 한 달 금액",
+                 "value": 300_000, "unit": "KRW"},
+            ],
+        })
+        assert "계획 여러 개를 **함께** 한 결과" in together
+        assert "금액을 더해 합계를 만들지 마십시오" in together
+
+        single = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "12월에 알바 한 명 더 뽑으면?",
+            "metrics": TestWhatIf.WHAT_IF_METRICS,
+        })
+        assert "계획 여러 개를" not in single
+
+
 class TestPartialPeriodAndAreaComparison:
     """기간 라벨과 상권 비교 기준 (Spec 2026-09-26-ai-answer-polish 1·2)."""
 

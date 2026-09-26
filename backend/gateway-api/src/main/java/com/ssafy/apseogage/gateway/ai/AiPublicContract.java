@@ -173,6 +173,8 @@ public final class AiPublicContract {
 	 * <p>사장님이 말한(가드를 통과한) 값만 담긴다. 서버가 찾거나 가정한 값(한도 금액·최적 시작 달 등)은 null 이다.
 	 */
 	@Schema(name = "AiChatCollect",
+			description = "최상위 필드는 초점 계획 — 빠진 게 있는 첫 계획, 없으면 마지막 계획. "
+					+ "계획 전부는 items (Spec 2026-09-27-chat-plan-basket)",
 			requiredProperties = {"tool", "title", "presetId", "amount", "startMonth", "durationMonths", "missing"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatCollect(
@@ -184,6 +186,24 @@ public final class AiPublicContract {
 			@Schema(types = {"integer", "null"}, format = "int32") Integer durationMonths,
 			@ArraySchema(schema = @Schema(allowableValues = {"WHAT", "AMOUNT", "START_MONTH"}),
 					arraySchema = @Schema(description = "그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열"))
+			List<String> missing,
+			@ArraySchema(arraySchema = @Schema(description = "함께 모은 계획 전부. 늘 1개 이상 — 계획 하나면 최상위와 같은 원소 하나. "
+					+ "시작 달 찾기·한도 찾기는 계획 하나 (Spec 2026-09-27-chat-plan-basket)"))
+			List<ChatCollectItem> items) {
+	}
+
+	/** 모은 계획 하나 (Spec 2026-09-27-chat-plan-basket). 뜻은 {@link ChatCollect} 최상위 필드와 같다. */
+	@Schema(name = "AiChatCollectItem",
+			requiredProperties = {"title", "presetId", "amount", "startMonth", "durationMonths", "missing"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatCollectItem(
+			@Schema(types = {"string", "null"}) String title,
+			@Schema(types = {"string", "null"}) String presetId,
+			@Schema(types = {"integer", "null"}, format = "int64", description = "원. 반복 계획이면 한 달 금액") Long amount,
+			@Schema(types = {"string", "null"}, description = "YYYY-MM") String startMonth,
+			@Schema(types = {"integer", "null"}, format = "int32") Integer durationMonths,
+			@ArraySchema(schema = @Schema(allowableValues = {"WHAT", "AMOUNT", "START_MONTH"}),
+					arraySchema = @Schema(description = "이 계획에서 빠진 것. 계산 완료면 빈 배열"))
 			List<String> missing) {
 	}
 
@@ -195,11 +215,29 @@ public final class AiPublicContract {
 			ChatActionPayload payload) {
 	}
 
-	/** 사장님이 말한 카드 초안. 모르는 값은 null 이다 — 추정해서 채우지 않는다. */
+	/**
+	 * 사장님이 말한 카드 초안. 모르는 값은 null 이다 — 추정해서 채우지 않는다.
+	 * 최상위 필드는 첫 카드, 함께 계산한 카드 전부는 items (Spec 2026-09-27-chat-plan-basket).
+	 */
 	@Schema(name = "AiChatActionPayload",
 			requiredProperties = {"presetId", "title", "amount", "startMonth", "durationMonths"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatActionPayload(
+			@Schema(types = {"string", "null"}) String presetId,
+			@Schema(types = {"string", "null"}) String title,
+			@Schema(types = {"integer", "null"}, format = "int64") Long amount,
+			@Schema(types = {"string", "null"}) String startMonth,
+			@Schema(types = {"integer", "null"}, format = "int32") Integer durationMonths,
+			@ArraySchema(arraySchema = @Schema(description = "화면이 채울 카드 전부. 늘 1개 이상 — 카드 하나면 최상위와 같은 원소 하나 "
+					+ "(Spec 2026-09-27-chat-plan-basket)"))
+			List<ChatActionPayloadItem> items) {
+	}
+
+	/** 카드 초안 한 장 (Spec 2026-09-27-chat-plan-basket). 뜻은 {@link ChatActionPayload} 최상위 필드와 같다. */
+	@Schema(name = "AiChatActionPayloadItem",
+			requiredProperties = {"presetId", "title", "amount", "startMonth", "durationMonths"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatActionPayloadItem(
 			@Schema(types = {"string", "null"}) String presetId,
 			@Schema(types = {"string", "null"}) String title,
 			@Schema(types = {"integer", "null"}, format = "int64") Long amount,

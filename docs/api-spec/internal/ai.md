@@ -132,9 +132,10 @@ POST /internal/ai/tool-plans
 | `amount` | 사장님이 **말한** 금액(원 정수). 말하지 않았으면 넣지 않는다 |
 | `startMonth` | 사장님이 말한 시작 달(`YYYY-MM`, `asOf` 기준 환산) |
 | `durationMonths` | 사장님이 기간을 말했을 때만 |
+| `items` | 계획을 **여럿 함께** 계산할 때만 (Spec `2026-09-27-chat-plan-basket`). JSON 배열 문자열, 원소는 위 6개 이름의 객체, 최대 5개(넘으면 앞 5개만 계산). 있으면 위 단일 파라미터 대신 쓴다. 앞 계획에 "~도 같이/추가로" → 원소 추가, "~말고/대신" → 교체, "~빼줘" → 제외(프롬프트 규칙 7-2). `WHAT_IF_BEST_START`·`WHAT_IF_LIMIT`에는 없다 |
 
 > [!IMPORTANT]
-> **AI가 채운 금액·달·기간은 그대로 Engine 입력이 되지 않는다** (FR-SIM-014). Simulation의 `WhatIfDraftGuard`가 실행 전에 사장님 말(이번 질문 + 앞선 사용자 턴)에 그 값이 있는지 대조하고, 없으면 지운다. 지워진 값이 있으면 Tool은 계산하지 않고 `NEEDS_INPUT`을 돌려주고, 챗봇이 서버 문장으로 되묻는다. 빈 값·선언되지 않은 파라미터도 같은 자리에서 지운다 — 남기면 Validator가 질문 전체를 `400`으로 거절한다.
+> **AI가 채운 금액·달·기간은 그대로 Engine 입력이 되지 않는다** (FR-SIM-014). `items`면 원소마다 대조하고, 원소가 둘 이상이면 빠진 값을 앞선 말에서 채우지 않는다(어느 계획의 값인지 가릴 수 없어 되묻는다). Simulation의 `WhatIfDraftGuard`가 실행 전에 사장님 말(이번 질문 + 앞선 사용자 턴)에 그 값이 있는지 대조하고, 없으면 지운다. 지워진 값이 있으면 Tool은 계산하지 않고 `NEEDS_INPUT`을 돌려주고, 챗봇이 서버 문장으로 되묻는다. 빈 값·선언되지 않은 파라미터도 같은 자리에서 지운다 — 남기면 Validator가 질문 전체를 `400`으로 거절한다.
 
 #### `WHAT_IF_BEST_START` · `WHAT_IF_LIMIT` — 서버가 여러 번 계산해 찾는 가정 질문 (Spec `2026-09-26-chat-explore-tools`)
 
