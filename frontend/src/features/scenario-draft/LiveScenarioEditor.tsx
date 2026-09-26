@@ -7,6 +7,7 @@ import { createSimulationBinding } from './simulationBinding'
 import { checkedEditorPreview } from './editorPreview'
 import {
   placementChanges,
+  recommendationPlacementChanges,
   placementSignature,
   placementVersionsKey,
   readPlacementVersions,
@@ -66,6 +67,24 @@ function ScopedEditor({
   const doc = state.draft && calculationBasis?.scenarioId === state.draft.scenarioId
     ? { ...state.draft, twinVersion: calculationBasis.twinVersion }
     : state.draft
+  const recoveryAttempt = useRef<string | null>(null)
+  const recoverBasis = async () => {
+    if (!doc) return
+    const identity = `${doc.scenarioId}:${doc.twinVersion}`
+    if (recoveryAttempt.current === identity) return
+    recoveryAttempt.current = identity
+    try {
+      const latestVersion = simulationReady && twinVersion && twinVersion > doc.twinVersion && baseline?.monthly?.length === 12
+        ? twinVersion : (await twinApi.current(scope)).twinVersion
+      if (!latestVersion || latestVersion <= doc.twinVersion) return
+      const latest = latestVersion === twinVersion && baseline?.monthly?.length === 12
+        ? baseline : await twinApi.baseline(scope, latestVersion)
+      if (latest.monthly?.length !== 12) return
+      setCalculationBasis({scenarioId:doc.scenarioId,twinVersion:latestVersion})
+    } catch {
+      // Preserve the original error; never invent a baseline.
+    }
+  }
   // 단계를 옮기면 이전 단계의 저장 실패 문구를 내린다. 이 컴포넌트는 scope 가 같으면
   // 리마운트되지 않아, 내리지 않으면 한 번의 실패가 모든 단계에 남는다.
   const dismiss = state.dismiss
@@ -447,12 +466,7 @@ function ScopedEditor({
         amounts={amounts}
         state={state}
         onSchedule={() => onGo('sim-when')}
-        onUseLatest={simulationReady && twinVersion && doc.twinVersion < twinVersion && baseline?.monthly?.length === 12
-          ? () => {
-              setCalculationBasis({ scenarioId: doc.scenarioId, twinVersion })
-              if (months.join(',') !== currentMonths.join(',')) onGo('sim-when')
-            }
-          : undefined}
+        onUseLatest={() => void recoverBasis()}
         onCheckData={() => onGo('first-flow')}
         onBack={() => onGo('sim-type')}
       />
@@ -688,7 +702,8 @@ function LivePlacement({
     ]),
   ])
   const recommendations = useRecommendations(scope, draft, searchKey)
-  const searchable = cards.some((card) => card.scheduleMode === 'AUTO_PLACED' && !card.locked)
+  const searchable = cards.some((card) => !(board?.locks ?? saved.locks)[card.cardId])
+  const autoSearchable = cards.some((card) => card.scheduleMode === 'AUTO_PLACED' && !card.locked)
   const searchReady =
     !!preview && scheduleReady && cards.length > 0 && cards.every((card) => card.status === 'READY')
   const run = (action: AfterUpload) => {
@@ -701,12 +716,12 @@ function LivePlacement({
   const attempted = useRef<string | null>(null)
   const hasResult = !!recommendations.result
   useEffect(() => {
-    if (!searchReady || !searchable || hasResult || recommendations.busy) return
+    if (!searchReady || !autoSearchable || hasResult || recommendations.busy || after) return
     if (attempted.current === searchKey) return
     attempted.current = searchKey
     void recommendations.request(recType, saved)
     // 조건이 바뀔 때만 다시 본다 — request·saved 는 매 렌더 새 값이다.
-  }, [searchReady, searchable, hasResult, recommendations.busy, searchKey])
+  }, [searchReady, autoSearchable, hasResult, recommendations.busy, searchKey, after])
   useEffect(() => {
     if (!after || draft.scenarioVersion === after.from) return
     setAfter(null)
@@ -717,9 +732,11 @@ function LivePlacement({
     setPlacementError(null)
     clearTimeout(boardTimer.current)
     setBoard(layout)
-    let commands: ReturnType<typeof placementChanges>
+    let commands: {cardId: string; body: Record<string, unknown>}[]
     try {
-      commands = placementChanges(draft, months, layout)
+      commands = action.kind === 'research'
+        ? recommendationPlacementChanges(draft, months, layout)
+        : placementChanges(draft, months, layout)
     } catch (error) {
       setPlacementError(error instanceof Error ? error.message : '배치를 확인해 주세요.')
       return
@@ -893,10 +910,9 @@ function LivePlacement({
               lockSignature,
               candidates: Object.fromEntries(
                 cards
-                  .filter((card) => card.scheduleMode === 'AUTO_PLACED' && card.allowedMonths.length)
                   .map((card) => [
                     card.cardId,
-                    card.allowedMonths.map(index).filter((i) => i >= 0),
+                    (card.scheduleMode === 'AUTO_PLACED' ? card.allowedMonths : months).map(index).filter((i) => i >= 0),
                   ]),
               ),
               searching: recommendations.busy

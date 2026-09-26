@@ -21,6 +21,22 @@ export function placementChanges(draft: EditorScenario, months: string[], layout
   })
 }
 
+/** Explicit search delegates unlocked cards; an ordinary save preserves their constraints. */
+export function recommendationPlacementChanges(draft: EditorScenario, months: string[], layout: PlacementLayout) {
+  const changes: { cardId: string; body: Record<string, unknown> }[] = placementChanges(draft, months, layout)
+  for (const card of draft.cards) {
+    if (card.status === 'INACTIVE' || layout.locks[card.cardId] || card.scheduleMode === 'AUTO_PLACED') continue
+    const command = { cardId: card.cardId, body: {
+      scheduleMode: 'AUTO_PLACED', allowedMonths: months,
+      executionMonths: [months[layout.span[card.cardId]![0]]!], locked: false,
+    } }
+    const at = changes.findIndex(change => change.cardId === card.cardId)
+    if (at < 0) changes.push(command)
+    else changes[at] = command
+  }
+  return changes
+}
+
 /** 배치 버전 칩의 브라우저 보관 키 — 초안마다 따로 둔다 (F-11). */
 export const placementVersionsKey = (scope: DraftScope, scenarioId: string) =>
   `apseogage:placement-versions:${scope.userId}:${scope.businessId}:${scope.storeId}:${scenarioId}`

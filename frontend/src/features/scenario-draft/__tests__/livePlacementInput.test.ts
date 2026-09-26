@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   placementChanges,
+  recommendationPlacementChanges,
   placementSignature,
   readPlacementVersions,
   writePlacementVersions,
@@ -14,6 +15,12 @@ const draft = { cards: [
   {cardId:'b', title:'광고 B', status:'READY', locked:true, executionMonths:['2026-02'], runDurationMonths:1, scheduleMode:'AUTO_PLACED', allowedMonths:['2026-02','2026-03'], effects:[]},
 ] } as unknown as EditorScenario
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks() })
+it('delegates only unlocked manually scheduled cards when explicitly requesting recommendations', () => {
+  expect(recommendationPlacementChanges(draft,months,{span:{a:[1,2],b:[1,1]},locks:{a:false,b:true}}))
+    .toEqual([{cardId:'a',body:{scheduleMode:'AUTO_PLACED',allowedMonths:months,executionMonths:['2026-02'],locked:false}}])
+  expect(recommendationPlacementChanges(draft,months,{span:{a:[1,2],b:[1,1]},locks:{a:true,b:true}}))
+    .toEqual([{cardId:'a',body:{locked:true}}])
+})
 it('sends only the start month and lock — schedule mode and candidates stay on the server (F-10)', () => {
   expect(placementChanges(draft, months, {span:{a:[2,3], b:[1,1]},locks:{a:true,b:true}}))
     .toEqual([{cardId:'a', body:{executionMonths:['2026-03'], locked:true}}])
