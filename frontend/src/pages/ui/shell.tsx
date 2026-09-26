@@ -38,7 +38,8 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
       <Topbar
         logo={<prototypeWindow.Wordmark size={26} />}
         center={nav ? <span className="prototype-primary-nav" style={{ display: 'flex', alignItems: 'center', gap: 36 }}>
-          {[['내 가게 진단', 'diagnose'], ['시뮬레이션 대시보드', 'sim'], ['AI에게 물어보기', 'ai']].map(([label, key]) => {
+          {/* AI에게 물어보기는 메뉴가 아니라 오른쪽 아래 떠다니는 챗봇이다 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 2) */}
+          {[['내 가게 진단', 'diagnose'], ['시뮬레이션 대시보드', 'sim']].map(([label, key]) => {
             const on = nav === key;
             return (
               <button type="button" key={key} aria-current={on ? 'page' : undefined} onClick={() => onNav && onNav(key)} style={{
