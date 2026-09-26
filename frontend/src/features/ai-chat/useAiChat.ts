@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api'
 import { useSession } from '@/features/auth'
 import { businessApi, useSelectedBusiness } from '@/features/business'
-import { aiChatApi, type ChatAnswer, type ChatContext, type ChatScope, type ChatTurn } from './api'
+import { aiChatApi, type ChatAnswer, type ChatContext, type ChatScope, type ChatTurn, type ChatPlanItem } from './api'
 
 export type ChatMessage =
   { kind: 'user'; content: string } | { kind: 'answer'; response: ChatAnswer; context: ChatContext }
@@ -44,10 +44,31 @@ export function recentHistory(messages: ChatMessage[]): ChatTurn[] {
   return turns
 }
 
+/**
+ * 직전 답변의 가정 계산 계획 바구니(collect.items). 서버가 이번 질문과 합쳐 바구니를 잇는다 —
+ * "월 30만원" 처럼 계획 이름이 없는 답에서 앞 계획이 빠지지 않게 (Spec 2026-09-27-chat-plan-basket).
+ * 바로 앞 답변이 가정 계산일 때만 보낸다.
+ */
+export function recentPlan(messages: ChatMessage[]): ChatPlanItem[] {
+  const last = messages[messages.length - 1]
+  if (!last || last.kind !== 'answer') return []
+  const collect = last.response.collect
+  if (!collect || collect.tool !== 'WHAT_IF_SIMULATE') return []
+  const items = collect.items?.length ? collect.items : [collect]
+  return items.slice(0, 5).map((item) => ({
+    presetId: item.presetId ?? null,
+    title: item.title ?? null,
+    amount: item.amount ?? null,
+    startMonth: item.startMonth ?? null,
+    durationMonths: item.durationMonths ?? null,
+  }))
+}
+
 interface Failure {
   message: string
   question: string
   history: ChatTurn[]
+  plan: ChatPlanItem[]
   retryable: boolean
 }
 interface Conversation {
@@ -150,6 +171,7 @@ export function useAiChat() {
     const abort = new AbortController()
     controller.current = abort
     const history = retry?.history ?? recentHistory(state.messages)
+    const plan = retry?.plan ?? recentPlan(state.messages)
     const messages = retry
       ? state.messages
       : [...state.messages, { kind: 'user' as const, content }]
@@ -181,6 +203,7 @@ export function useAiChat() {
             // 체크박스는 "동네 평균보다 높아?" 를 빈손으로 답하게 만들었다.
             allowExternalSources: captured.externalSourcesAvailable ?? false,
             history,
+            ...(plan.length ? { plan } : {}),
           },
           abort.signal,
         )
@@ -212,6 +235,7 @@ export function useAiChat() {
             message: chatFailure(error),
             question: content,
             history,
+            plan,
             retryable: ![
               'QUESTION_OUT_OF_SCOPE',
               'AI_CAPABILITY_UNAVAILABLE',

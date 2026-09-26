@@ -2221,6 +2221,15 @@ export interface components {
             /** Format: int64 */
             twinVersion: number;
         };
+        AiChatActionPayloadItem: {
+            presetId: string | null;
+            title: string | null;
+            /** Format: int64 */
+            amount: number | null;
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
+        };
         AiChatQuestionBasis: {
             /** Format: int64 */
             twinVersion: number;
@@ -2233,6 +2242,8 @@ export interface components {
             allowExternalSources?: boolean;
             expectedBasis: components["schemas"]["AiChatQuestionBasis"];
             history?: components["schemas"]["AiChatTurn"][];
+            /** @description 직전 답변이 모은 가정 계산 계획들(collect.items 의 값). 서버가 이번 호출과 합쳐 바구니를 잇는다 — 금액·시작 달은 서버가 다시 사장님 말로 거른다 (Spec 2026-09-27-chat-plan-basket) */
+            plan?: components["schemas"]["AiChatActionPayloadItem"][];
         };
         AiChatTurn: {
             /** @enum {string} */
@@ -2366,15 +2377,6 @@ export interface components {
             durationMonths: number | null;
             /** @description 화면이 채울 카드 전부. 늘 1개 이상 — 카드 하나면 최상위와 같은 원소 하나 (Spec 2026-09-27-chat-plan-basket) */
             items?: components["schemas"]["AiChatActionPayloadItem"][];
-        };
-        AiChatActionPayloadItem: {
-            presetId: string | null;
-            title: string | null;
-            /** Format: int64 */
-            amount: number | null;
-            startMonth: string | null;
-            /** Format: int32 */
-            durationMonths: number | null;
         };
         /** @description 최상위 필드는 초점 계획 — 빠진 게 있는 첫 계획, 없으면 마지막 계획. 계획 전부는 items (Spec 2026-09-27-chat-plan-basket) */
         AiChatCollect: {

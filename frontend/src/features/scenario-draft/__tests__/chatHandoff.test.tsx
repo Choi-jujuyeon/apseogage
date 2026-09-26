@@ -178,7 +178,7 @@ it('fills the pick step from the chat once, without any write, and saves only wh
   ])
 })
 
-it('adds the chat card to a resumed draft instead of replacing its cards', async () => {
+it('opens with only the chat card picked even when a resumed draft holds older cards', async () => {
   const ads = { ...preset, presetId: 'run-ads', actionType: 'AD_CAMPAIGN', title: '광고', category: 'MARKETING' }
   const stored = {
     kind: 'DECISION',
@@ -220,8 +220,8 @@ it('adds the chat card to a resumed draft instead of replacing its cards', async
   }))
   setChatHandoff(handoff)
   open()
-  // 이어 쓰는 초안의 카드(저장 광고)는 그대로 두고 대화의 카드(알바 채용)를 더한다.
-  expect(await screen.findByRole('button', { name: /2장으로 시작/ })).toBeEnabled()
+  // "이 조건 그대로" — 이어 쓰는 초안의 카드(저장 광고)는 고르지 않고 대화의 카드(알바 채용)만 고른다.
+  expect(await screen.findByRole('button', { name: /1장으로 시작/ })).toBeEnabled()
   expect(screen.getByText('대화에서 모은 조건을 채웠어요. 확인하고 다음을 눌러 주세요.')).toBeVisible()
   expect(writes).toEqual([])
 })
