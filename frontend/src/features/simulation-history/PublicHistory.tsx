@@ -6,6 +6,7 @@ import { HistoryScreen } from './HistoryScreen'
 import { loadPublicHistory } from './public-history-api'
 import type { HistoryLoader } from './model'
 import { usePublicManagement } from './usePublicManagement'
+import { openResult } from '@/features/result-comparison/openResult'
 export function PublicHistory({ onNew }: { onNew?: () => void }) {
   const context = useReadScope()
   const scope = context.scope
@@ -56,9 +57,7 @@ export function PublicHistory({ onNew }: { onNew?: () => void }) {
           />
         )}
         onNew={onNew}
-        onOpenResult={(resultId) =>
-          window.location.assign(`/scenarios/result?resultId=${encodeURIComponent(resultId)}`)
-        }
+        onOpenResult={openResult}
       />
       {replacementDialog}
     </>

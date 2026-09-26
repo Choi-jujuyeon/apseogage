@@ -32,6 +32,7 @@ import { useLiveScenario } from './useLiveScenario'
 import type { customCardInput } from './customCardInput'
 import type { EditorCard } from './scenarioEditorApi'
 import { scenarioEditorApi, type EditorScenario } from './scenarioEditorApi'
+import { openResult } from '@/features/result-comparison/openResult'
 import {
   cardCreateInput,
   timelineInput,
@@ -1090,9 +1091,8 @@ function LivePlacement({
       binding={binding}
       fullScreen
       onBack={onBack}
-      onOpenResult={(id) => {
-        window.location.href = '/scenarios/result?resultId=' + encodeURIComponent(id)
-      }}
+      // 새로고침 없이 연다 — 떠다니는 챗봇의 대화가 남는다.
+      onOpenResult={openResult}
     >
       {({ start, blocked, panel, result: outcome }) => {
         const executionBlocked =

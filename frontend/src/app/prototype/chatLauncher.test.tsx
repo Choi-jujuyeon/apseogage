@@ -221,6 +221,26 @@ describe('떠다니는 챗봇', () => {
     expect(within(panel()!).getByText(answer.answer)).toBeInTheDocument()
   })
 
+  it('grows to a near full-screen view and back, keeping the conversation and the chosen size', async () => {
+    stubFetch()
+    window.history.replaceState(null, '', '/#sim-empty')
+    renderPrototype()
+    fireEvent.click(launcher()!)
+    await askInPanel('이번 달 남는 돈 알려줘')
+    await within(panel()!).findByText(answer.answer)
+    const grow = within(panel()!).getByRole('button', { name: 'AI 대화 크게 보기' })
+    fireEvent.click(grow)
+    expect(document.querySelector('.lfchat-panel')).toHaveAttribute('data-size', 'large')
+    expect(within(panel()!).getByRole('button', { name: 'AI 대화 작게 보기' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(panel()!).getByText(answer.answer)).toBeInTheDocument()
+    // 닫았다 열어도 고른 크기 그대로다.
+    fireEvent.click(within(panel()!).getByRole('button', { name: 'AI 대화 닫기' }))
+    fireEvent.click(launcher()!)
+    expect(document.querySelector('.lfchat-panel')).toHaveAttribute('data-size', 'large')
+    fireEvent.click(within(panel()!).getByRole('button', { name: 'AI 대화 작게 보기' }))
+    expect(document.querySelector('.lfchat-panel')).toHaveAttribute('data-size', 'side')
+  })
+
   it('opens the panel for the old #aichat address over the screen being viewed', () => {
     stubFetch()
     window.history.replaceState(null, '', '/#sim-empty')

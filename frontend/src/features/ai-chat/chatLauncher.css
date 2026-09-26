@@ -169,6 +169,25 @@
   transition: background .16s ease, color .16s ease;
 }
 .lfchat-panel-close:hover { background: var(--ivory-100); color: var(--text-title); }
+.lfchat-panel-size {
+  all: unset;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--text-muted);
+  font: 700 12px/1 var(--font-ui);
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+.lfchat-panel-size:hover { background: var(--ivory-100); color: var(--text-title); border-color: var(--line-strong); }
+.lfchat-panel-size:focus-visible { outline: 2px solid var(--ink-900); outline-offset: 1px; }
+.lfchat-panel-size[aria-pressed='true'] { color: var(--text-title); border-color: var(--ink-900); }
 .lfchat-panel-close:focus-visible { outline: 2px solid var(--ink-900); outline-offset: 1px; }
 .lfchat-panel-body {
   flex: 1;
@@ -177,6 +196,16 @@
   flex-direction: column;
   padding: 16px 14px 14px 16px;
 }
+
+/* 크게 보기 — 화면 거의 전체. 글 줄이 너무 길어지지 않게 대화는 가운데 약 920px 폭으로 둔다. */
+.lfchat-panel[data-size='large'] {
+  width: calc(100vw - 32px);
+}
+.lfchat-panel[data-size='large'] .lfchat-panel-body {
+  padding: 20px max(24px, calc((100% - 920px) / 2)) 18px;
+}
+.lfchat-panel { transition-property: transform, opacity, visibility, width; }
+.lfchat-panel[data-open='true'] { transition-property: transform, opacity, visibility, width; }
 
 /* 좁은 화면에서는 전체 화면으로 연다. */
 @media (max-width: 767px) {
@@ -199,6 +228,10 @@
   .lfchat-panel-body {
     padding: 12px 12px max(12px, env(safe-area-inset-bottom));
   }
+  /* 좁은 화면은 이미 전체 화면이다. */
+  .lfchat-panel-size { display: none; }
+  .lfchat-panel[data-size='large'] { width: 100vw; }
+  .lfchat-panel[data-size='large'] .lfchat-panel-body { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -16,6 +16,7 @@ import {
 } from './areaChart'
 import { CollectCard, type Collect } from './CollectCard'
 import { setChatHandoff } from '@/features/scenario-draft/chatHandoff'
+import { openResult } from '@/features/result-comparison/openResult'
 
 const small: CSSProperties = {
   font: 'var(--fw-regular) 11px/1.6 var(--font-ui)',
@@ -494,6 +495,13 @@ function Answer({
           <a
             key={`${link.type}-${link.resultId}`}
             href={href}
+            // 새로고침 없이 결과로 간다 — 대화가 남는다. 새 탭 열기(가운데·Ctrl 클릭)는 그대로 둔다.
+            onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              openResult(link.resultId)
+              onOpenSimulation?.()
+            }}
             style={{ ...textButton, alignSelf: 'flex-start', textDecoration: 'none' }}
           >
             {link.label || '결과 자세히 보기'} ›
