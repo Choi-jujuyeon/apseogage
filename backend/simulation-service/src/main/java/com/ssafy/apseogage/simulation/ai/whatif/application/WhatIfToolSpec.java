@@ -25,6 +25,15 @@ public final class WhatIfToolSpec {
 	public static final List<String> PARAMETERS =
 			List.of(PRESET_ID, TITLE, FLOW, AMOUNT, START_MONTH, DURATION_MONTHS);
 
+	/**
+	 * 함께 계산할 계획 목록 — {@code WHAT_IF_SIMULATE} 에만 있다 (Spec 2026-09-27-chat-plan-basket).
+	 * JSON 배열 문자열이고 원소는 위 {@link #PARAMETERS} 와 같은 이름의 객체다.
+	 */
+	public static final String ITEMS = "items";
+
+	/** 한 번에 함께 계산하는 계획 수 상한. */
+	public static final int MAX_ITEMS = 5;
+
 	/** 직접 적는 계획의 돈 흐름. 프리셋이면 프리셋이 정한다. */
 	public static final List<String> FLOWS =
 			List.of("MONTHLY_EXPENSE", "ONE_TIME_EXPENSE", "MONTHLY_INCOME", "ONE_TIME_INCOME");
@@ -39,6 +48,9 @@ public final class WhatIfToolSpec {
 			+ AMOUNT + ": 사장님이 말한 금액을 원 단위 정수로(매달이면 한 달 금액). 말하지 않았으면 넣지 않는다, "
 			+ START_MONTH + ": 시작 달 YYYY-MM. 말하지 않았으면 넣지 않는다, "
 			+ DURATION_MONTHS + ": 사장님이 말한 기간(개월)일 때만. "
+			+ "계획을 여러 개 함께 계산하려면(앞 계획에 '~도 같이/추가로') 위 단일 파라미터 대신 " + ITEMS
+			+ "에 JSON 배열 문자열로 넣는다 — 원소는 {" + String.join(",", PARAMETERS) + "} 객체(뜻은 위와 같다), 최대 "
+			+ MAX_ITEMS + "개. 원소마다 사장님이 말한 값만 넣는다. "
 			+ "프리셋: " + presets();
 
 	/** {@code WHAT_IF_BEST_START} — 시작 달을 서버가 12가지로 바꿔 가며 계산한다 (Spec 2026-09-26-chat-explore-tools §A). */

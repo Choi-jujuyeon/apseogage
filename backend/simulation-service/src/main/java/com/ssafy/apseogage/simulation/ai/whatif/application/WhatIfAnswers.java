@@ -43,6 +43,11 @@ public final class WhatIfAnswers {
 			"월말 잔액 기준으로 계산했습니다. 달 중간의 일시적인 부족은 보이지 않을 수 있습니다.";
 	static final String RESERVE_UNKNOWN =
 			"최소 유지 잔액 정보를 찾지 못해 최소 유지 잔액과는 비교하지 않았습니다.";
+	static final String TOGETHER_ONLY_HERE =
+			"여러 계획을 함께 계산했습니다. 시작 달 찾기·한도 찾기는 계획 하나씩만 계산해요.";
+	static final String MAX_ITEMS_REACHED =
+			"한 번에 " + WhatIfToolSpec.MAX_ITEMS + "개까지 계산해요. 앞의 계획 " + WhatIfToolSpec.MAX_ITEMS
+					+ "개만 함께 계산했습니다.";
 
 	private final WhatIfDraftGuard guard;
 	private final WhatIfCarryOver carryOver;
@@ -82,7 +87,22 @@ public final class WhatIfAnswers {
 					if (!isWhatIf(call.toolCode())) {
 						return call;
 					}
-					Map<String, String> screened = guard.screen(call.parameters(), utterances, today);
+					// 함께 계산할 계획이 둘 이상이면 원소마다 거르기만 한다 (Spec 2026-09-27-chat-plan-basket).
+					// 빠진 값은 이어받지 않는다 — 앞선 말의 값이 어느 계획 것인지 결정적으로 가릴 수 없어 되묻는다.
+					List<Map<String, String>> items = call.toolCode() == ToolCode.WHAT_IF_SIMULATE
+							? WhatIfItems.parse(call.parameters().get(WhatIfToolSpec.ITEMS)) : List.of();
+					if (items.size() > 1) {
+						// 상한+1 개까지 넘긴다 — Tool 이 상한을 넘었는지 알고 한계를 밝힌다.
+						List<Map<String, String>> screenedItems = items.stream()
+								.limit(WhatIfToolSpec.MAX_ITEMS + 1L)
+								.map(item -> guard.screen(item, utterances, today))
+								.toList();
+						return new ToolCallRequest(call.toolCode(),
+								Map.of(WhatIfToolSpec.ITEMS, WhatIfItems.format(screenedItems)), call.expectedBasis());
+					}
+					// 계획 하나면 예전 단일 파라미터와 같다 — 이어받기도 그대로다.
+					Map<String, String> draft = items.size() == 1 ? items.get(0) : call.parameters();
+					Map<String, String> screened = guard.screen(draft, utterances, today);
 					Map<String, String> filled = carryOver.fill(call.toolCode(), screened, utterances, today);
 					return new ToolCallRequest(call.toolCode(), guard.screen(filled, utterances, today),
 							call.expectedBasis());
@@ -184,6 +204,9 @@ public final class WhatIfAnswers {
 		Map<?, ?> baseline = (Map<?, ?>) payload.get("baselineRisk");
 		Long reserve = number(payload.get("reserve"));
 		boolean recurring = Boolean.TRUE.equals(payload.get("recurring"));
+		// 계획 여럿을 함께 계산했는가 (Spec 2026-09-27-chat-plan-basket). 하나면 아래 지표는 예전과 같다.
+		List<Map<?, ?>> items = items(payload);
+		boolean together = items.size() > 1;
 
 		Tightest tightest = tightest(payload, plan);
 		String tightMonth = korean(tightest.month());
@@ -191,8 +214,18 @@ public final class WhatIfAnswers {
 		LocalDate tightTo = tightest.month().atEndOfMonth();
 
 		List<SummaryMetric> metrics = new ArrayList<>();
-		metrics.add(SummaryMetric.money("WHAT_IF_AMOUNT", recurring ? "이 계획의 한 달 금액" : "이 계획의 금액",
-				number(payload.get("amount")), from, to));
+		if (!together) {
+			metrics.add(SummaryMetric.money("WHAT_IF_AMOUNT", recurring ? "이 계획의 한 달 금액" : "이 계획의 금액",
+					number(payload.get("amount")), from, to));
+		} else {
+			// 계획마다 금액 — 사장님이 어느 계획에 얼마를 넣었는지 확인할 수 있게 한다. 합치지 않는다.
+			for (int i = 0; i < items.size(); i++) {
+				Map<?, ?> item = items.get(i);
+				metrics.add(SummaryMetric.money("WHAT_IF_ITEM_" + (i + 1) + "_AMOUNT",
+						"「" + item.get("title") + "」 " + (Boolean.TRUE.equals(item.get("recurring")) ? "한 달 금액" : "금액"),
+						number(item.get("amount")), from, to));
+			}
+		}
 		long planMin = tightest.plan();
 		metrics.add(SummaryMetric.money("WHAT_IF_PLAN_MIN_BALANCE",
 				"이 계획을 시작한 뒤 가장 빠듯한 달(" + tightMonth + ") 월말 잔액", planMin, tightFrom, tightTo));
@@ -229,8 +262,8 @@ public final class WhatIfAnswers {
 		}
 
 		List<SummaryTimepoint> timepoints = new ArrayList<>();
-		timepoints.add(new SummaryTimepoint("WHAT_IF_START_MONTH", "계획 시작 달",
-				monthStart(payload.get("startMonth"))));
+		timepoints.add(new SummaryTimepoint("WHAT_IF_START_MONTH",
+				together ? "가장 먼저 시작하는 계획의 시작 달" : "계획 시작 달", monthStart(planStart(payload))));
 		timepoints.add(new SummaryTimepoint("WHAT_IF_PLAN_MIN_MONTH", "이 계획을 시작한 뒤 가장 빠듯한 달", tightFrom));
 		timepoints.add(new SummaryTimepoint("WHAT_IF_BASELINE_MIN_MONTH", "지금 그대로면 가장 빠듯한 달",
 				monthStart(baseline.get("minimumMonth"))));
@@ -242,18 +275,50 @@ public final class WhatIfAnswers {
 		}
 
 		List<String> limitations = new ArrayList<>(List.of(NOT_SAVED, MONTH_END_ONLY));
-		if (Boolean.TRUE.equals(payload.get("durationAssumed"))) {
+		if (!together && Boolean.TRUE.equals(payload.get("durationAssumed"))) {
 			limitations.add("기간을 말씀하지 않아 " + korean(payload.get("startMonth")) + "부터 계산 기간 끝("
 					+ korean(payload.get("lastMonth")) + ")까지 계속된다고 보고 계산했습니다.");
+		}
+		if (together) {
+			for (Map<?, ?> item : items) {
+				if (Boolean.TRUE.equals(item.get("durationAssumed"))) {
+					limitations.add(subject(item.get("title")) + " 기간을 말씀하지 않아 " + korean(item.get("startMonth"))
+							+ "부터 계산 기간 끝(" + korean(payload.get("lastMonth")) + ")까지 계속된다고 보고 계산했습니다.");
+				}
+			}
+			limitations.add(TOGETHER_ONLY_HERE);
+		}
+		if (Boolean.TRUE.equals(payload.get("truncated"))) {
+			limitations.add(MAX_ITEMS_REACHED);
 		}
 		if (reserve == null) {
 			limitations.add(RESERVE_UNKNOWN);
 		}
 
 		AnswerSource source = new AnswerSource(sourceId, SourceType.STORE,
-				"지금 가게 흐름에 이 계획을 더한 가정 계산 (저장 안 함)", "FINANCIAL_TWIN", null,
+				together ? "지금 가게 흐름에 계획 " + items.size() + "개를 함께 더한 가정 계산 (저장 안 함)"
+						: "지금 가게 흐름에 이 계획을 더한 가정 계산 (저장 안 함)", "FINANCIAL_TWIN", null,
 				number(payload.get("twinVersion")), null);
 		return new Assembly(List.copyOf(metrics), List.copyOf(timepoints), source, List.copyOf(limitations));
+	}
+
+	/** 계획이 시작하는 달. 여럿을 함께 계산했으면 가장 먼저 시작하는 계획의 달이다 (Spec 2026-09-27-chat-plan-basket). */
+	private static Object planStart(Map<String, Object> payload) {
+		Object together = payload.get("planStartMonth");
+		return together != null ? together : payload.get("startMonth");
+	}
+
+	/** 함께 계산한 계획마다의 값 ({@code WhatIfSimulateTool} 의 {@code items}). 없으면 빈 목록. */
+	private static List<Map<?, ?>> items(Map<String, Object> payload) {
+		List<Map<?, ?>> out = new ArrayList<>();
+		if (payload.get("items") instanceof List<?> raw) {
+			for (Object item : raw) {
+				if (item instanceof Map<?, ?> map) {
+					out.add(map);
+				}
+			}
+		}
+		return out;
 	}
 
 	/** 계획 시작 뒤 가장 빠듯한 달과 그 달의 두 월말 잔액. {@code baseline} 은 모르면 {@code null}. */
@@ -270,9 +335,9 @@ public final class WhatIfAnswers {
 	 */
 	static Tightest tightest(Map<String, Object> payload, Map<?, ?> planRisk) {
 		if (payload.get("months") instanceof List<?> months && payload.get("plan") instanceof List<?> plan
-				&& payload.get("baseline") instanceof List<?> baseline && payload.get("startMonth") != null
+				&& payload.get("baseline") instanceof List<?> baseline && planStart(payload) != null
 				&& months.size() == plan.size() && months.size() == baseline.size()) {
-			YearMonth start = YearMonth.parse(String.valueOf(payload.get("startMonth")));
+			YearMonth start = YearMonth.parse(String.valueOf(planStart(payload)));
 			Tightest best = null;
 			for (int i = 0; i < months.size(); i++) {
 				YearMonth month = YearMonth.parse(String.valueOf(months.get(i)));
@@ -357,9 +422,12 @@ public final class WhatIfAnswers {
 
 	@SuppressWarnings("unchecked")
 	static BalanceChart chart(Map<String, Object> payload) {
+		// 여러 계획이면 PLAN 은 전부를 합친 잔액이다 (Spec 2026-09-27-chat-plan-basket).
+		int count = items(payload).size();
 		return new BalanceChart(BalanceChart.MONTHLY_BALANCE, (List<String>) payload.get("months"),
 				List.of(new BalanceChart.Series("BASELINE", "지금 그대로", (List<Long>) payload.get("baseline")),
-						new BalanceChart.Series("PLAN", "이 계획", (List<Long>) payload.get("plan"))),
+						new BalanceChart.Series("PLAN", count > 1 ? "계획 " + count + "개 함께" : "이 계획",
+								(List<Long>) payload.get("plan"))),
 				number(payload.get("reserve")));
 	}
 
@@ -371,6 +439,15 @@ public final class WhatIfAnswers {
 	 */
 	static CollectedPlan collect(ToolCode tool, Map<String, Object> payload) {
 		boolean computed = "COMPUTED".equals(payload.get("status"));
+		List<Map<?, ?>> items = items(payload);
+		if (tool == ToolCode.WHAT_IF_SIMULATE && !items.isEmpty()) {
+			// 계획마다 모은 조건. 최상위는 초점 계획 — 빠진 게 있는 첫 계획, 없으면 마지막 (Spec 2026-09-27-chat-plan-basket).
+			List<CollectedPlan.Item> collected = items.stream().map(item -> collectItem(item, computed)).toList();
+			CollectedPlan.Item focus = collected.stream().filter(i -> !i.missing().isEmpty()).findFirst()
+					.orElse(collected.get(collected.size() - 1));
+			return new CollectedPlan(tool.name(), focus.title(), focus.presetId(), focus.amount(), focus.startMonth(),
+					focus.durationMonths(), focus.missing(), collected);
+		}
 		Object duration = payload.get("durationMonths");
 		@SuppressWarnings("unchecked")
 		List<String> missing = computed ? List.of() : (List<String>) payload.getOrDefault("missing", List.of());
@@ -383,7 +460,31 @@ public final class WhatIfAnswers {
 				missing);
 	}
 
+	/** 계획 하나의 모은 조건. 가정한 기간은 싣지 않는다. */
+	@SuppressWarnings("unchecked")
+	private static CollectedPlan.Item collectItem(Map<?, ?> item, boolean computed) {
+		Object duration = item.get("durationMonths");
+		return new CollectedPlan.Item((String) item.get("title"), (String) item.get("presetId"),
+				number(item.get("amount")), (String) item.get("startMonth"),
+				Boolean.TRUE.equals(item.get("durationAssumed")) || !(duration instanceof Number n) ? null : n.intValue(),
+				computed || !(item.get("missing") instanceof List<?> missing) ? List.of() : (List<String>) missing);
+	}
+
+	/** 시뮬레이션 열기 버튼. 최상위는 첫 계획, 함께 계산한 계획 전부는 {@code items} (Spec 2026-09-27-chat-plan-basket). */
 	private static AnswerAction action(Map<String, Object> payload) {
+		List<AnswerAction.Item> items = items(payload).stream()
+				.map(item -> {
+					Object duration = item.get("durationMonths");
+					return new AnswerAction.Item((String) item.get("presetId"), (String) item.get("title"),
+							number(item.get("amount")), (String) item.get("startMonth"),
+							duration instanceof Number n ? n.intValue() : null);
+				})
+				.toList();
+		if (!items.isEmpty()) {
+			AnswerAction.Item first = items.get(0);
+			return AnswerAction.openSimulation(new AnswerAction.Draft(first.presetId(), first.title(), first.amount(),
+					first.startMonth(), first.durationMonths(), items));
+		}
 		Object duration = payload.get("durationMonths");
 		return AnswerAction.openSimulation(new AnswerAction.Draft(
 				(String) payload.get("presetId"), (String) payload.get("title"), number(payload.get("amount")),

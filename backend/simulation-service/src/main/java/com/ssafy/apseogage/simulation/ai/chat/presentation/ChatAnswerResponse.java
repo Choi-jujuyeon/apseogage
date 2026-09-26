@@ -50,10 +50,19 @@ public record ChatAnswerResponse(
 	 * 가정 계산 턴에서 모은 조건 (Spec 2026-09-27-chat-agent-and-area-insights). 가정 계산 턴이 아니면 {@code null}.
 	 *
 	 * <p>사장님이 말한 값만 담긴다. {@code missing} 은 빠진 것(계산했으면 빈 배열).
+	 *
+	 * <p>{@code items} 는 함께 모은 계획 전부(늘 1개 이상), 최상위 필드는 초점 계획 — 빠진 게 있는 첫 계획, 없으면
+	 * 마지막 계획 (Spec 2026-09-27-chat-plan-basket).
 	 */
 	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record Collect(String tool, String title, String presetId, Long amount, String startMonth,
-			Integer durationMonths, List<String> missing) {
+			Integer durationMonths, List<String> missing, List<CollectItem> items) {
+	}
+
+	/** 모은 계획 하나. 뜻은 {@link Collect} 최상위 필드와 같다. */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record CollectItem(String title, String presetId, Long amount, String startMonth, Integer durationMonths,
+			List<String> missing) {
 	}
 
 	@JsonInclude(JsonInclude.Include.ALWAYS)
@@ -65,9 +74,19 @@ public record ChatAnswerResponse(
 	public record Action(String type, String label, ActionPayload payload) {
 	}
 
-	/** 사장님이 말한 카드 초안. 모르는 값은 {@code null} 이다. */
+	/**
+	 * 사장님이 말한 카드 초안. 모르는 값은 {@code null} 이다.
+	 *
+	 * <p>최상위 필드는 첫 카드, {@code items} 는 함께 계산한 카드 전부(늘 1개 이상) (Spec 2026-09-27-chat-plan-basket).
+	 */
 	@JsonInclude(JsonInclude.Include.ALWAYS)
 	public record ActionPayload(String presetId, String title, Long amount, String startMonth,
+			Integer durationMonths, List<ActionPayloadItem> items) {
+	}
+
+	/** 카드 초안 한 장. 뜻은 {@link ActionPayload} 최상위 필드와 같다. */
+	@JsonInclude(JsonInclude.Include.ALWAYS)
+	public record ActionPayloadItem(String presetId, String title, Long amount, String startMonth,
 			Integer durationMonths) {
 	}
 
@@ -240,12 +259,18 @@ public record ChatAnswerResponse(
 				answer.actions().stream()
 						.map(a -> new Action(a.type(), a.label(), new ActionPayload(a.payload().presetId(),
 								a.payload().title(), a.payload().amount(), a.payload().startMonth(),
-								a.payload().durationMonths())))
+								a.payload().durationMonths(), a.payload().items().stream()
+										.map(i -> new ActionPayloadItem(i.presetId(), i.title(), i.amount(),
+												i.startMonth(), i.durationMonths()))
+										.toList())))
 						.toList(),
 				links(answer),
 				answer.collect() == null ? null : new Collect(answer.collect().tool(), answer.collect().title(),
 						answer.collect().presetId(), answer.collect().amount(), answer.collect().startMonth(),
-						answer.collect().durationMonths(), answer.collect().missing()));
+						answer.collect().durationMonths(), answer.collect().missing(), answer.collect().items().stream()
+								.map(i -> new CollectItem(i.title(), i.presetId(), i.amount(), i.startMonth(),
+										i.durationMonths(), i.missing()))
+								.toList()));
 	}
 
 	/**
