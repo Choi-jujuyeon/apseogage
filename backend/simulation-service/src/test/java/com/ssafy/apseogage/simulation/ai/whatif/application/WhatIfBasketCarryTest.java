@@ -53,6 +53,32 @@ class WhatIfBasketCarryTest {
 	}
 
 	@Test
+	@DisplayName("바구니는 이름만, 답은 프리셋만 있어도 같은 계획으로 합친다 (2026-09-27 운영 리허설 재현)")
+	void matchesTitleOnlyBasketWithPresetOnlyAnswer() {
+		Map<String, String> out = screen(Map.of("presetId", "rent-equipment", "amount", "300000"),
+				List.of(Map.of("title", "장비 렌탈"), STAFF), "월 30만원",
+				"아 장비 렌탈도 같이", "직원 한 명 더 뽑고 싶은데, 월 120만원으로 12월부터면 어때?");
+
+		List<Map<String, String>> items = WhatIfItems.parse(out.get("items"));
+		assertThat(items).hasSize(2);
+		assertThat(items.get(0)).containsEntry("presetId", "rent-equipment").containsEntry("amount", "300000");
+		assertThat(items.get(1)).containsEntry("presetId", "hire-staff").containsEntry("amount", "1200000");
+	}
+
+	@Test
+	@DisplayName("이름 없이 값만 답하면 지금 묻고 있던 계획(값이 빠진 첫 계획)에 채운다")
+	void bareValueFillsTheFocusPlan() {
+		Map<String, String> out = screen(Map.of("amount", "300000"),
+				List.of(STAFF, Map.of("title", "장비 렌탈")), "월 30만원",
+				"아 장비 렌탈도 같이", "직원 한 명 더 뽑고 싶은데, 월 120만원으로 12월부터면 어때?");
+
+		List<Map<String, String>> items = WhatIfItems.parse(out.get("items"));
+		assertThat(items).hasSize(2);
+		assertThat(items.get(0)).containsEntry("amount", "1200000");
+		assertThat(items.get(1)).containsEntry("title", "장비 렌탈").containsEntry("amount", "300000");
+	}
+
+	@Test
 	@DisplayName("바구니 값도 사장님 말로 다시 거른다 — 말한 적 없는 금액은 들어가지 않는다")
 	void basketValuesAreGuardedAgain() {
 		Map<String, String> forged = Map.of("presetId", "hire-staff", "title", "직원 채용", "amount", "9990000");

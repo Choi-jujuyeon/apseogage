@@ -173,6 +173,9 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 
 	private Element element(Map<String, String> params) {
 		String presetId = text(params.get(WhatIfToolSpec.PRESET_ID));
+		// 이름이 카드 이름과 같으면("장비 렌탈") 그 프리셋이다 — 플래너가 이름만 넘겨도 시뮬레이션 화면에
+		// 그 카드로 채울 수 있게 (2026-09-27 리허설: 장비 렌탈이 "직접 골라 주세요" 로 빠졌다).
+		if (presetId == null) presetId = presetByTitle(title(params));
 		Optional<EphemeralPlanPreview.PresetShape> preset =
 				presetId == null ? Optional.empty() : preview.preset(presetId);
 		String title = preset.map(EphemeralPlanPreview.PresetShape::title).orElse(title(params));
@@ -214,6 +217,17 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 	 * 직접 적은 계획 이름. <b>숫자가 섞이면 쓰지 않는다</b> — 서버가 만든 되묻기 문장에 그대로 나가는데,
 	 * AI 가 적은 숫자가 검증 없이 화면에 보이면 안 된다.
 	 */
+	/** 금액 카드 이름과 (띄어쓰기 무시하고) 똑같은 이름이면 그 프리셋 ID. 비슷한 이름은 짐작하지 않는다. */
+	static String presetByTitle(String title) {
+		if (title == null) return null;
+		String wanted = title.replaceAll("\\s+", "");
+		return EphemeralPlanPreview.amountPresets().stream()
+				.filter(p -> p.title().replaceAll("\\s+", "").equals(wanted))
+				.map(EphemeralPlanPreview.PresetShape::presetId)
+				.findFirst()
+				.orElse(null);
+	}
+
 	static String title(Map<String, String> params) {
 		String raw = text(params.get(WhatIfToolSpec.TITLE));
 		if (raw == null || raw.matches(".*\\d.*")) {

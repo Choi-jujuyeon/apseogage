@@ -208,7 +208,7 @@ class WhatIfBasketTest {
 			assertThat(c.missing()).containsExactly("AMOUNT");
 			assertThat(c.items()).containsExactly(
 					new CollectedPlan.Item("알바 채용", "hire-part-timer", 1_200_000L, "2026-12", null, List.of()),
-					new CollectedPlan.Item("장비 렌탈", null, null, "2026-12", null, List.of("AMOUNT")));
+					new CollectedPlan.Item("장비 렌탈", "rent-equipment", null, "2026-12", null, List.of("AMOUNT")));
 		});
 
 		// 다음 턴에 금액을 말하면 두 계획을 합쳐 계산한다.
