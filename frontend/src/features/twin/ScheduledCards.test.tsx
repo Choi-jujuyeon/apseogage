@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { ScheduledCards } from './ScheduledCards'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
 import {
@@ -56,11 +56,9 @@ it('shows a subtitle only when reconciliation still needs attention', () => {
 })
 
 it('renders two cards with signed sums and the original row wording', () => {
-  const onPlanned = vi.fn()
   render(
     <ScheduledCards
       baseDate="2026-08-02"
-      onPlanned={onPlanned}
       rows={[
         {
           scheduledCashflowId: 'out-1',
@@ -111,7 +109,7 @@ it('renders two cards with signed sums and the original row wording', () => {
   expect(within(out).queryByText(/예정 금액|정산 확인/)).not.toBeInTheDocument()
   expect(within(out).getByText('-380,000원')).toBeInTheDocument()
   expect(within(out).getByText('-2,500,000원')).toBeInTheDocument()
-  expect(within(out).getByRole('button', { name: /예정 추가/ })).toBeEnabled()
+  expect(within(out).queryByRole('button', { name: /예정 추가/ })).not.toBeInTheDocument()
 
   const incoming = screen.getByRole('region', { name: '앞으로 30일 들어올 돈' })
   expect(within(incoming).getByText('+2,080,000원')).toBeInTheDocument()
@@ -131,7 +129,7 @@ it('keeps the empty notes per direction and hides the sum', () => {
   expect(screen.getByText('현재 등록된 지급 예정이 없어요.')).toBeInTheDocument()
   expect(screen.getByText('현재 등록된 입금 예정이 없어요.')).toBeInTheDocument()
   expect(screen.queryByText(/원$/)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: /예정 추가/ })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: /예정 추가/ })).not.toBeInTheDocument()
 })
 
 it('keeps the empty note only for a card with no registered, recurring or estimated rows', () => {

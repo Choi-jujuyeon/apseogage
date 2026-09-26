@@ -403,6 +403,7 @@ export function TwinDiagnosticFlow({
       {isCurrent && (
         <TwinSection
           title="앞으로 30일, 통장에 남는 돈"
+          right={<TwinMoreLink onClick={onPlanned}>＋ 해당 월 예정 추가</TwinMoreLink>}
           note={
             // 프로토타입 문구의 앞 문장만 쓴다. 뒤의 "N월 D일에 가장 적게 남아요" 는 그래프 위 빨간 라벨과 겹친다.
             daily
@@ -457,7 +458,6 @@ export function TwinDiagnosticFlow({
           upcomingEstimated={twin.upcomingEstimatedCashflows}
           assumptions={twin.assumptions}
           baseDate={twin.baseDate ?? ''}
-          onPlanned={onPlanned}
         />
       )}
       <TwinSection

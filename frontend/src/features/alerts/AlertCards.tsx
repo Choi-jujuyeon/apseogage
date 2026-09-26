@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useAlerts } from './useAlerts'
+import { AlertPreviewCard } from './AlertPreviewCard'
 import type { Alert, AlertDetail } from './api'
 import {
   alertDate,
@@ -401,49 +402,17 @@ export function AlertPreview({ onOpen }: { onOpen: (id: string) => void }) {
         error={alerts.list.isError}
         retry={() => void alerts.list.refetch()}
       />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 }}>
+      <div className="alert-preview-grid">
         {!alerts.list.isError &&
           alerts.list.data?.content.slice(0, 3).map((a) => (
-            <button
-              type="button"
+            <AlertPreviewCard
               key={a.alertId}
-              onClick={() => {
+              alert={a}
+              onOpen={() => {
                 alerts.selectAlert(a.alertId)
                 onOpen(a.alertId)
               }}
-              style={{
-                all: 'unset',
-                cursor: 'pointer',
-                boxSizing: 'border-box',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                padding: '18px 20px',
-                border: '1px solid var(--line)',
-              }}
-            >
-              <span style={muted}>
-                {alertDate(a.createdAt)} · {severityLabel(a.severity)}
-              </span>
-              <span
-                style={{
-                  font: 'var(--fw-bold) var(--fs-sm)/1.5 var(--font-ui)',
-                  color: 'var(--text-title)',
-                }}
-              >
-                {a.title}
-              </span>
-              {a.changeRate != null && (
-                <span
-                  style={{
-                    font: 'var(--fw-bold) 20px/1.2 var(--font-num)',
-                    color: a.severity === 'INFO' ? '#1B62D4' : '#D92D20',
-                  }}
-                >
-                  {percent(a.changeRate)}
-                </span>
-              )}
-            </button>
+            />
           ))}
       </div>
       {alerts.list.isSuccess && !alerts.list.data.content.length && (

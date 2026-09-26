@@ -60,6 +60,34 @@ class AnomalyCaptureTest {
             WHERE p.business_id=? AND p.alert_type='LARGE_EXPENSE' AND h.before_value IS NOT NULL
             """, Long.class, business)).isEqualTo(1);
     }
+    @Test void unconfirmedMerchantWithdrawalsCreateAlertWithoutConfirmingClassification() {
+        for(int i=1;i<=12;i++) merchantExpense(store,35000,yesterday.minusDays(i),false);
+        String candidate=merchantExpense(store,480000,yesterday,false);
+        writer.create(new TwinScope(business,store),"USER_CORRECTION");
+        String payload=jdbc.queryForObject("SELECT payload_snapshot::text FROM financial.anomaly_detection WHERE business_id=? AND alert_type='LARGE_EXPENSE'",String.class,business);
+        assertThat(payload).contains("PREVIOUS_28D_MERCHANT","한우리마트","480000","35000",candidate);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event WHERE business_id=? AND user_confirmed",Long.class,business)).isZero();
+    }
+
+    @Test void merchantComparisonExcludesSharedOtherStoreExcludedAndInternalTransfers() {
+        for(int i=1;i<=9;i++) merchantExpense(store,35000,yesterday.minusDays(i),false);
+        merchantExpense(store+1,35000,yesterday.minusDays(10),false);
+        merchantExpense(null,35000,yesterday.minusDays(11),false);
+        merchantExpense(store,35000,yesterday.minusDays(12),true);
+        String transfer=merchantExpense(store,35000,yesterday.minusDays(13),false);
+        jdbc.update("UPDATE financial.cash_flow_event SET category='INTERNAL_TRANSFER' WHERE public_id=?",transfer);
+        merchantExpense(store,35000,yesterday.minusDays(29),false);
+        merchantExpense(store,480000,yesterday,false);
+        writer.create(new TwinScope(business,store),"USER_CORRECTION");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.anomaly_detection WHERE business_id=?",Long.class,business)).isZero();
+    }
+
+    private String merchantExpense(Long storeId,long amount,LocalDate date,boolean excluded) {
+        String id=expense(storeId,amount,date,excluded);
+        jdbc.update("UPDATE financial.cash_flow_event SET counterparty_name='한우리마트',category='UNKNOWN',classification_source='UNCLASSIFIED',user_confirmed=false,review_status='NEEDS_REVIEW' WHERE public_id=?",id);
+        return id;
+    }
+
     private String expense(Long storeId,long amount,LocalDate date,boolean excluded) {
         String id=PublicId.generate(PublicId.Prefix.CASH_FLOW_EVENT).value();
         jdbc.update("""

@@ -17,10 +17,16 @@ public class AnomalyEvidenceReader {
     private final ObjectMapper json;
     public AnomalyEvidenceReader(JdbcTemplate jdbc,ObjectMapper json){this.jdbc=jdbc;this.json=json;}
     public record Cash(String id,LocalDate date,String direction,long amount,String category) {}
+    public record MerchantExpense(String id,LocalDate date,long amount,String merchant) {}
     public record Recurring(String id,long before,long current) {}
     public record Settlement(String id,String cashId,long expected,Long matched,LocalDate due,String status) {}
     public record Facts(List<PosObservation> pos,List<Cash> cash,List<Recurring> recurring,List<Settlement> settlements,
-        boolean currentMonthCovered,boolean previousMonthCovered,Long priorForecast) {}
+        boolean currentMonthCovered,boolean previousMonthCovered,Long priorForecast,List<MerchantExpense> merchantExpenses) {
+        public Facts(List<PosObservation> pos,List<Cash> cash,List<Recurring> recurring,List<Settlement> settlements,
+            boolean currentMonthCovered,boolean previousMonthCovered,Long priorForecast) {
+            this(pos,cash,recurring,settlements,currentMonthCovered,previousMonthCovered,priorForecast,List.of());
+        }
+    }
 
     public Facts read(TwinScope scope,long version,Instant asOf) {
         LocalDate today=asOf.atZone(KST).toLocalDate();
@@ -62,7 +68,26 @@ public class AnomalyEvidenceReader {
             ORDER BY s.settlement_expectation_id
             """,(r,n)->new Settlement(r.getString(1),r.getString(2),r.getLong(3),(Long)r.getObject(4),
             r.getObject(5,OffsetDateTime.class).atZoneSameInstant(KST).toLocalDate(),r.getString(6)),scope.businessId(),scope.storeId(),at(asOf),at(asOf));
-        return new Facts(input.posObservations(),cash,recurring,settlements,covered(scope,month,asOf),covered(scope,month.minusMonths(1),asOf),forecast(scope,month));
+        return new Facts(input.posObservations(),cash,recurring,settlements,covered(scope,month,asOf),covered(scope,month.minusMonths(1),asOf),forecast(scope,month),merchantExpenses(scope,version,asOf));
+    }
+    // Compare observed withdrawals by the frozen counterparty name, without treating an AI
+    // category suggestion as user confirmation. CopyCashFlows already omits excluded events.
+    private List<MerchantExpense> merchantExpenses(TwinScope scope,long version,Instant asOf) {
+        LocalDate today=asOf.atZone(KST).toLocalDate();
+        return jdbc.query("""
+            SELECT f.source_public_id,f.occurred_at,f.amount,btrim(f.display_name)
+            FROM financial.financial_twin_cash_flow f
+            JOIN financial.cash_flow_event e ON e.cash_flow_event_id=f.source_cash_flow_event_id
+            WHERE f.twin_version_id=? AND e.business_id=? AND e.store_id=?
+              AND f.flow_status='OBSERVED' AND f.affects_cash_balance AND f.source_type='BANK'
+              AND f.direction='OUT' AND f.amount>0 AND NULLIF(btrim(f.display_name),'') IS NOT NULL
+              AND f.source_known_at<=? AND f.occurred_at<? AND f.occurred_at>=?
+              AND f.event_type<>'INTERNAL_TRANSFER'
+              AND COALESCE(f.category,'UNKNOWN') NOT IN ('INTERNAL_TRANSFER','OWNER_WITHDRAWAL','LOAN','LOAN_PRINCIPAL','LOAN_INTEREST','DEBT_PRINCIPAL','FINANCE_COST','CARD_PAYMENT')
+            ORDER BY f.occurred_at,f.source_public_id
+            """,(r,n)->new MerchantExpense(r.getString(1),r.getObject(2,OffsetDateTime.class).atZoneSameInstant(KST).toLocalDate(),r.getLong(3),r.getString(4)),
+            version,scope.businessId(),scope.storeId(),at(asOf),at(today.atStartOfDay(KST).toInstant()),
+            at(today.minusDays(29).atStartOfDay(KST).toInstant()));
     }
     private boolean covered(TwinScope scope,YearMonth month,Instant asOf) {
         var from=month.atDay(1).atStartOfDay(KST).toOffsetDateTime(); var through=month.plusMonths(1).atDay(1).atStartOfDay(KST).toOffsetDateTime();
