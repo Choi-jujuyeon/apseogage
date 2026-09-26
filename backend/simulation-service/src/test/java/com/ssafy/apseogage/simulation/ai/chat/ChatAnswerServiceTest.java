@@ -284,6 +284,22 @@ class ChatAnswerServiceTest {
 		}
 
 		@Test
+		@DisplayName("답할 수 없는 후속 질문은 뺀다 — 공사 기간·방법, 쓸 수 없는 상권 (Spec 2026-09-26-chat-demo-polish-2 5)")
+		void unanswerableFollowUpDropped() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(
+					"8월 순현금흐름은 1,240,000원입니다.", List.of(), List.of(),
+					List.of("공사 기간은 얼마나 걸릴까요?", "인건비를 줄이는 방법을 볼까요?",
+							"우리 동네 평균이랑 비교하면 어때?", "이번 달 매출은 얼마야?")));
+
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(context(), question(), ResponseBudget.start());
+
+			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
+			assertThat(answer.followUpQuestions()).containsExactly("이번 달 매출은 얼마야?");
+		}
+
+		@Test
 		@DisplayName("출처가 함께 온다")
 		void carriesSources() {
 			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ),

@@ -17,7 +17,13 @@ const small: CSSProperties = {
  *
  * 좌표만 계산한다. 모든 값은 서버 Engine 이 계산했다 — 화면은 금액을 다시 만들지 않는다.
  */
-export function WhatIfChart({ chart }: { chart: WhatIfChartData }) {
+export function WhatIfChart({
+  chart,
+  startMonth,
+}: {
+  chart: WhatIfChartData
+  startMonth?: string | null
+}) {
   const reserve = Number.isSafeInteger(chart.reserve) ? (chart.reserve as number) : null
   const values = chart.series.flatMap((s) => s.values).concat(reserve == null ? [] : [reserve])
   const min = Math.min(...values)
@@ -31,8 +37,15 @@ export function WhatIfChart({ chart }: { chart: WhatIfChartData }) {
   // 한도 찾기(AMOUNT_LIMIT)는 찾은 한도 금액의 선이 계획 선이다 (Spec 2026-09-26-chat-explore-tools §B).
   const limit = chart.kind === 'AMOUNT_LIMIT'
   const plan = chart.series.find((s) => s.key === (limit ? 'PLAN_AT_LIMIT' : 'PLAN'))
-  const lowest = plan ? Math.min(...plan.values) : null
-  const lowIndex = plan && lowest != null ? plan.values.indexOf(lowest) : -1
+  // "가장 낮은 달"은 계획을 시작한 달부터 고른다 — 문장 지표와 같은 달 (Spec 2026-09-26-chat-demo-polish-2 3).
+  // 시작 달이 없거나 그래프 안에 없으면 전체에서 고른다.
+  const from = Math.max(
+    0,
+    startMonth ? chart.months.findIndex((m) => m >= startMonth.slice(0, 7)) : 0,
+  )
+  const tail = plan ? plan.values.slice(from) : []
+  const lowest = plan ? Math.min(...tail) : null
+  const lowIndex = plan && lowest != null ? from + tail.indexOf(lowest) : -1
   return (
     <figure
       style={{

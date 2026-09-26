@@ -120,6 +120,16 @@ public record ChatAnswer(
 				followUpQuestions, notice, metricSources, citedMetricCodes, balanceChart, buttons);
 	}
 
+	/**
+	 * 이어서 물어볼 질문을 서버가 만든 것으로 바꾼다 (Spec 2026-09-26-chat-demo-polish-2 5).
+	 *
+	 * <p>판정과 무관하게 바꾼다 — 서버 템플릿은 생성물이 아니라서 문장이 폐기돼도 믿을 수 있다.
+	 */
+	public ChatAnswer withFollowUps(List<String> questions) {
+		return new ChatAnswer(status, answer, metrics, sources, basis, warnings, limitations,
+				questions, notice, metricSources, citedMetricCodes, chart, actions);
+	}
+
 	/** 검증을 통과한 답변. */
 	public static ChatAnswer verified(
 			String answer,

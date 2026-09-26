@@ -44,14 +44,19 @@ public final class WhatIfAnswers {
 			"최소 유지 잔액 정보를 찾지 못해 최소 유지 잔액과는 비교하지 않았습니다.";
 
 	private final WhatIfDraftGuard guard;
+	private final WhatIfCarryOver carryOver;
 
 	public WhatIfAnswers(FigureExtractor figures) {
 		this.guard = new WhatIfDraftGuard(figures);
+		this.carryOver = new WhatIfCarryOver(guard, figures);
 	}
 
 	// ── 1. 계획 거르기 ─────────────────────────────────────────
 
-	/** 가정 계산 호출의 파라미터에서 사장님이 말하지 않은 금액·시작 월·기간을 지운다. */
+	/**
+	 * 가정 계산 호출의 파라미터에서 사장님이 말하지 않은 금액·시작 월·기간을 지우고, 빠진 값은 사장님이 앞서
+	 * 한 말에서 채운 뒤 다시 거른다 (Spec 2026-09-26-chat-demo-polish-2 1).
+	 */
 	public AnswerPlanner.Plan screen(AnswerPlanner.Plan plan, ChatQuestion question) {
 		return screen(plan, question, YearMonth.now(KST));
 	}
@@ -60,17 +65,27 @@ public final class WhatIfAnswers {
 		if (plan.toolCalls().stream().noneMatch(c -> isWhatIf(c.toolCode()))) {
 			return plan;
 		}
-		List<String> utterances = new ArrayList<>();
-		utterances.add(question.content());
-		question.history().stream()
+		// 이번 질문이 맨 앞, 앞선 질문은 최근 것부터 — 이어받기는 가장 최근 말이 이긴다.
+		List<String> previous = question.history().stream()
 				.filter(turn -> turn.role() == ChatQuestion.Role.USER)
 				.map(ChatQuestion.Turn::content)
-				.forEach(utterances::add);
+				.toList();
+		List<String> utterances = new ArrayList<>();
+		utterances.add(question.content());
+		for (int i = previous.size() - 1; i >= 0; i--) {
+			utterances.add(previous.get(i));
+		}
 
 		List<ToolCallRequest> calls = plan.toolCalls().stream()
-				.map(call -> !isWhatIf(call.toolCode()) ? call
-						: new ToolCallRequest(call.toolCode(),
-								guard.screen(call.parameters(), utterances, today), call.expectedBasis()))
+				.map(call -> {
+					if (!isWhatIf(call.toolCode())) {
+						return call;
+					}
+					Map<String, String> screened = guard.screen(call.parameters(), utterances, today);
+					Map<String, String> filled = carryOver.fill(call.toolCode(), screened, utterances, today);
+					return new ToolCallRequest(call.toolCode(), guard.screen(filled, utterances, today),
+							call.expectedBasis());
+				})
 				.toList();
 		return new AnswerPlanner.Plan(calls, plan.answerableWithoutTools(), plan.intent());
 	}
@@ -101,25 +116,34 @@ public final class WhatIfAnswers {
 			default -> "이 계획은 지금 챗봇에서 계산하지 못했어요. 시뮬레이션에서 직접 넣어 보세요.";
 		};
 		ChatAnswer answer = ChatAnswer.conversational(text, basis, List.of());
-		return Optional.of("TWIN_NOT_READY".equals(payload.get("status")) ? answer
-				: answer.withWhatIf(null, List.of(action(payload))));
+		// 되묻기(계산 안 함)에는 시뮬레이션 열기 버튼을 붙이지 않는다 (Spec 2026-09-26-chat-demo-polish-2 8).
+		// 챗봇이 계산하지 못해 시뮬레이션으로 안내하는 답변(비율 카드·계산 불가)에만 남긴다.
+		String status = String.valueOf(payload.get("status"));
+		return Optional.of("UNSUPPORTED".equals(status) || "NOT_COMPUTABLE".equals(status)
+				? answer.withWhatIf(null, List.of(action(payload))) : answer);
 	}
 
-	private static String askFor(Map<String, Object> payload) {
+	/** 빠진 항목만 묻는다 — 시작 달만 빠졌는데 금액 이야기를 덧붙이지 않는다 (Spec 2026-09-26-chat-demo-polish-2 1). */
+	static String askFor(Map<String, Object> payload) {
 		@SuppressWarnings("unchecked")
 		List<String> missing = (List<String>) payload.getOrDefault("missing", List.of());
 		if (missing.contains("WHAT")) {
 			return "어떤 계획인지 조금 더 알려 주세요. '알바 한 명 더 뽑으면?', '커피머신을 사면?'처럼 물어봐 주세요.";
 		}
 		boolean recurring = Boolean.TRUE.equals(payload.get("recurring"));
-		List<String> needs = new ArrayList<>();
-		if (missing.contains("AMOUNT")) needs.add(recurring ? "한 달에 드는 금액" : "드는 금액");
-		if (missing.contains("START_MONTH")) needs.add("시작하는 달");
-		String example = missing.contains("AMOUNT") && missing.contains("START_MONTH")
-				? (recurring ? "다음 달부터 월 ○○만원이면?" : "다음 달에 ○○만원이면?")
-				: missing.contains("AMOUNT") ? (recurring ? "월 ○○만원이면?" : "○○만원이면?") : "다음 달부터라면?";
-		return "「" + payload.get("title") + "」 계획을 계산하려면 " + String.join("과 ", needs)
-				+ "을 알려 주세요. 금액은 짐작해서 넣지 않아요. 예: '" + example + "'";
+		boolean amount = missing.contains("AMOUNT");
+		boolean month = missing.contains("START_MONTH");
+		String prefix = "「" + payload.get("title") + "」 계획을 계산하려면 ";
+		String cost = recurring ? "한 달에 드는 금액" : "드는 금액";
+		if (amount && month) {
+			return prefix + cost + "과 시작하는 달을 알려 주세요. 금액은 짐작해서 넣지 않아요. 예: '"
+					+ (recurring ? "12월부터 월 ○○만원이면?" : "12월에 ○○만원이면?") + "'";
+		}
+		if (amount) {
+			return prefix + cost + "을 알려 주세요. 금액은 짐작해서 넣지 않아요. 예: '"
+					+ (recurring ? "월 ○○만원이면?" : "○○만원이면?") + "'";
+		}
+		return prefix + "시작하는 달을 알려 주세요. 예: '" + (recurring ? "12월부터라면?" : "12월에 한다면?") + "'";
 	}
 
 	// ── 3. 수치 조립 ───────────────────────────────────────────
@@ -268,18 +292,63 @@ public final class WhatIfAnswers {
 
 	// ── 4. 그래프·버튼 ─────────────────────────────────────────
 
-	/** 계산한 가정 계산이 있으면 그래프와 "시뮬레이션 열기" 버튼을 붙인다. */
+	/** 계산한 가정 계산이 있으면 그래프와 "시뮬레이션 열기" 버튼, 이어서 물어볼 질문을 붙인다. */
 	public ChatAnswer attach(ChatAnswer answer, List<ToolResult> results) {
 		ToolResult found = result(results);
 		Map<String, Object> payload = found == null ? null : found.payload();
 		if (payload == null || !"COMPUTED".equals(payload.get("status"))) {
 			return answer;
 		}
+		ChatAnswer asked = answer.withFollowUps(followUps(found.toolCode(), payload));
 		if (found.toolCode() != ToolCode.WHAT_IF_SIMULATE) {
-			return answer.withWhatIf(WhatIfExploreAnswers.chart(found.toolCode(), payload),
+			return asked.withWhatIf(WhatIfExploreAnswers.chart(found.toolCode(), payload),
 					List.of(WhatIfExploreAnswers.action(found.toolCode(), payload)));
 		}
-		return answer.withWhatIf(chart(payload), List.of(action(payload)));
+		return asked.withWhatIf(chart(payload), List.of(action(payload)));
+	}
+
+	/**
+	 * 이어서 물어볼 질문 — LLM 이 지어내지 않고 서버가 도구별로 만든다 (Spec 2026-09-26-chat-demo-polish-2 5).
+	 *
+	 * <p>전부 챗봇이 실제로 계산할 수 있는 질문이다. 계획 이름은 이미 되묻기 문장에 쓰는 초안 이름(숫자 없음)이고,
+	 * 달은 Engine 이 고른 시작 달이다 — 그 달이 질문에 적혀 있어야 다음 턴의 가드가 사장님이 말한 달로 받는다.
+	 * 한도 금액은 넣지 않는다 (사장님이 말한 금액이 아니므로 다음 턴에서 계산 입력이 될 수 없다).
+	 */
+	static List<String> followUps(ToolCode tool, Map<String, Object> payload) {
+		String subject = subject(payload.get("title"));
+		boolean recurring = Boolean.TRUE.equals(payload.get("recurring"));
+		String when = subject + " 언제 시작하는 게 제일 좋아?";
+		String howMuch = subject + (recurring ? " 매달" : "") + " 얼마까지 괜찮아?";
+		List<String> out = new ArrayList<>();
+		switch (tool) {
+			case WHAT_IF_SIMULATE -> {
+				out.add(when);
+				if (Boolean.TRUE.equals(payload.get("expense"))) out.add(howMuch);
+			}
+			case WHAT_IF_BEST_START -> {
+				out.add(korean(((Map<?, ?>) payload.get("best")).get("startMonth")) + "에 시작하면 1년 뒤 잔액은 얼마야?");
+				if (Boolean.TRUE.equals(payload.get("expense"))) out.add(howMuch);
+			}
+			case WHAT_IF_LIMIT -> {
+				out.add(when);
+				if (Boolean.TRUE.equals(payload.get("startAssumed"))) {
+					out.add("다음 달부터 하면" + (recurring ? " 매달" : "") + " 얼마까지 괜찮아?");
+				}
+			}
+			default -> {
+			}
+		}
+		return List.copyOf(out);
+	}
+
+	/** {@code 알바 채용} → {@code 알바 채용은}. 받침이 없으면 {@code 는}. */
+	private static String subject(Object title) {
+		String name = title == null ? "이 계획" : String.valueOf(title);
+		char last = name.charAt(name.length() - 1);
+		if (last < 0xAC00 || last > 0xD7A3) {
+			return name + "은(는)";
+		}
+		return name + ((last - 0xAC00) % 28 == 0 ? "는" : "은");
 	}
 
 	@SuppressWarnings("unchecked")

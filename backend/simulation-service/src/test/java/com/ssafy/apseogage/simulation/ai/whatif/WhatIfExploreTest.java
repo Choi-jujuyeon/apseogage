@@ -38,6 +38,7 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityStatus;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCallRequest;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfAnswers;
 import com.ssafy.apseogage.simulation.ai.whatif.infrastructure.WhatIfBestStartTool;
 import com.ssafy.apseogage.simulation.ai.whatif.infrastructure.WhatIfLimitTool;
 import com.ssafy.apseogage.simulation.ai.whatif.infrastructure.WhatIfSimulateTool;
@@ -243,7 +244,10 @@ class WhatIfExploreTest {
 						"req");
 				Map<?, ?> c = (Map<?, ?>) candidates.get(i);
 				assertThat(c.get("startMonth")).isEqualTo(start.toString());
-				assertThat(c.get("minimumBalance")).as(start.toString()).isEqualTo(windowMin(single, start));
+				// 막대 값 = 그 달로 단건 계산한 12개월 전체의 최저 (Spec 2026-09-26-chat-demo-polish-2 2).
+				long yearlyMin = single.plan().stream().mapToLong(Long::longValue).min().orElseThrow();
+				assertThat(c.get("minimumBalance")).as(start.toString()).isEqualTo(yearlyMin)
+						.isEqualTo(single.planRisk().minimumBalance());
 				assertThat(c.get("endingBalance")).isEqualTo(single.planRisk().endingBalance());
 			}
 		}
@@ -297,7 +301,7 @@ class WhatIfExploreTest {
 			assertThat(answer.chart().months()).hasSize(12).startsWith("2026-03").endsWith("2027-02");
 			assertThat(answer.chart().series()).singleElement().satisfies(s -> {
 				assertThat(s.key()).isEqualTo("PLAN_MIN_BY_START");
-				assertThat(s.label()).isEqualTo("시작 달별 가장 적은 월말 잔액");
+				assertThat(s.label()).isEqualTo("시작 달별 1년 중 가장 적은 월말 잔액");
 				assertThat(s.values()).hasSize(12);
 			});
 			assertThat(answer.chart().reserve()).isEqualTo(RESERVE);
@@ -352,6 +356,89 @@ class WhatIfExploreTest {
 			assertThat(answer.metrics()).isEmpty();
 			assertThat(narrator.received).isEmpty();
 			assertThat(twins.fetchCount()).isZero();
+			// 되묻기에는 시뮬레이션 열기 버튼이 없다 (Spec 2026-09-26-chat-demo-polish-2 8).
+			assertThat(answer.actions()).isEmpty();
+		}
+
+		/**
+		 * 수작업 정답 (Spec 2026-09-26-chat-demo-polish-2 2). 지금 그대로 월말 잔액은 3월 2,000,000 → 매달 +1,000,000,
+		 * 7월만 3,000,000 (한 번 나가는 3,000,000원). 1년 최저는 3월 2,000,000원.
+		 * 인테리어 2,000,000원을 시작 달에 한 번 쓰면 시작 달별 1년 최저는
+		 * 3월 0 · 4~7월 1,000,000 · 8월~다음 해 2월 2,000,000(3월 그대로). 예전 기준(시작 달부터 끝까지)이면 늘 마지막 달이 이겼다.
+		 */
+		@Test
+		@DisplayName("1년 전체 최저로 비교한다 — 가장 덜 낮추는 달은 동점 중 이른 8월, 가장 많이 낮추는 달은 3월")
+		void yearlyMinimumGolden() {
+			risingWithJulyDip();
+			Map<String, Object> payload = call(ToolCode.WHAT_IF_BEST_START,
+					"title", "인테리어", "flow", "ONE_TIME_EXPENSE", "amount", "2000000");
+
+			List<Long> mins = ((List<?>) payload.get("candidates")).stream()
+					.map(c -> (Long) ((Map<?, ?>) c).get("minimumBalance")).toList();
+			assertThat(mins).containsExactly(0L, 1_000_000L, 1_000_000L, 1_000_000L, 1_000_000L, 2_000_000L,
+					2_000_000L, 2_000_000L, 2_000_000L, 2_000_000L, 2_000_000L, 2_000_000L);
+			assertThat(((Map<?, ?>) payload.get("best")).get("startMonth")).isEqualTo("2026-08");
+			assertThat(((Map<?, ?>) payload.get("worst")).get("startMonth")).isEqualTo("2026-03");
+			assertThat(payload).containsEntry("baselineMinimumBalance", 2_000_000L)
+					.containsEntry("reserveBreachStartCount", 1);
+
+			WhatIfAnswers.Assembly a = WhatIfAnswers.assemble(ToolCode.WHAT_IF_BEST_START, payload, "src");
+			assertThat(a.metrics()).filteredOn(m -> m.code().equals("BEST_START_BEST_MIN_BALANCE")).singleElement()
+					.satisfies(m -> {
+						assertThat(m.value().longValueExact()).isEqualTo(2_000_000L);
+						assertThat(m.label()).contains("2026년 8월").contains("이 달 이후 어느 달에 시작해도 같음")
+								.contains("지금 그대로와 같음");
+					});
+			// 지금 그대로와 같으면 차이 지표를 만들지 않는다 — "0원 적어요" 대신 "같아요".
+			assertThat(a.metrics()).noneMatch(m -> m.code().equals("BEST_START_BEST_GAP"));
+			assertThat(a.metrics()).filteredOn(m -> m.code().equals("BEST_START_WORST_MIN_BALANCE")).singleElement()
+					.satisfies(m -> assertThat(m.value().longValueExact()).isZero());
+			assertThat(a.metrics()).filteredOn(m -> m.code().equals("BEST_START_WORST_GAP")).singleElement()
+					.satisfies(m -> {
+						assertThat(m.value().longValueExact()).isEqualTo(2_000_000L);
+						assertThat(m.label()).contains("2026년 3월").contains("적은 돈");
+					});
+			assertThat(a.metrics()).filteredOn(m -> m.code().equals("BEST_START_BASELINE_MIN_BALANCE")).singleElement()
+					.satisfies(m -> assertThat(m.value().longValueExact()).isEqualTo(2_000_000L));
+			assertThat(a.timepoints()).filteredOn(t -> t.code().equals("BEST_START_BEST_MONTH")).singleElement()
+					.satisfies(t -> assertThat(t.date()).isEqualTo(LocalDate.of(2026, 8, 1)));
+			assertThat(a.limitations()).anyMatch(l -> l.contains("12개월 전체"));
+		}
+
+		@Test
+		@DisplayName("모든 시작 달의 1년 최저가 같으면 달을 고르지 않고 '언제 해도 같다'고 밝힌다")
+		void allStartsTie() {
+			// 기본 고정값은 매달 줄어드는 흐름이라 1년 최저가 늘 마지막 달이다 — 언제 한 번 써도 마지막 달이 같은 만큼 준다.
+			Map<String, Object> payload = call(ToolCode.WHAT_IF_BEST_START,
+					"title", "인테리어", "flow", "ONE_TIME_EXPENSE", "amount", "1000000");
+			List<Long> mins = ((List<?>) payload.get("candidates")).stream()
+					.map(c -> (Long) ((Map<?, ?>) c).get("minimumBalance")).distinct().toList();
+			assertThat(mins).hasSize(1);
+			assertThat(((Map<?, ?>) payload.get("best")).get("startMonth")).isEqualTo("2026-03");
+
+			WhatIfAnswers.Assembly a = WhatIfAnswers.assemble(ToolCode.WHAT_IF_BEST_START, payload, "src");
+			assertThat(a.metrics()).filteredOn(m -> m.code().equals("BEST_START_BEST_MIN_BALANCE")).singleElement()
+					.satisfies(m -> assertThat(m.label()).contains("모든 시작 달이 같음"));
+			assertThat(a.metrics()).filteredOn(m -> m.code().equals("BEST_START_BEST_GAP")).singleElement()
+					.satisfies(m -> assertThat(m.value().longValueExact()).isEqualTo(1_000_000L));
+			assertThat(a.metrics()).noneMatch(m -> m.code().startsWith("BEST_START_WORST_"));
+			assertThat(a.timepoints()).noneMatch(t -> t.code().equals("BEST_START_BEST_MONTH"));
+			assertThat(a.limitations()).anyMatch(l -> l.contains("언제 시작해도 1년 중 가장 적은 월말 잔액이 같습니다"));
+		}
+
+		@Test
+		@DisplayName("최적 시작 달 뒤 이어서 물어보기는 서버 템플릿이다 — 찾은 달로 단건 계산, 한도 찾기")
+		void followUpTemplates() {
+			risingWithJulyDip();
+			ScriptedNarrator narrator = new ScriptedNarrator(c -> String.format(Locale.US,
+					"%s 이후에 하면 1년 중 가장 적은 잔액이 지금 그대로와 같아요(%,d원).",
+					month(c, "BEST_START_BEST_MONTH"), value(c, "BEST_START_BEST_MIN_BALANCE")));
+			ChatAnswer answer = ask(new ScriptedPlanner(ToolCode.WHAT_IF_BEST_START,
+					"presetId", "interior-renovation", "amount", "2000000"), narrator, "인테리어 200만원, 언제 하는 게 제일 좋아?");
+
+			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
+			assertThat(answer.followUpQuestions())
+					.containsExactly("2026년 8월에 시작하면 1년 뒤 잔액은 얼마야?", "인테리어 공사는 얼마까지 괜찮아?");
 		}
 	}
 
@@ -498,6 +585,45 @@ class WhatIfExploreTest {
 
 			assertThat(answer.answer()).contains("한도가 없어요");
 			assertThat(twins.fetchCount()).isZero();
+			assertThat(answer.actions()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("카드 이름은 사장님 말로 — '인건비' 를 물었는데 기본 이름 '매달 더 쓰는 돈' 이 오면 '인건비 증가'")
+		void titleFromOwnerWords() {
+			rising();
+			ChatAnswer answer = ask(new ScriptedPlanner(ToolCode.WHAT_IF_LIMIT, "title", "매달 더 쓰는 돈", "flow",
+					"MONTHLY_EXPENSE"), null, "월 인건비 얼마까지 늘려도 괜찮아?");
+
+			assertThat(answer.actions()).singleElement()
+					.satisfies(a -> assertThat(a.payload().title()).isEqualTo("인건비 증가"));
+			assertThat(answer.followUpQuestions()).first().isEqualTo("인건비 증가는 언제 시작하는 게 제일 좋아?");
+		}
+
+		@Test
+		@DisplayName("무엇인지 전혀 말하지 않았으면 기본 이름을 그대로 쓴다")
+		void defaultTitleWhenNothingSaid() {
+			rising();
+			ChatAnswer answer = ask(new ScriptedPlanner(ToolCode.WHAT_IF_LIMIT, "title", "매달 더 쓰는 돈", "flow",
+					"MONTHLY_EXPENSE"), null, "매달 얼마까지 더 써도 괜찮아?");
+
+			assertThat(answer.actions()).singleElement()
+					.satisfies(a -> assertThat(a.payload().title()).isEqualTo("매달 더 쓰는 돈"));
+		}
+
+		@Test
+		@DisplayName("달은 '2027년 2월' 로 라벨에 싣고, 이어서 물어보기는 계산할 수 있는 질문만")
+		void monthLabelAndFollowUps() {
+			rising();
+			ChatAnswer answer = ask(new ScriptedPlanner(ToolCode.WHAT_IF_LIMIT, "title", "인건비", "flow",
+					"MONTHLY_EXPENSE"), null, "월 인건비 얼마까지 늘려도 괜찮아?");
+
+			assertThat(answer.metrics()).filteredOn(m -> m.code().equals("LIMIT_MIN_BALANCE_AT_LIMIT")).singleElement()
+					.satisfies(m -> assertThat(m.label()).contains("(2027년 2월)").doesNotContain("2027-02"));
+			// 시작 달을 말하지 않았으니 "다음 달부터" 로 이어 물을 수 있다. 한도 금액은 질문에 넣지 않는다.
+			assertThat(answer.followUpQuestions())
+					.containsExactly("인건비는 언제 시작하는 게 제일 좋아?", "다음 달부터 하면 매달 얼마까지 괜찮아?")
+					.noneMatch(q -> q.matches(".*\\d.*"));
 		}
 	}
 }

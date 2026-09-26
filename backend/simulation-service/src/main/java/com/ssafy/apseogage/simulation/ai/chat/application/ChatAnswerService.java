@@ -368,11 +368,13 @@ public class ChatAnswerService {
 			if (verification.passed()) {
 				// 후속 질문은 allSentences() 에 없지만 화면에는 표시된다.
 				// 위반한 질문만 빼고 답변은 살린다 (Spec 설계 4).
+				// 답할 수 없는 질문("공사 기간은?")도 뺀다 (Spec 2026-09-26-chat-demo-polish-2 5).
 				return ChatAnswer.verified(
 						answerText(draft), assembled.metrics(), assembled.sources(),
 						context.basis(), warnings,
 						LimitationsFilter.clean(draft.limitations()),
-						safetyGuard.filterFollowUps(draft.followUpQueries()));
+						FollowUpFilter.answerable(safetyGuard.filterFollowUps(draft.followUpQueries()),
+								context.capabilities()));
 			}
 
 			// 값은 로그에 남기지 않는다. 코드와 개수만 남긴다 (NFR-034).

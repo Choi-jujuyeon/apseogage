@@ -25,9 +25,9 @@ import java.util.regex.Pattern;
  */
 public final class WhatIfDraftGuard {
 
-	private static final Pattern YEAR_MONTH = Pattern.compile("(\\d{4})\\s*년\\s*(\\d{1,2})\\s*월");
-	private static final Pattern MONTH = Pattern.compile("(?<![\\d년])(\\d{1,2})\\s*월");
-	private static final Pattern ISO_MONTH = Pattern.compile("(\\d{4})-(\\d{1,2})(?!\\d)");
+	static final Pattern YEAR_MONTH = Pattern.compile("(\\d{4})\\s*년\\s*(\\d{1,2})\\s*월");
+	static final Pattern MONTH = Pattern.compile("(?<![\\d년])(\\d{1,2})\\s*월");
+	static final Pattern ISO_MONTH = Pattern.compile("(\\d{4})-(\\d{1,2})(?!\\d)");
 
 	private final FigureExtractor figures;
 

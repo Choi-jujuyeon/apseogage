@@ -25,8 +25,9 @@ import org.springframework.stereotype.Component;
  * (CLAUDE.md §6). 각 계산은 단건 가정 계산({@code WHAT_IF_SIMULATE})과 같은 Engine 경로다 — 그래서 시작 달
  * 하나의 값은 그 달로 단건 계산한 값과 원 단위까지 같다.
  *
- * <p>시작 달별 비교값은 <b>시작 달부터 계산 기간 끝까지</b>의 가장 낮은 월말 잔액이다. 시작 전 달은 계획과
- * 무관하다 — 그 달의 잔액으로 시작 달을 비교하면 계획이 만들지 않은 차이를 계획 탓으로 보게 된다.
+ * <p>시작 달별 비교값은 <b>계산 기간 12개월 전체</b>의 가장 낮은 월말 잔액이다 (Spec 2026-09-26-chat-demo-polish-2 2).
+ * 시작 전 달은 지금 그대로와 같다. 예전처럼 "시작 달부터 끝까지" 만 보면 늦게 시작할수록 비교 구간이 짧아져
+ * 늘 마지막 달이 이겼다. 같은 12개월을 보아야 시작 달끼리 비교가 된다.
  * 이 값은 Engine 이 계산한 월말 잔액 중에서 고르기만 한다. 새 숫자를 만들지 않는다.
  *
  * <p>금액은 사장님이 말한 값이어야 한다 — {@code WhatIfDraftGuard} 가 이미 걸렀다. 없으면 되묻는다.
@@ -63,6 +64,7 @@ public class WhatIfBestStartTool implements ReadOnlyTool {
 		out.put("presetId", knownPreset);
 		out.put("title", title);
 		out.put("recurring", shape == null ? null : shape.recurring());
+		out.put("expense", shape != null && !shape.income() && !shape.decrease());
 		out.put("amount", amount);
 		out.put("durationMonths", duration);
 
@@ -102,13 +104,13 @@ public class WhatIfBestStartTool implements ReadOnlyTool {
 			}
 			YearMonth start = base.plusMonths(i);
 			Result r = preview.compute(snapshot, knownPreset, title, shape, amount, start, duration);
-			int from = r.months().indexOf(start);
-			if (r.status() != EphemeralPlanPreview.Status.COMPUTED || from < 0) {
+			if (r.status() != EphemeralPlanPreview.Status.COMPUTED || !r.months().contains(start)) {
 				continue;
 			}
 			any = r;
-			int low = from;
-			for (int m = from + 1; m < r.plan().size(); m++) {
+			// 계산 기간 12개월 전체의 최저 — 시작 전 달(지금 그대로와 같다)도 넣는다.
+			int low = 0;
+			for (int m = 1; m < r.plan().size(); m++) {
 				if (r.plan().get(m) < r.plan().get(low)) low = m;
 			}
 			Map<String, Object> c = new LinkedHashMap<>();
