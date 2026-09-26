@@ -14,6 +14,7 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
 import com.ssafy.apseogage.simulation.ai.whatif.domain.AnswerAction;
 import com.ssafy.apseogage.simulation.ai.whatif.domain.BalanceChart;
+import com.ssafy.apseogage.simulation.ai.whatif.domain.CollectedPlan;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -116,14 +117,21 @@ public final class WhatIfAnswers {
 			default -> "이 계획은 지금 챗봇에서 계산하지 못했어요. 시뮬레이션에서 직접 넣어 보세요.";
 		};
 		ChatAnswer answer = ChatAnswer.conversational(text, basis, List.of());
+		// 되묻기 턴에도 지금까지 모은 조건을 싣는다 (Spec 2026-09-27-chat-agent-and-area-insights).
+		String status = String.valueOf(payload.get("status"));
+		if ("NEEDS_INPUT".equals(status)) {
+			answer = answer.withCollect(collect(found.toolCode(), payload));
+		}
 		// 되묻기(계산 안 함)에는 시뮬레이션 열기 버튼을 붙이지 않는다 (Spec 2026-09-26-chat-demo-polish-2 8).
 		// 챗봇이 계산하지 못해 시뮬레이션으로 안내하는 답변(비율 카드·계산 불가)에만 남긴다.
-		String status = String.valueOf(payload.get("status"));
 		return Optional.of("UNSUPPORTED".equals(status) || "NOT_COMPUTABLE".equals(status)
 				? answer.withWhatIf(null, List.of(action(payload))) : answer);
 	}
 
-	/** 빠진 항목만 묻는다 — 시작 달만 빠졌는데 금액 이야기를 덧붙이지 않는다 (Spec 2026-09-26-chat-demo-polish-2 1). */
+	/**
+	 * 빠진 항목만 묻는다 — 시작 달만 빠졌는데 금액 이야기를 덧붙이지 않는다 (Spec 2026-09-26-chat-demo-polish-2 1).
+	 * 여러 개가 빠졌으면 한 번에 하나씩, WHAT → AMOUNT → START_MONTH 순서로 묻는다 (Spec 2026-09-27-chat-agent-and-area-insights).
+	 */
 	static String askFor(Map<String, Object> payload) {
 		@SuppressWarnings("unchecked")
 		List<String> missing = (List<String>) payload.getOrDefault("missing", List.of());
@@ -132,13 +140,8 @@ public final class WhatIfAnswers {
 		}
 		boolean recurring = Boolean.TRUE.equals(payload.get("recurring"));
 		boolean amount = missing.contains("AMOUNT");
-		boolean month = missing.contains("START_MONTH");
 		String prefix = "「" + payload.get("title") + "」 계획을 계산하려면 ";
 		String cost = recurring ? "한 달에 드는 금액" : "드는 금액";
-		if (amount && month) {
-			return prefix + cost + "과 시작하는 달을 알려 주세요. 금액은 짐작해서 넣지 않아요. 예: '"
-					+ (recurring ? "12월부터 월 ○○만원이면?" : "12월에 ○○만원이면?") + "'";
-		}
 		if (amount) {
 			return prefix + cost + "을 알려 주세요. 금액은 짐작해서 넣지 않아요. 예: '"
 					+ (recurring ? "월 ○○만원이면?" : "○○만원이면?") + "'";
@@ -299,7 +302,8 @@ public final class WhatIfAnswers {
 		if (payload == null || !"COMPUTED".equals(payload.get("status"))) {
 			return answer;
 		}
-		ChatAnswer asked = answer.withFollowUps(followUps(found.toolCode(), payload));
+		ChatAnswer asked = answer.withFollowUps(followUps(found.toolCode(), payload))
+				.withCollect(collect(found.toolCode(), payload));
 		if (found.toolCode() != ToolCode.WHAT_IF_SIMULATE) {
 			return asked.withWhatIf(WhatIfExploreAnswers.chart(found.toolCode(), payload),
 					List.of(WhatIfExploreAnswers.action(found.toolCode(), payload)));
@@ -357,6 +361,26 @@ public final class WhatIfAnswers {
 				List.of(new BalanceChart.Series("BASELINE", "지금 그대로", (List<Long>) payload.get("baseline")),
 						new BalanceChart.Series("PLAN", "이 계획", (List<Long>) payload.get("plan"))),
 				number(payload.get("reserve")));
+	}
+
+	/**
+	 * 모은 조건 — 가드를 통과한 도구 payload 에서만 (Spec 2026-09-27-chat-agent-and-area-insights).
+	 *
+	 * <p>서버가 정한 값은 싣지 않는다: 한도 찾기의 금액(파라미터가 아니다 — payload 의 {@code amount} 도 없다),
+	 * 최적 시작 달 찾기의 시작 달(서버가 찾는다), 가정한 시작 달({@code startAssumed})·기간({@code durationAssumed}).
+	 */
+	static CollectedPlan collect(ToolCode tool, Map<String, Object> payload) {
+		boolean computed = "COMPUTED".equals(payload.get("status"));
+		Object duration = payload.get("durationMonths");
+		@SuppressWarnings("unchecked")
+		List<String> missing = computed ? List.of() : (List<String>) payload.getOrDefault("missing", List.of());
+		String start = tool == ToolCode.WHAT_IF_BEST_START || Boolean.TRUE.equals(payload.get("startAssumed"))
+				? null : (String) payload.get("startMonth");
+		return new CollectedPlan(tool.name(), (String) payload.get("title"), (String) payload.get("presetId"),
+				tool == ToolCode.WHAT_IF_LIMIT ? null : number(payload.get("amount")), start,
+				Boolean.TRUE.equals(payload.get("durationAssumed")) || !(duration instanceof Number n)
+						? null : n.intValue(),
+				missing);
 	}
 
 	private static AnswerAction action(Map<String, Object> payload) {

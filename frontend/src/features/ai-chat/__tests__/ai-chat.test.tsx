@@ -6,6 +6,7 @@ import { useSelectedBusiness } from '@/features/business'
 import '@/entities/prototype-data'
 import '@/pages'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
+import { takeChatHandoff } from '@/features/scenario-draft/chatHandoff'
 import { externalEvidence, sourceLink } from '../PrototypeAiChat'
 
 let client: QueryClient
@@ -110,6 +111,7 @@ afterEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   vi.unstubAllGlobals()
+  takeChatHandoff()
 })
 
 it('gets a real scoped basis then posts through the authenticated public client and renders API evidence', async () => {
@@ -837,17 +839,21 @@ it('draws the baseline and plan balances with the reserve line, then opens the s
   expect(chart.querySelector('[data-series="BASELINE"]')).not.toBeNull()
   expect(chart.querySelector('[data-series="PLAN"]')).not.toBeNull()
   expect(chart.querySelector('[data-series="RESERVE"]')).not.toBeNull()
-  // 범례는 서버 라벨과 만원 단위 값이다. 화면이 금액을 다시 계산하지 않는다.
-  expect(screen.getByText(/지금 그대로 · 마지막 달 3,110만원/)).toBeInTheDocument()
-  expect(screen.getByText(/이 계획 · 마지막 달 2,450만원/)).toBeInTheDocument()
-  expect(screen.getByText(/최소 유지 잔액 500만원/)).toBeInTheDocument()
+  // 두 선 끝 라벨은 서버 라벨과 마지막 달 값을 만원으로 적을 뿐이다. 화면이 금액을 다시 계산하지 않는다.
+  expect(chart.querySelector('[data-end="BASELINE"]')).toHaveTextContent('지금 그대로3,110만원')
+  expect(chart.querySelector('[data-end="PLAN"]')).toHaveTextContent('이 계획2,450만원')
+  // 최소 유지 잔액 기준선에 라벨이 붙고, 그 아래는 위험 구간으로 옅게 칠한다.
+  expect(within(chart).getByText('최소 유지 잔액 500만원')).toBeInTheDocument()
+  expect(chart.querySelector('[data-band="RISK"]')).not.toBeNull()
   expect(screen.getByText(/「알바 채용」 · 120만원 · 2026년 12월부터 · 10개월/)).toBeInTheDocument()
 
   const calls = fetcher.mock.calls.length
-  fireEvent.click(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' }))
+  fireEvent.click(screen.getByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' }))
   expect(window.location.hash).toBe('#sim-pick')
-  // 버튼은 화면 이동뿐이다 — 카드·시나리오를 만드는 요청을 보내지 않는다 (FR-AI-020).
+  // 버튼은 화면 메모리에 조건을 담고 이동할 뿐이다 — 카드·시나리오를 만드는 요청을 보내지 않는다 (FR-AI-020).
   expect(fetcher.mock.calls.length).toBe(calls)
+  expect(takeChatHandoff()).toEqual(whatIf.actions[0]!.payload)
+  expect(takeChatHandoff()).toBeNull()
 })
 
 it('keeps the engine chart when the sentence was discarded', async () => {
@@ -963,7 +969,7 @@ it('asks back with a malformed chart: draws nothing and offers no simulation but
   // 선 길이가 달 수와 다르면 그리지 않는다 — 틀린 선보다 없는 편이 낫다.
   expect(screen.queryByRole('img', { name: /지금 그대로와 이 계획 비교/ })).toBeNull()
   // 계산하지 않은 되묻기에는 시뮬레이션으로 가는 버튼·초안 줄이 없다 (Spec 2026-09-26-chat-demo-polish-2 8).
-  expect(screen.queryByRole('button', { name: '이 계획으로 시뮬레이션 열기' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' })).toBeNull()
   expect(screen.queryByText(/「알바 채용」 · 2026년 12월부터/)).toBeNull()
 })
 
@@ -981,7 +987,7 @@ it('shows the simulation button the server sent with an answer that has no chart
   signIn()
   await ask('가격을 10% 올리면?')
   expect(await screen.findByText(ratio.answer)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' })).toBeInTheDocument()
 })
 
 // ── 최적 시작 달·한도 찾기 (Spec 2026-09-26-chat-explore-tools) ─────────
@@ -1014,21 +1020,25 @@ it('draws one bar per start month, marks the roomiest and tightest, and only nav
   await ask('인테리어 200만원, 언제 하는 게 제일 안전해?')
 
   const chart = await screen.findByRole('img', { name: '시작 달별 가장 적은 월말 잔액 비교' })
-  expect(chart.querySelectorAll('rect')).toHaveLength(12)
+  expect(chart.querySelectorAll('rect[data-month]')).toHaveLength(12)
   expect(chart.querySelector('[data-rank="BEST"]')?.getAttribute('data-month')).toBe(months[11])
   expect(chart.querySelector('[data-rank="WORST"]')?.getAttribute('data-month')).toBe(months[0])
   expect(chart.querySelector('[data-series="RESERVE"]')).not.toBeNull()
+  // 가장 큰 막대는 "추천" 이 아니라 1년 최저 잔액을 가장 덜 낮추는 달이다 (FR-AI-009).
+  expect(chart.querySelector('[data-callout="BEST"]')).toHaveTextContent('800만원가장 덜 낮춰요')
+  expect(chart.closest('figure')).not.toHaveTextContent('추천')
   // 범례는 서버 값을 만원으로 적을 뿐이다.
-  expect(screen.getByText(/가장 여유 있는 시작 달 9월 · 800만원/)).toBeInTheDocument()
+  expect(screen.getByText(/가장 덜 낮추는 시작 달 9월 · 800만원/)).toBeInTheDocument()
   expect(screen.getByText(/가장 빠듯한 시작 달 10월 · 0만원/)).toBeInTheDocument()
   // 두 선 그래프는 그리지 않는다.
   expect(screen.queryByRole('img', { name: /지금 그대로와/ })).toBeNull()
   expect(screen.getByText(/「인테리어」 · 200만원 · 2027년 9월부터 · 1개월/)).toBeInTheDocument()
 
   const calls = fetcher.mock.calls.length
-  fireEvent.click(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' }))
+  fireEvent.click(screen.getByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' }))
   expect(window.location.hash).toBe('#sim-pick')
   expect(fetcher.mock.calls.length).toBe(calls)
+  expect(takeChatHandoff()).toEqual(bestStart.actions[0]!.payload)
 })
 
 it('never draws a malformed start-month chart', async () => {
@@ -1074,20 +1084,21 @@ it('draws the amount limit with the existing two-line chart under its own label'
   expect(chart.querySelector('[data-series="PLAN_AT_LIMIT"]')).not.toBeNull()
   expect(chart.querySelector('[data-series="RESERVE"]')).not.toBeNull()
   expect(screen.getByText('찾은 한도 금액으로 쓸 때의 월말 잔액 (만원)')).toBeInTheDocument()
-  expect(screen.getByText(/한도 금액일 때 가장 낮은 달 9월/)).toBeInTheDocument()
+  expect(screen.getByTestId('limit-marker')).toHaveTextContent('이 금액까지 최소 잔액 위')
+  expect(chart.querySelector('[data-pin="LOWEST"]')).toHaveTextContent(/가장 빠듯한 달9월 · /)
   expect(screen.getByText(/「인건비」 · 104만원 · 2026년 10월부터 · 12개월/)).toBeInTheDocument()
 })
 
 // ── 그래프 주석의 가장 낮은 달은 계획 시작 이후에서 고른다 (Spec 2026-09-26-chat-demo-polish-2 3) ──
 
 it.each([
-  ['MONTHLY_BALANCE', 'PLAN', '이 계획의', '2026-12', '3월 2,500만원'],
-  ['AMOUNT_LIMIT', 'PLAN_AT_LIMIT', '한도 금액일 때', '2026-12', '3월 2,500만원'],
+  ['MONTHLY_BALANCE', 'PLAN', '2026-12', '3월 · 2,500만원'],
+  ['AMOUNT_LIMIT', 'PLAN_AT_LIMIT', '2026-12', '3월 · 2,500만원'],
   // 시작 달이 없거나 그래프 밖이면 전체에서 고른다.
-  ['MONTHLY_BALANCE', 'PLAN', '이 계획의', null, '10월 2,000만원'],
-  ['MONTHLY_BALANCE', 'PLAN', '이 계획의', '2028-01', '10월 2,000만원'],
-])('marks the lowest month of %s (%s, %s) from plan start %s', async (
-  kind, key, prefix, startMonth, expected,
+  ['MONTHLY_BALANCE', 'PLAN', null, '10월 · 2,000만원'],
+  ['MONTHLY_BALANCE', 'PLAN', '2028-01', '10월 · 2,000만원'],
+])('pins the tightest month of %s (%s) from plan start %s', async (
+  kind, key, startMonth, expected,
 ) => {
   // 10월(시작 전)이 전체 최저, 2027년 3월이 시작 후 최저다.
   const planValues = months.map((_, i) =>
@@ -1106,6 +1117,104 @@ it.each([
   signIn()
   await ask('12월부터 월 120만원으로 알바 한 명 뽑으면?')
 
-  await screen.findByRole('img', { name: /월별 월말 잔액/ })
-  expect(screen.getByText(`${prefix} 가장 낮은 달 ${expected}`)).toBeInTheDocument()
+  const chart = await screen.findByRole('img', { name: /월별 월말 잔액/ })
+  const pin = chart.querySelector('[data-pin="LOWEST"]')!
+  expect(within(pin as HTMLElement).getByText('가장 빠듯한 달')).toBeInTheDocument()
+  expect(within(pin as HTMLElement).getByText(expected)).toBeInTheDocument()
+})
+
+// ── 대화형 에이전트·상권 인사이트 (Spec 2026-09-27-chat-agent-and-area-insights) ──
+
+it('shows the collected conditions above each answer and checks in the slot filled this turn', async () => {
+  const asking = {
+    ...answer,
+    answer: '「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요.',
+    metrics: [],
+    collect: {
+      tool: 'WHAT_IF_SIMULATE',
+      title: '알바 채용',
+      presetId: 'hire-part-timer',
+      amount: null,
+      startMonth: null,
+      durationMonths: null,
+      missing: ['AMOUNT', 'START_MONTH'],
+    },
+  }
+  const next = {
+    ...asking,
+    answer: '언제부터 시작할지 알려 주세요.',
+    collect: { ...asking.collect, amount: 1_200_000, missing: ['START_MONTH'] },
+  }
+  let turn = 0
+  setup((path) => Response.json(path.endsWith('/context') ? context : turn++ === 0 ? asking : next))
+  await ask('알바 한 명 뽑으면?')
+  await screen.findByText(asking.answer)
+  const [first] = screen.getAllByTestId('collect-card')
+  // 카드는 답 문장보다 위에 있다.
+  expect(
+    first!.compareDocumentPosition(screen.getByText(asking.answer)) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(first!.querySelector('[data-slot="AMOUNT"]')).toHaveAttribute('data-first', 'true')
+
+  await ask('월 120만원')
+  await screen.findByText(next.answer)
+  const second = screen.getAllByTestId('collect-card')[1]!
+  expect(second.querySelector('[data-slot="AMOUNT"]')).toHaveTextContent('120만원')
+  expect(second.querySelector('[data-slot="AMOUNT"]')).toHaveClass('lfc-slot-in')
+  expect(second.querySelector('[data-slot="WHAT"]')).not.toHaveClass('lfc-slot-in')
+  expect(second.querySelector('[data-slot="START_MONTH"]')).toHaveAttribute('data-first', 'true')
+})
+
+it('adds no collected-conditions card to an answer without collect', async () => {
+  setup()
+  await ask()
+  await screen.findByText(answer.answer)
+  expect(screen.queryByTestId('collect-card')).toBeNull()
+})
+
+it('draws an area ranking answer and treats it as a drawable chart', async () => {
+  const rankingAnswer = {
+    ...answer,
+    answer: '강남구 한식음식점 22개 동 중 우리 동네는 3위예요.',
+    metrics: [
+      { ...answer.metrics[0], code: 'AREA_RANK_POSITION', label: '우리 동네 순위', value: 3, unit: 'COUNT' },
+      { ...answer.metrics[0], code: 'AREA_RANK_TOTAL', label: '같은 구 동 수', value: 22, unit: 'COUNT' },
+    ],
+    chart: {
+      kind: 'AREA_RANKING',
+      months: ['역삼2동', '대치4동', '역삼1동'],
+      series: [{ key: 'AREA_PER_STORE_SALES', label: '점포당 월평균 매출', values: [52_000_000, 45_000_000, 38_000_000] }],
+      reserve: null,
+      highlight: 2,
+    },
+    actions: whatIf.actions,
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : rankingAnswer))
+  await ask('강남구에서 우리 동네는 몇 등이야?')
+  expect(await screen.findByTestId('rank-badge')).toHaveTextContent('22개 동 중3위')
+  expect(screen.getByRole('list', { name: '동네별 점포당 월평균 매출 순위' })).toBeInTheDocument()
+  // 수치 표의 순위도 "3개" 가 아니라 "3위" 다.
+  expect(screen.getAllByText('3위')).toHaveLength(2)
+  expect(screen.queryByText('3개')).toBeNull()
+  // 그릴 수 있는 차트이므로 서버가 보낸 버튼을 거두지 않는다.
+  expect(screen.getByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' })).toBeInTheDocument()
+})
+
+it('draws nothing for a malformed area chart and withholds the button that would lead to it', async () => {
+  const broken = {
+    ...answer,
+    chart: {
+      kind: 'AREA_TREND',
+      months: ['2025년 1분기', '2025년 2분기'],
+      series: [{ key: 'AREA_PER_STORE_SALES', label: '동네', values: [1, 2] }],
+      reserve: null,
+      highlight: null,
+    },
+    actions: whatIf.actions,
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : broken))
+  await ask('동네 추세랑 비교해줘')
+  await screen.findByText(answer.answer)
+  expect(screen.queryByRole('img', { name: /분기별/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: '이 조건 그대로 시뮬레이션 열기' })).toBeNull()
 })

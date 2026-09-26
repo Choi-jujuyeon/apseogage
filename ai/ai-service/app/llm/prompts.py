@@ -543,6 +543,45 @@ _LIMIT_GUIDE = (
     "달은 '2027년 8월'처럼 연·월로만 쓰고 '2027-08-01' 같은 표기는 쓰지 마십시오."
 )
 
+#: 상권 인사이트 답변 지시 (Spec 2026-09-27-chat-agent-and-area-insights).
+#:
+#: 순위·평균·중앙값·변화율·Top 5 는 서버가 확정했다. 모델은 지표 값만 인용한다. 순위·동 수·점포 수는 건수(COUNT)
+#: 지표라 목록에 "○건" 으로 보이는데, 문장에는 "○등"·"○개 동"·"○곳" 으로 쓰게 한다 — 사장님 말이 그렇다.
+#: "가장 ~" 같은 최상급은 서버가 순위를 매긴 지표(1위 동·1위 후보)에만 쓴다.
+_AREA_RANK_GUIDE = (
+    "이 질문은 우리 동네가 같은 구·같은 업종 동네들 중 점포당 월평균 매출이 몇 등인지입니다. 서버가 순위·동 수·"
+    "1위 동·구 평균을 이미 계산했습니다. **2~3문장으로**, 첫 문장이 바로 답입니다 "
+    "(예: '강남구 한식음식점 ○개 동 중 우리 동네(○○동)는 점포당 월평균 매출 ○등이에요'). "
+    "순위와 동 수는 AREA_RANK_POSITION·AREA_RANK_TOTAL 값을 '○등'·'○개 동'으로 쓰고 '건'을 붙이지 마십시오. "
+    "둘째 문장에서 우리 동네 점포당 월평균(AREA_RANK_OUR_PER_STORE)을 구 평균(AREA_RANK_GU_AVERAGE)이나 "
+    "1위 동(AREA_RANK_TOP_PER_STORE)과 함께 목록 값 그대로 말하십시오. "
+    "'가장 높은'·'1위'는 AREA_RANK_TOP_PER_STORE 의 동에만 쓰십시오. 순위를 직접 세거나 차이·비율을 계산하지 마십시오. "
+    "이것은 동네별 점포 평균의 순위입니다 — 우리 가게가 몇 등이라고 말하지 마십시오. '~예요/~어요' 말투로 쓰십시오."
+)
+
+_AREA_TREND_GUIDE = (
+    "이 질문은 우리 동네 같은 업종 시장과 우리 가게의 분기별 흐름 비교입니다. 서버가 분기별 값과 첫 분기에서 "
+    "마지막 분기까지의 변화율을 계산했습니다. **2~3문장으로**, 첫 문장이 바로 답입니다: 동네 점포당 월평균의 변화율"
+    "(AREA_TREND_AREA_CHANGE)과 우리 가게 월평균의 변화율(AREA_TREND_STORE_CHANGE)을 함께 말하십시오 "
+    "(예: '2025년 2분기부터 2026년 1분기까지 동네 점포당 월평균은 ○% 늘었고 우리 가게는 ○% 줄었어요'). "
+    "늘었는지 줄었는지는 지표 이름의 '늘어난 비율'·'줄어든 비율'을 따르고, 값에 +/- 부호를 붙이지 마십시오. "
+    "둘째 문장에서 마지막 분기의 두 값(AREA_TREND_AREA_LAST·AREA_TREND_STORE_LAST)을 목록 값 그대로 말하십시오. "
+    "분기는 '2025년 2분기'처럼 쓰고 몇 월로 바꾸지 마십시오. 두 변화율의 차이·배수를 계산하지 마십시오. "
+    "'가장' 같은 최상급을 쓰지 마십시오. '~예요/~어요' 말투로 쓰십시오."
+)
+
+_AREA_EXPANSION_GUIDE = (
+    "이 질문은 2호점 후보 비교입니다. 서버가 서울 같은 업종 동네 중 점포 수가 중앙값 이하(경쟁이 덜한)이면서 "
+    "점포당 월평균 매출이 높은 순으로 최대 5곳을 골랐습니다. **2~3문장으로**, 첫 문장이 바로 답입니다: "
+    "1위 후보(AREA_EXPANSION_1_PER_STORE·AREA_EXPANSION_1_STORE_COUNT)의 동네 이름과 점포당 월평균 매출·경쟁 점포 수를 "
+    "말하십시오. 이어서 2~3위 후보를 짧게 말하고 우리 동네 점포당 월평균(AREA_EXPANSION_OUR_PER_STORE)과 견주십시오. "
+    "점포 수는 '○곳'으로 쓰고 '건'을 붙이지 마십시오. "
+    "**매출과 경쟁 점포 수 두 가지만 비교한 순위라는 것을 한 문장으로 반드시 밝히십시오** — 임대료·유동인구는 보지 "
+    "않았습니다. 이것은 추천이 아니라 비교입니다: '여기에 내세요', '추천해요', '정답이에요'처럼 권하거나 단정하지 마십시오. "
+    "'가장'은 1위 후보에만 쓰십시오. 금액은 목록 값 그대로 쓰고 차이·비율을 계산하지 마십시오. "
+    "'~예요/~어요' 말투로 쓰십시오."
+)
+
 #: 연·월로만 말하는 시점의 지표 접두어 — 가정 계산 계열은 모두 월 단위다 (Spec 2026-09-26-chat-demo-polish-2 4).
 _MONTH_TIMEPOINT_PREFIXES = ("WHAT_IF_", "BEST_START_", "LIMIT_")
 
@@ -649,6 +688,12 @@ def narrative_user_message(payload: dict[str, Any]) -> str:
     if purpose == "CHAT_ANSWER" and any(c.startswith("LIMIT_") for c in codes):
         lines.append(_LIMIT_GUIDE)
         lines.append("")
+    # 상권 순위·추세·2호점 (Spec 2026-09-27-chat-agent-and-area-insights).
+    for prefix, guide in (("AREA_RANK_", _AREA_RANK_GUIDE), ("AREA_TREND_", _AREA_TREND_GUIDE),
+                          ("AREA_EXPANSION_", _AREA_EXPANSION_GUIDE)):
+        if purpose == "CHAT_ANSWER" and any(c.startswith(prefix) for c in codes):
+            lines.append(guide)
+            lines.append("")
 
     lines.append("인용 가능한 수치 (이 값을 그대로 쓰십시오):")
     for metric in payload.get("metrics") or []:
@@ -1055,6 +1100,16 @@ TOOL_PLAN_SYSTEM = """당신은 사용자 질문에 답하기 위해 어떤 조�
      이유·알림을 물으면 ALERT_READ를 고르십시오. 매출 수치도 필요하면 STORE_FINANCIAL_READ를 함께 고릅니다.
    - "계획대로 가면 안전해?", "언제가 제일 빠듯해?"처럼 저장한 계획의 위험·시점을 물으면
      SIMULATION_RESULT_READ를 고르십시오.
+9. **동네 상권 질문은 목적에 맞는 조회 하나를 고르십시오** (목록에 있을 때). 네 조회 모두 파라미터가
+   없습니다(COMMERCIAL_AREA_READ만 metric) — 동네·업종은 서버가 사업장 설정에서 정합니다.
+   - "우리 동네 몇 등이야?", "구에서 순위가 어때?", "등수"처럼 **동네 순위**를 물으면 COMMERCIAL_AREA_RANKING.
+   - "동네 시장 추세", "동네 흐름이 어때?", "동네 시장이랑 우리 가게 추세 비교해줘"처럼 **분기별 흐름·추세**나
+     우리 가게와의 흐름 비교를 물으면 COMMERCIAL_AREA_TREND. 우리 가게 매출은 서버가 함께 읽으므로
+     STORE_FINANCIAL_READ를 따로 고르지 마십시오.
+   - "2호점 어디에 내면 좋아?", "확장하려면 어디가 나아?", "새 매장 어디에 낼까?"처럼 **2호점·확장·새 매장 위치**를
+     물으면 COMMERCIAL_AREA_EXPANSION.
+   - "우리 동네 같은 업종 평균이랑 비교하면 어때?", "동네 평균 매출은?"처럼 **단순한 동네 평균** 질문은
+     기존 COMMERCIAL_AREA_READ입니다 (내 가게와 견주려면 STORE_FINANCIAL_READ도 함께).
 
 당신은 조회를 **제안**할 뿐이고 실행하지 않습니다. 서버가 검증한 뒤 실행합니다."""
 

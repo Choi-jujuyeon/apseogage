@@ -93,9 +93,12 @@ class FollowUpFilterTest {
 		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.ALERT_READ, Map.of("alerts", List.of()))),
 				available(CapabilityCode.STORE_FINANCIAL_READ, CapabilityCode.ALERT_READ), List.of()))
 				.containsExactly("이번 달 남는 돈은 평소보다 어때?");
-		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.COMMERCIAL_AREA_READ, Map.of("storeCount", 3))),
+		// 상권 답변 뒤에는 순위·추세·2호점 질문 (Spec 2026-09-27-chat-agent-and-area-insights).
+		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.COMMERCIAL_AREA_READ,
+						Map.of("storeCount", 3, "adminDongCode", "11680640", "serviceIndustryName", "한식음식점"))),
 				available(CapabilityCode.STORE_FINANCIAL_READ, CapabilityCode.COMMERCIAL_AREA_READ), List.of()))
-				.containsExactly("우리 가게 올해 제일 잘 된 달은?");
+				.containsExactly("강남구에서 우리 동네는 몇 등이야?", "동네 한식 시장이랑 우리 가게 추세 비교해줘",
+						"2호점 내면 어디가 좋아?");
 	}
 
 	@Test

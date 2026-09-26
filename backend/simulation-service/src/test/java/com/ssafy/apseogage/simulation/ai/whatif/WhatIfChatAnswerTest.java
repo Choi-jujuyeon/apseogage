@@ -285,6 +285,14 @@ class WhatIfChatAnswerTest {
 		// 이어서 물어보기는 서버 템플릿 — 같은 계획으로 최적 시작 달·한도를 묻는다 (Spec 5).
 		assertThat(answer.followUpQuestions())
 				.containsExactly("알바 채용은 언제 시작하는 게 제일 좋아?", "알바 채용은 매달 얼마까지 괜찮아?");
+		// 계산 완료 턴에도 모은 조건이 실린다. 기간은 말하지 않아 서버가 가정했으므로 비운다 (Spec 2026-09-27).
+		assertThat(answer.collect()).isNotNull().satisfies(c -> {
+			assertThat(c.tool()).isEqualTo("WHAT_IF_SIMULATE");
+			assertThat(c.amount()).isEqualTo(1_200_000L);
+			assertThat(c.startMonth()).isEqualTo("2026-12");
+			assertThat(c.durationMonths()).isNull();
+			assertThat(c.missing()).isEmpty();
+		});
 	}
 
 	@Test
@@ -300,14 +308,24 @@ class WhatIfChatAnswerTest {
 	}
 
 	@Test
-	@DisplayName("금액·시작 달이 모두 빠지면 둘 다 묻는다")
+	@DisplayName("금액·시작 달이 모두 빠지면 금액부터 하나씩 묻고, 모은 조건에 빠진 둘을 싣는다")
 	void asksForBoth() {
 		ChatAnswer answer = ask(new ScriptedPlanner("presetId", "hire-part-timer"), new QuotingNarrator(null),
 				"알바 한 명 더 뽑으면 어때?");
 
-		assertThat(answer.answer()).isEqualTo("「알바 채용」 계획을 계산하려면 한 달에 드는 금액과 시작하는 달을 알려 주세요. "
-				+ "금액은 짐작해서 넣지 않아요. 예: '12월부터 월 ○○만원이면?'");
+		// 한 번에 하나씩 (Spec 2026-09-27-chat-agent-and-area-insights).
+		assertThat(answer.answer()).isEqualTo("「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요. "
+				+ "금액은 짐작해서 넣지 않아요. 예: '월 ○○만원이면?'");
 		assertThat(answer.actions()).isEmpty();
+		assertThat(answer.collect()).isNotNull().satisfies(c -> {
+			assertThat(c.tool()).isEqualTo("WHAT_IF_SIMULATE");
+			assertThat(c.presetId()).isEqualTo("hire-part-timer");
+			assertThat(c.title()).isEqualTo("알바 채용");
+			assertThat(c.amount()).as("말하지 않은 금액은 짐작하지 않는다").isNull();
+			assertThat(c.startMonth()).isNull();
+			assertThat(c.durationMonths()).isNull();
+			assertThat(c.missing()).containsExactly("AMOUNT", "START_MONTH");
+		});
 	}
 
 	@Test

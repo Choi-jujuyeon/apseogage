@@ -64,6 +64,22 @@ public record CommercialAreaStat(
 	}
 
 	/**
+	 * 점포당 월평균 매출을 <b>반올림</b>한 값 — 상권 인사이트(순위·추세·2호점)가 쓴다
+	 * (Spec 2026-09-27-chat-agent-and-area-insights "정수 반올림").
+	 *
+	 * <p>점포수가 0이거나 없으면 {@code null} 이다 — {@link #averageMonthlySales()} 와 같은 이유.
+	 */
+	public Long roundedMonthlySalesPerStore() {
+		if (storeCount == null || storeCount <= 0) {
+			return null;
+		}
+		return java.math.BigDecimal.valueOf(totalSalesAmount)
+				.divide(java.math.BigDecimal.valueOf((long) storeCount * YearQuarter.MONTHS_PER_QUARTER),
+						0, java.math.RoundingMode.HALF_UP)
+				.longValueExact();
+	}
+
+	/**
 	 * 점포수 기준 분기가 매출 기준 분기와 다른가.
 	 *
 	 * <p>다르면 평균의 분자와 분모가 다른 시점이다. 숨기지 않고 답변의

@@ -117,39 +117,74 @@ public final class AiPublicContract {
 			@Schema(types = {"string", "null"}) String notice,
 			long elapsedMs,
 			@Schema(implementation = Object.class, anyOf = {ChatChart.class, NullValue.class},
-					description = "가정 계산의 그래프. 가정 계산·시작 달 비교·한도 찾기 답변에만 있다")
+					description = "그래프. 가정 계산·시작 달 비교·한도 찾기·상권 순위·추세·2호점 답변에만 있다")
 			ChatChart chart,
 			@Schema(description = "답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다")
 			List<ChatAction> actions,
 			@Schema(description = "답변 아래 이동 버튼. 계획 결과가 근거면 그 결과로 간다. "
 					+ "경로는 화면이 만든다 — 서버는 종류와 공개 ID 만 준다. 없으면 빈 배열.")
-			List<ChatLink> links) {
+			List<ChatLink> links,
+			@Schema(implementation = Object.class, anyOf = {ChatCollect.class, NullValue.class},
+					description = "가정 계산(WHAT_IF_SIMULATE·BEST_START·LIMIT) 턴에서 모은 조건. 되묻기·계산 완료 턴에만 있고 "
+							+ "그 밖에는 null (Spec 2026-09-27-chat-agent-and-area-insights)")
+			ChatCollect collect) {
 	}
 
 	/**
-	 * 가정 계산의 월말 잔액 그래프 (Spec 2026-09-26-ai-chat-demo-upgrade §E).
+	 * 답변 그래프 — 가정 계산의 월말 잔액 (Spec 2026-09-26-ai-chat-demo-upgrade §E) ·
+	 * 상권 인사이트 (Spec 2026-09-27-chat-agent-and-area-insights).
 	 *
-	 * <p>값은 전부 Engine 결과다. 문장이 검증에 실패해 폐기돼도 그래프는 남는다.
+	 * <p>값은 전부 Engine·Tool 결과다. 문장이 검증에 실패해 폐기돼도 그래프는 남는다.
 	 */
-	@Schema(name = "AiChatChart", requiredProperties = {"kind", "months", "series", "reserve"},
+	@Schema(name = "AiChatChart", requiredProperties = {"kind", "months", "series", "reserve", "highlight"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatChart(
-			@Schema(allowableValues = {"MONTHLY_BALANCE", "START_MONTH_COMPARISON", "AMOUNT_LIMIT"},
+			@Schema(allowableValues = {"MONTHLY_BALANCE", "START_MONTH_COMPARISON", "AMOUNT_LIMIT",
+					"AREA_RANKING", "AREA_TREND", "AREA_EXPANSION"},
 					description = "MONTHLY_BALANCE·AMOUNT_LIMIT: 월말 잔액 선. START_MONTH_COMPARISON: 시작 달별 막대 "
-							+ "(Spec 2026-09-26-chat-explore-tools)") String kind,
-			@Schema(description = "YYYY-MM. 선 그래프는 12개, START_MONTH_COMPARISON 은 계산한 시작 달(12개 이하)")
+							+ "(Spec 2026-09-26-chat-explore-tools). AREA_RANKING: 같은 구 동네 점포당 월평균 매출 순위 막대. "
+							+ "AREA_TREND: 분기별 동네 점포당 월평균 vs 우리 가게 월평균 두 선. AREA_EXPANSION: 2호점 비교 후보 + "
+							+ "마지막 칸 우리 동네 (Spec 2026-09-27-chat-agent-and-area-insights)") String kind,
+			@Schema(description = "x축 라벨. 가정 계산은 YYYY-MM(선 그래프 12개, START_MONTH_COMPARISON 은 12개 이하). "
+					+ "AREA_* 는 동 이름('역삼1동')·분기('2025년 1분기')·후보('마포구 서교동', 마지막 '우리 동네 역삼1동')")
 			List<String> months,
 			List<ChatChartSeries> series,
-			@Schema(types = {"integer", "null"}, format = "int64", description = "최소 유지 잔액 선. 모르면 null")
-			Long reserve) {
+			@Schema(types = {"integer", "null"}, format = "int64",
+					description = "최소 유지 잔액 선. 모르면 null. AREA_* 는 항상 null")
+			Long reserve,
+			@Schema(types = {"integer", "null"}, format = "int32",
+					description = "months 에서 강조할 칸 인덱스(우리 동네). 없으면 null — 가정 계산·AREA_TREND 는 null")
+			Integer highlight) {
 	}
 
 	@Schema(name = "AiChatChartSeries", requiredProperties = {"key", "label", "values"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatChartSeries(
-			@Schema(allowableValues = {"BASELINE", "PLAN", "PLAN_MIN_BY_START", "PLAN_AT_LIMIT"}) String key,
+			@Schema(allowableValues = {"BASELINE", "PLAN", "PLAN_MIN_BY_START", "PLAN_AT_LIMIT",
+					"AREA_PER_STORE_SALES", "STORE_MONTHLY_SALES", "AREA_STORE_COUNT"}) String key,
 			String label,
-			@Schema(description = "months 와 같은 길이의 월말 잔액(원)") List<Long> values) {
+			@Schema(description = "months 와 같은 길이의 값. 월말 잔액·AREA_PER_STORE_SALES(점포당 월평균 매출)·"
+					+ "STORE_MONTHLY_SALES(우리 가게 월평균 매출)는 원, AREA_STORE_COUNT(경쟁 점포 수)는 개") List<Long> values) {
+	}
+
+	/**
+	 * 대화로 모은 계획 조건 (Spec 2026-09-27-chat-agent-and-area-insights).
+	 *
+	 * <p>사장님이 말한(가드를 통과한) 값만 담긴다. 서버가 찾거나 가정한 값(한도 금액·최적 시작 달 등)은 null 이다.
+	 */
+	@Schema(name = "AiChatCollect",
+			requiredProperties = {"tool", "title", "presetId", "amount", "startMonth", "durationMonths", "missing"},
+			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+	public record ChatCollect(
+			@Schema(allowableValues = {"WHAT_IF_SIMULATE", "WHAT_IF_BEST_START", "WHAT_IF_LIMIT"}) String tool,
+			@Schema(types = {"string", "null"}) String title,
+			@Schema(types = {"string", "null"}) String presetId,
+			@Schema(types = {"integer", "null"}, format = "int64", description = "원. 반복 계획이면 한 달 금액") Long amount,
+			@Schema(types = {"string", "null"}, description = "YYYY-MM") String startMonth,
+			@Schema(types = {"integer", "null"}, format = "int32") Integer durationMonths,
+			@ArraySchema(schema = @Schema(allowableValues = {"WHAT", "AMOUNT", "START_MONTH"}),
+					arraySchema = @Schema(description = "그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열"))
+			List<String> missing) {
 	}
 
 	@Schema(name = "AiChatAction", requiredProperties = {"type", "label", "payload"},

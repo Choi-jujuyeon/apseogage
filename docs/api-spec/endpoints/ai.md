@@ -1957,11 +1957,13 @@ GET .../simulation-results/{simulationResultId}
 | followUpQuestions | 후속 질문 | array&lt;string&gt; |
 | notice | 폐기 시 안내 문구. 정상이면 null | string |
 | elapsedMs | 서버 처리 시간. 응답 예산 관측용 | number |
-| chart | **선택.** 가정 계산의 월말 잔액 그래프. 가정 계산 답변이 아니면 null (아래 "말로 하는 시뮬레이션") | object \| null |
-| chart.kind | `MONTHLY_BALANCE`(가정 계산) / `START_MONTH_COMPARISON`(시작 달 비교) / `AMOUNT_LIMIT`(한도 찾기) — Spec `2026-09-26-chat-explore-tools` | enum |
-| chart.months | `YYYY-MM`. 선 그래프(`MONTHLY_BALANCE`·`AMOUNT_LIMIT`)는 12개, `START_MONTH_COMPARISON`은 **계산한 시작 달**(12개 이하) | array&lt;string&gt; |
-| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획) / `PLAN_MIN_BY_START`(시작 달별 가장 적은 월말 잔액) / `PLAN_AT_LIMIT`(찾은 한도 금액 적용). `values`는 `months`와 같은 길이의 원 정수 | array&lt;object&gt; |
-| chart.reserve | 최소 유지 잔액 선(원). 모르면 null | number \| null |
+| chart | **선택.** 그래프. 가정 계산·상권 인사이트 답변이 아니면 null (아래 "말로 하는 시뮬레이션"·"상권 인사이트") | object \| null |
+| chart.kind | `MONTHLY_BALANCE`(가정 계산) / `START_MONTH_COMPARISON`(시작 달 비교) / `AMOUNT_LIMIT`(한도 찾기) — Spec `2026-09-26-chat-explore-tools`. `AREA_RANKING`(동네 순위) / `AREA_TREND`(동네 vs 우리 가게 추세) / `AREA_EXPANSION`(2호점 비교) — Spec `2026-09-27-chat-agent-and-area-insights` | enum |
+| chart.months | x축 라벨. 가정 계산은 `YYYY-MM` — 선 그래프(`MONTHLY_BALANCE`·`AMOUNT_LIMIT`)는 12개, `START_MONTH_COMPARISON`은 **계산한 시작 달**(12개 이하). `AREA_*`는 동 이름("역삼1동")·분기("2025년 1분기")·후보("마포구 서교동", 마지막 "우리 동네 역삼1동") | array&lt;string&gt; |
+| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획) / `PLAN_MIN_BY_START`(시작 달별 가장 적은 월말 잔액) / `PLAN_AT_LIMIT`(찾은 한도 금액 적용) / `AREA_PER_STORE_SALES`(점포당 월평균 매출, 원) / `STORE_MONTHLY_SALES`(우리 가게 월평균 매출, 원) / `AREA_STORE_COUNT`(경쟁 점포 수, **개 — 원 아님**). `values`는 `months`와 같은 길이의 정수 | array&lt;object&gt; |
+| chart.reserve | 최소 유지 잔액 선(원). 모르면 null. `AREA_*`는 항상 null | number \| null |
+| chart.highlight | `months`에서 강조할 칸 인덱스(우리 동네). 없으면 null — 가정 계산·`AREA_TREND`는 null | number \| null |
+| collect | **선택.** 가정 계산(`WHAT_IF_SIMULATE`·`WHAT_IF_BEST_START`·`WHAT_IF_LIMIT`) 턴에서 모은 조건 `{tool, title, presetId, amount, startMonth, durationMonths, missing}`. 되묻기·계산 완료 턴에만 있고 그 밖에는 null (아래 "대화로 조건 모으기") | object \| null |
 | actions | **선택.** 답변 아래 버튼. 없으면 빈 배열 | array&lt;object&gt; |
 | actions[].type / label | `OPEN_SIMULATION` / 버튼 문구 | enum / string |
 | actions[].payload | 사장님이 말한 카드 초안 `{presetId, title, amount, startMonth, durationMonths}`. 모르는 값은 null | object |
@@ -2153,6 +2155,61 @@ GET .../simulation-results/{simulationResultId}
   "actions": [{ "type": "OPEN_SIMULATION", "label": "이 계획으로 시뮬레이션 열기",
     "payload": { "presetId": null, "title": "인건비", "amount": 1040000, "startMonth": "2026-03", "durationMonths": 12 } }]
 }
+```
+
+#### 대화로 조건 모으기 — `collect` (Spec `2026-09-27-chat-agent-and-area-insights`)
+
+가정 계산 턴(되묻기 `NEEDS_INPUT`·계산 완료 `COMPUTED`)에는 지금까지 모은 조건을 `collect`로 싣는다. 화면의 "모은 조건" 카드가 이것으로 그려진다.
+
+- 값은 **가드를 통과한(사장님이 말한) 값만**이다. 서버가 찾거나 가정한 값은 null — 한도 찾기의 금액, 최적 시작 달 찾기의 시작 달, 말하지 않아 가정한 시작 달·기간.
+- `missing` ⊆ `WHAT`·`AMOUNT`·`START_MONTH` — 그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열. 한도 찾기는 금액을, 시작 달 찾기는 시작 달을 요구하지 않으므로 그 값이 null 이어도 `missing`에 없다.
+- 되묻기 문장은 서버가 만들고, 빠진 게 여러 개면 **한 번에 하나씩** `WHAT → AMOUNT → START_MONTH` 순서로 묻는다.
+- 비율 카드·기간 밖·분석 미완료 등 그 밖의 안내 턴과 가정 계산이 아닌 답변은 `collect=null`.
+
+```json
+{
+  "answer": "「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요. 금액은 짐작해서 넣지 않아요. 예: '월 ○○만원이면?'",
+  "answerStatus": "VERIFIED",
+  "chart": null,
+  "collect": { "tool": "WHAT_IF_SIMULATE", "title": "알바 채용", "presetId": "hire-part-timer",
+    "amount": null, "startMonth": null, "durationMonths": null, "missing": ["AMOUNT", "START_MONTH"] }
+}
+```
+
+#### 상권 인사이트 — 순위·추세·2호점 (Spec `2026-09-27-chat-agent-and-area-insights`)
+
+내부 Tool 3개를 더했고 **공개 기능 코드는 기존 `COMMERCIAL_AREA_READ`를 그대로 쓴다** (새 코드 없음). 기준 동·업종은 사업장 상권 프로필에서만 오고, 프로필·자료가 없으면 `warnings[NO_DATA_AVAILABLE]`이다. 점포당 월평균 매출 = 분기 총매출 ÷ 점포 수 ÷ 3 (원, 반올림). 점포 수가 0·없는 동은 뺀다. **순위·평균·중앙값·변화율·Top 5는 서버가 확정한다** — AI는 고르지 않는다.
+
+| 내부 Tool | 질문 예 | `chart.kind` | 지표 |
+| --- | --- | --- | --- |
+| `COMMERCIAL_AREA_RANKING` | "강남구에서 우리 동네는 몇 등이야?" | `AREA_RANKING` — 같은 구·최신 분기 동, 점포당 월평균 내림차순, `highlight`=우리 동 | `AREA_RANK_POSITION`·`AREA_RANK_TOTAL`(건수) `AREA_RANK_OUR_PER_STORE`·`AREA_RANK_TOP_PER_STORE`·`AREA_RANK_GU_AVERAGE`(원, 구 동들의 단순 평균) |
+| `COMMERCIAL_AREA_TREND` | "동네 한식 시장이랑 우리 가게 추세 비교해줘" | `AREA_TREND` — 최근 분기(최대 6) 중 동네·가게 값이 모두 있는 완결 분기 | `AREA_TREND_AREA_CHANGE`·`AREA_TREND_STORE_CHANGE`(%, 첫→마지막. 값은 크기, 방향은 라벨의 "늘어난/줄어든") `AREA_TREND_AREA_LAST`·`AREA_TREND_STORE_LAST`(원) `AREA_TREND_QUARTERS`(건수) |
+| `COMMERCIAL_AREA_EXPANSION` | "2호점 내면 어디가 좋아?" | `AREA_EXPANSION` — 후보 최대 5곳 + 마지막 칸 우리 동네(`highlight`) | `AREA_EXPANSION_{1..5}_PER_STORE`(원) `AREA_EXPANSION_{1..5}_STORE_COUNT`(건수) `AREA_EXPANSION_OUR_PER_STORE`(원) `AREA_EXPANSION_MEDIAN_STORE_COUNT`(건수) |
+
+- **추세의 우리 가게 값**은 `FIN-I02`를 12개월 이하 구간으로 나눠 부르고 합친다. 분기 월평균은 세 달 모두 POS 매출이 있으면 POS 기준, 아니면 입금 기준. 0원 달·진행 중인 달이 있는 분기는 쓰지 않는다. 완결 분기가 2개 미만이면 자료 없음. 우리 가게 값의 출처는 `STORE`(내 가게 금융 데이터)로 따로 가리킨다.
+- **2호점 후보**: 서울 전체·같은 업종·최신 분기에서 우리 동 제외, 점포 수 3 이상, 점포 수가 그 업종 서울 동들의 중앙값(아래쪽 중앙값) 이하. 점포당 월평균 내림차순 Top 5. `limitations`에 "매출과 경쟁 점포 수만 본 순위예요. 임대료·유동인구는 반영하지 않았어요." — 추천이 아니라 비교다 (FR-AI-009).
+- 출처(`sources[].region`)는 근거가 다루는 지역이다 — 순위는 구(`11680` 강남구), 2호점은 서울(`11` 서울특별시), 추세는 우리 동.
+
+```json
+{ "chart": { "kind": "AREA_RANKING", "months": ["역삼2동", "신사동", "역삼1동"],
+    "series": [{ "key": "AREA_PER_STORE_SALES", "label": "점포당 월평균 매출", "values": [40000000, 30000000, 20000000] }],
+    "reserve": null, "highlight": 2 } }
+```
+
+```json
+{ "chart": { "kind": "AREA_TREND", "months": ["2025년 2분기", "2025년 3분기", "2025년 4분기", "2026년 1분기"],
+    "series": [
+      { "key": "AREA_PER_STORE_SALES", "label": "점포당 월평균 매출", "values": [11000000, 12000000, 13000000, 14000000] },
+      { "key": "STORE_MONTHLY_SALES", "label": "우리 가게 월평균 매출", "values": [30000000, 32000000, 32000000, 33000000] }
+    ], "reserve": null, "highlight": null } }
+```
+
+```json
+{ "chart": { "kind": "AREA_EXPANSION", "months": ["성동구 성수1가1동", "마포구 합정동", "관악구 보라매동", "구로구 구로1동", "송파구 잠실2동", "우리 동네 역삼1동"],
+    "series": [
+      { "key": "AREA_PER_STORE_SALES", "label": "점포당 월평균 매출", "values": [50000000, 25000000, 18000000, 15000000, 12000000, 20000000] },
+      { "key": "AREA_STORE_COUNT", "label": "경쟁 점포 수", "values": [3, 4, 4, 3, 4, 4] }
+    ], "reserve": null, "highlight": 5 } }
 ```
 
 ### 4. 오류 계약

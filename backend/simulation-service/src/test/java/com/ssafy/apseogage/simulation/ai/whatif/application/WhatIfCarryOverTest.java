@@ -185,10 +185,11 @@ class WhatIfCarryOverTest {
 		}
 
 		@Test
+		@DisplayName("둘 다 빠지면 한 번에 하나씩 — 금액부터 묻는다 (Spec 2026-09-27-chat-agent-and-area-insights)")
 		void both() {
 			assertThat(ask(true, "AMOUNT", "START_MONTH"))
-					.isEqualTo("「알바 채용」 계획을 계산하려면 한 달에 드는 금액과 시작하는 달을 알려 주세요. "
-							+ "금액은 짐작해서 넣지 않아요. 예: '12월부터 월 ○○만원이면?'");
+					.isEqualTo("「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요. "
+							+ "금액은 짐작해서 넣지 않아요. 예: '월 ○○만원이면?'");
 		}
 	}
 

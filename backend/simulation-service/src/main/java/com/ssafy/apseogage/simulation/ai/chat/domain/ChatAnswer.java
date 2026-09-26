@@ -5,6 +5,7 @@ import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
 import com.ssafy.apseogage.simulation.ai.whatif.domain.AnswerAction;
 import com.ssafy.apseogage.simulation.ai.whatif.domain.BalanceChart;
+import com.ssafy.apseogage.simulation.ai.whatif.domain.CollectedPlan;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,6 +36,7 @@ import java.util.Set;
  * @param chart             가정 계산의 월말 잔액 그래프 (Spec 2026-09-26 §E). 없으면 {@code null}.
  *                          <b>문장이 폐기돼도 남는다</b> — 값이 전부 Engine 결과다
  * @param actions           답변 아래 버튼. 화면 이동뿐이다 (FR-AI-020)
+ * @param collect           가정 계산 턴에서 모은 조건 (Spec 2026-09-27-chat-agent-and-area-insights). 없으면 {@code null}
  */
 public record ChatAnswer(
 		AnswerStatus status,
@@ -49,7 +51,8 @@ public record ChatAnswer(
 		Map<String, List<String>> metricSources,
 		Set<String> citedMetricCodes,
 		BalanceChart chart,
-		List<AnswerAction> actions) {
+		List<AnswerAction> actions,
+		CollectedPlan collect) {
 
 	/** 그래프·버튼이 없는 답변. 기존 팩터리가 쓴다. */
 	public ChatAnswer(AnswerStatus status, String answer, List<SummaryMetric> metrics,
@@ -57,7 +60,7 @@ public record ChatAnswer(
 			List<String> limitations, List<String> followUpQuestions, String notice,
 			Map<String, List<String>> metricSources, Set<String> citedMetricCodes) {
 		this(status, answer, metrics, sources, basis, warnings, limitations, followUpQuestions, notice,
-				metricSources, citedMetricCodes, null, List.of());
+				metricSources, citedMetricCodes, null, List.of(), null);
 	}
 
 	public ChatAnswer {
@@ -94,7 +97,7 @@ public record ChatAnswer(
 		merged.addAll(limitations);
 		return new ChatAnswer(status, answer, metrics, sources, basis,
 				warnings, List.copyOf(merged), followUpQuestions, notice,
-				metricSources, citedMetricCodes, chart, actions);
+				metricSources, citedMetricCodes, chart, actions, collect);
 	}
 
 	/**
@@ -107,7 +110,7 @@ public record ChatAnswer(
 			Map<String, List<String>> sourcesByMetric, Set<String> cited) {
 
 		return new ChatAnswer(status, answer, metrics, sources, basis,
-				warnings, limitations, followUpQuestions, notice, sourcesByMetric, cited, chart, actions);
+				warnings, limitations, followUpQuestions, notice, sourcesByMetric, cited, chart, actions, collect);
 	}
 
 	/**
@@ -117,7 +120,19 @@ public record ChatAnswer(
 	 */
 	public ChatAnswer withWhatIf(BalanceChart balanceChart, List<AnswerAction> buttons) {
 		return new ChatAnswer(status, answer, metrics, sources, basis, warnings, limitations,
-				followUpQuestions, notice, metricSources, citedMetricCodes, balanceChart, buttons);
+				followUpQuestions, notice, metricSources, citedMetricCodes, balanceChart, buttons, collect);
+	}
+
+	/** 상권 인사이트 그래프를 붙인다 (Spec 2026-09-27-chat-agent-and-area-insights). 버튼은 그대로 둔다. */
+	public ChatAnswer withChart(BalanceChart areaChart) {
+		return new ChatAnswer(status, answer, metrics, sources, basis, warnings, limitations,
+				followUpQuestions, notice, metricSources, citedMetricCodes, areaChart, actions, collect);
+	}
+
+	/** 가정 계산 턴에서 모은 조건을 붙인다 (Spec 2026-09-27-chat-agent-and-area-insights). */
+	public ChatAnswer withCollect(CollectedPlan collected) {
+		return new ChatAnswer(status, answer, metrics, sources, basis, warnings, limitations,
+				followUpQuestions, notice, metricSources, citedMetricCodes, chart, actions, collected);
 	}
 
 	/**
@@ -127,7 +142,7 @@ public record ChatAnswer(
 	 */
 	public ChatAnswer withFollowUps(List<String> questions) {
 		return new ChatAnswer(status, answer, metrics, sources, basis, warnings, limitations,
-				questions, notice, metricSources, citedMetricCodes, chart, actions);
+				questions, notice, metricSources, citedMetricCodes, chart, actions, collect);
 	}
 
 	/** 검증을 통과한 답변. */

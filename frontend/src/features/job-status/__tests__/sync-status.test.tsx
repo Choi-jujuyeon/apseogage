@@ -450,3 +450,9 @@ it('진행 중에는 단계 설명을 그대로 보인다', () => {
   render(<SyncView state={{job: snapshot()} as never} />)
   expect(screen.getByText('연결한 POS의 자료')).toBeInTheDocument()
 })
+
+it('단계 이름과 건수가 없으면 진행 중 설명 줄을 두지 않는다', () => {
+  render(<SyncView state={{job: snapshot({currentStepLabel: '', count: null, steps: []})} as never} />)
+  expect(screen.queryByText(/현재 단계 확인 중/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/저장된 자료로 분석 만들기/)).not.toBeInTheDocument()
+})

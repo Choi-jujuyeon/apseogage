@@ -234,13 +234,14 @@ export function SyncView({
             </strong>
           </div>
         )}
-        {running && (
+        {/* 단계 이름도 건수도 없으면 줄을 두지 않는다 — "확인 중" 같은 빈 문구만 남는다. */}
+        {running && (job.currentStepLabel || validProcessed(count)) && (
           <p>
-            {job.currentStepLabel || '현재 단계 확인 중'}
+            {job.currentStepLabel}
             {validProcessed(count) && (
               <>
-                {' '}
-                · {count!.processed!.toLocaleString('ko-KR')}
+                {job.currentStepLabel ? ' · ' : ''}
+                {count!.processed!.toLocaleString('ko-KR')}
                 {percent !== null && ` / ${count!.total!.toLocaleString('ko-KR')}`}
                 {count!.unitLabel}
               </>
