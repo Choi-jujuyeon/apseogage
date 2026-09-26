@@ -44,7 +44,11 @@ public final class AiPublicContract {
 			@Schema(types = {"string", "null"}) String scenarioId,
 			Boolean allowExternalSources,
 			ChatQuestionBasis expectedBasis,
-			@ArraySchema(maxItems = 10) List<ChatTurn> history) {
+			@ArraySchema(maxItems = 10) List<ChatTurn> history,
+			@ArraySchema(maxItems = 5, arraySchema = @Schema(description =
+					"직전 답변이 모은 가정 계산 계획들(collect.items 의 값). 서버가 이번 호출과 합쳐 바구니를 잇는다 — "
+							+ "금액·시작 달은 서버가 다시 사장님 말로 거른다 (Spec 2026-09-27-chat-plan-basket)"))
+			List<ChatActionPayloadItem> plan) {
 	}
 
 	@Schema(name = "AiChatQuestionBasis", requiredProperties = {"twinVersion"},

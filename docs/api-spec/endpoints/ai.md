@@ -1891,6 +1891,8 @@ GET .../simulation-results/{simulationResultId}
 | history | 이전 대화 맥락. 최근 **10턴**·총 **4,000자** 이내로 클라이언트가 보낸다 | array&lt;object&gt; | X |
 | history[].role | `USER` 또는 `ASSISTANT` | enum | O |
 | history[].content | 해당 턴의 텍스트 | string | O |
+| plan | 직전 답변의 가정 계산 계획 바구니(`collect.items` 값 그대로, 최대 5). 서버가 이번 가정 계산 호출과 합친다 — 바구니의 한 계획 값만 답하면 그 계획만 갱신하고 나머지는 유지, "같이·추가" 면 더한다. 금액·시작 달은 서버가 다시 사장님 말로 거른다 (Spec 2026-09-27-chat-plan-basket) | array&lt;object&gt; | X |
+| plan[].presetId · title · amount · startMonth · durationMonths | 계획 원소. 모두 nullable | object | O |
 
 ```json
 {

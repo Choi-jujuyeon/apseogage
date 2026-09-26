@@ -177,15 +177,16 @@ function ScopedEditor({
   useEffect(() => {
     if (reviewSchedule) onGo('sim-when')
   }, [reviewSchedule, onGo])
-  // 넘겨받은 카드는 이어 쓰는 초안의 카드 목록에 더한다. 같은 프리셋 카드가 이미 있으면 그 카드를 쓴다.
-  // 계획이 여럿이면(바구니) 목록에 있는 카드를 전부 더하고, 없는 카드는 건너뛴다 (Spec 2026-09-27-chat-plan-basket 화면 3).
+  // "이 조건 그대로" — 넘겨받은 카드만 고른 채로 연다. 이어 쓰는 초안에 예전 카드가 남아 있어도 더하지 않는다
+  // (2026-09-27 리허설: 앞 리허설의 알바 채용이 섞여 3장이 됐다). 같은 프리셋 카드가 이미 있으면 그 카드를 쓴다.
+  // 계획이 여럿이면(바구니) 목록에 있는 카드를 전부 고르고, 없는 카드는 건너뛴다 (Spec 2026-09-27-chat-plan-basket 화면 3).
   const chatKnown = (chatPick ?? []).filter((item) => item.presetId && chatPreset?.known.has(item.presetId))
   const chatMissed = (chatPick ?? []).filter((item) => !chatKnown.includes(item))
   const chatKey = (item: ChatHandoffItem) =>
     activeCards.find((c) => c.presetId === item.presetId)?.cardId ?? item.presetId!
   const chatKeys = chatKnown.map(chatKey)
   const storedPicked = activeCards.map((c) => c.cardId)
-  const picked = input?.picked ?? [...storedPicked, ...chatKeys.filter((key) => !storedPicked.includes(key))]
+  const picked = input?.picked ?? (chatKeys.length ? chatKeys : storedPicked)
   const amounts =
     input?.amounts ??
     Object.fromEntries(

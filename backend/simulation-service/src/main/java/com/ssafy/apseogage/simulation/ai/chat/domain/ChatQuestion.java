@@ -4,6 +4,7 @@ import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -22,7 +23,11 @@ public record ChatQuestion(
 		String content,
 		Long scenarioId,
 		boolean allowExternalSources,
-		List<Turn> history) {
+		List<Turn> history,
+		List<Map<String, String>> plan) {
+
+	/** 바구니 한도 — 가정 계산이 한 번에 함께 계산하는 계획 수와 같다. */
+	public static final int MAX_PLAN_ITEMS = 5;
 
 	/** 계약이 정한 질문 길이 상한. */
 	public static final int MAX_CONTENT_LENGTH = 1_000;
@@ -35,6 +40,24 @@ public record ChatQuestion(
 
 	public ChatQuestion {
 		history = List.copyOf(Objects.requireNonNullElse(history, List.of()));
+		plan = Objects.requireNonNullElse(plan, List.<Map<String, String>>of()).stream()
+				.filter(Objects::nonNull)
+				.limit(MAX_PLAN_ITEMS)
+				.map(Map::copyOf)
+				.toList();
+	}
+
+	public ChatQuestion(String content, Long scenarioId, boolean allowExternalSources, List<Turn> history) {
+		this(content, scenarioId, allowExternalSources, history, List.of());
+	}
+
+	/**
+	 * 직전 답변이 모은 계획 바구니를 붙인다 (Spec 2026-09-27-chat-plan-basket 보완).
+	 *
+	 * <p><b>이 값도 신뢰하지 않는다.</b> 가정 계산의 금액·시작 달은 원소마다 다시 사장님 말로 거른다.
+	 */
+	public ChatQuestion withPlan(List<Map<String, String>> basket) {
+		return new ChatQuestion(content, scenarioId, allowExternalSources, history, basket);
 	}
 
 	/**

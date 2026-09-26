@@ -91,6 +91,10 @@ public final class WhatIfAnswers {
 					// 빠진 값은 이어받지 않는다 — 앞선 말의 값이 어느 계획 것인지 결정적으로 가릴 수 없어 되묻는다.
 					List<Map<String, String>> items = call.toolCode() == ToolCode.WHAT_IF_SIMULATE
 							? WhatIfItems.parse(call.parameters().get(WhatIfToolSpec.ITEMS)) : List.of();
+					if (call.toolCode() == ToolCode.WHAT_IF_SIMULATE && items.size() <= 1) {
+						items = WhatIfBasket.merge(items.size() == 1 ? items.get(0) : call.parameters(),
+								question.plan(), question.content());
+					}
 					if (items.size() > 1) {
 						// 상한+1 개까지 넘긴다 — Tool 이 상한을 넘었는지 알고 한계를 밝힌다.
 						List<Map<String, String>> screenedItems = items.stream()

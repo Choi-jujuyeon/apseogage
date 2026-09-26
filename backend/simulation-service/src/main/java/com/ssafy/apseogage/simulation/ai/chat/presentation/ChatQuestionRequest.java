@@ -16,13 +16,24 @@ import java.util.List;
  * @param allowExternalSources 이 질문에 외부 상권 자료 사용을 허용하는지
  * @param expectedBasis        사용자가 보고 있는 버전
  * @param history              이전 대화 맥락
+ * @param plan                 직전 답변이 모은 가정 계산 계획들(바구니). 없으면 비어 있다
  */
 public record ChatQuestionRequest(
 		String content,
 		String scenarioId,
 		Boolean allowExternalSources,
 		Basis expectedBasis,
-		List<Turn> history) {
+		List<Turn> history,
+		List<PlanItem> plan) {
+
+	public ChatQuestionRequest(String content, String scenarioId, Boolean allowExternalSources,
+			Basis expectedBasis, List<Turn> history) {
+		this(content, scenarioId, allowExternalSources, expectedBasis, history, null);
+	}
+
+	/** 바구니 원소 — 직전 응답 {@code collect.items} 의 값 그대로다. */
+	public record PlanItem(String presetId, String title, Long amount, String startMonth, Integer durationMonths) {
+	}
 
 	/**
 	 * 사용자가 보고 있는 버전.
@@ -53,7 +64,22 @@ public record ChatQuestionRequest(
 				history == null ? List.of() : history.stream()
 						.map(ChatQuestionRequest::turn)
 						.filter(java.util.Objects::nonNull)
+						.toList())
+				.withPlan(plan == null ? List.of() : plan.stream()
+						.filter(java.util.Objects::nonNull)
+						.map(ChatQuestionRequest::planItem)
 						.toList());
+	}
+
+	/** 가정 계산 파라미터 이름으로 옮긴다. 빈 값은 넣지 않는다. */
+	private static java.util.Map<String, String> planItem(PlanItem item) {
+		java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+		if (item.presetId() != null && !item.presetId().isBlank()) out.put("presetId", item.presetId().trim());
+		if (item.title() != null && !item.title().isBlank()) out.put("title", item.title().trim());
+		if (item.amount() != null) out.put("amount", Long.toString(item.amount()));
+		if (item.startMonth() != null && !item.startMonth().isBlank()) out.put("startMonth", item.startMonth().trim());
+		if (item.durationMonths() != null) out.put("durationMonths", Integer.toString(item.durationMonths()));
+		return out;
 	}
 
 	/**

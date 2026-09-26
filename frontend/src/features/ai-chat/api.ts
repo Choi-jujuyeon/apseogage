@@ -4,6 +4,7 @@ type Schemas = components['schemas']
 export type ChatContext = Schemas['AiQueryContextResponse']
 export type ChatAnswer = Schemas['AiChatAnswerResponse']
 export type ChatTurn = Schemas['AiChatTurn']
+export type ChatPlanItem = Schemas['AiChatActionPayloadItem']
 export type ChatQuestion = Schemas['AiChatQuestionRequest']
 export interface ChatScope {
   userId: string
