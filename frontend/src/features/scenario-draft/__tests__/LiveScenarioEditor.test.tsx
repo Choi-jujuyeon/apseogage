@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderPrototype } from '@/app/prototype/renderPrototype'
@@ -679,7 +679,7 @@ it('previews the moved month without saving, then uploads it on 결과 보기 an
           twinVersion: 3,
           monthly: Array.from({ length: 12 }, (_, i) => ({
             month: `${2026 + Math.floor((9 + i) / 12)}-${String(((9 + i) % 12) + 1).padStart(2, '0')}`,
-            endingBalance: 100000,
+            endingBalance: body.placements?.length ? 200000 : 100000,
             netCashFlow: 0,
           })),
         })
@@ -708,6 +708,7 @@ it('previews the moved month without saving, then uploads it on 결과 보기 an
     ),
   )
   expect(writes).toHaveLength(0)
+  await waitFor(() => expect(within(screen.getByRole('region', {name:'월별 예상 잔액 그래프 스크롤'})).getAllByText('20')).toHaveLength(12))
   await userEvent.click(screen.getByRole('button', { name: /결과 보기/ }))
   await userEvent.click(screen.getByRole('button', { name: '이 배치로 확정' }))
   // 올린 초안(버전 2)이 준비된 뒤 한 번 실행을 접수한다
@@ -893,4 +894,27 @@ it('automatically recovers preview and execution without adding recovery control
     expect(screen.queryByRole('button',{name:'카드 유지하고 최신 자료로 계산'})).not.toBeInTheDocument()
     expect(screen.queryByRole('button',{name:'시작 달·기간 수정'})).not.toBeInTheDocument()
   } finally { frozen.mockRestore() }
+})
+
+it('finds the latest usable basis even when the dashboard is pinned to the failed draft version', async () => {
+  const monthly = Array.from({length:12},(_,i)=>({month:`${2026+Math.floor((9+i)/12)}-${String((9+i)%12+1).padStart(2,'0')}`,endingBalance:12000,netCashFlow:0}))
+  const current = vi.spyOn(twinApi,'current').mockResolvedValue({twinVersion:6} as never)
+  const baseline = vi.spyOn(twinApi,'baseline').mockResolvedValue({twinVersion:6,baseDate:'2026-10-01',monthly} as Baseline)
+  const requests: number[] = []
+  vi.stubGlobal('fetch',vi.fn(async (input:RequestInfo|URL, init?:RequestInit)=>{
+    const url=String(input)
+    if(url.includes('?status=DRAFT')) return Response.json({content:[empty],page:{totalElements:1,totalPages:1}})
+    if(url.endsWith('/preview')) {
+      const body=JSON.parse(String(init?.body));requests.push(body.twinVersion)
+      if(body.twinVersion===3) return Response.json({code:'ENGINE_UNAVAILABLE',message:'old input',requestId:'qa'},{status:503})
+      return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:1,scenarioVersion:1,twinVersion:6,monthly})
+    }
+    return Response.json(empty,{headers:{ETag:'"1"'}})
+  }))
+  try {
+    open('sim-place',false)
+    await waitFor(()=>expect(requests).toEqual([3,6]))
+    await waitFor(()=>expect(screen.getByRole('button',{name:/결과 보기/})).toBeEnabled())
+    expect(current).toHaveBeenCalledTimes(1)
+  } finally { current.mockRestore(); baseline.mockRestore() }
 })

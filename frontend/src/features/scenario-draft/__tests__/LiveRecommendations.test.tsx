@@ -148,3 +148,35 @@ it('allows explicit auto delegation over all months while keeping the chosen can
     { card_1: { starts: [0, 2], len: 1 } },
   )
 })
+
+it('can unlock a manually dated card and search without returning to the schedule page', async () => {
+  let version = 1
+  let currentCard = {...card,locked:true,scheduleMode:'USER_SELECTED',allowedMonths:[] as string[]}
+  const patches: unknown[] = []
+  let searches = 0
+  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input)
+    if(init?.method==='PATCH') {
+      const body=JSON.parse(String(init.body)); patches.push(body)
+      currentCard={...currentCard,...body}; version++
+      return Response.json({scenarioVersion:version},{headers:{ETag:`"${version}"`}})
+    }
+    if(url.endsWith('/preview')) return Response.json({resultKind:'PREVIEW',previewStatus:'READY',inputVersion:version,scenarioVersion:version,twinVersion:3,monthly:months.map(month=>({month,endingBalance:12000,netCashFlow:1000}))})
+    if(url.endsWith('/operating-profile')) { searches++; return Response.json({optimizationId:'opt_unlock'}) }
+    if(url.includes('/optimizations/')) return Response.json({optimizationId:'opt_unlock',scenarioId:'scn_1',scenarioVersion:version,twinVersion:3,resultState:'OPTIMAL',feasible:true,plans:[{
+      planId:'k1',perspective:'KEEP_RESERVE',approval:{source:{...source,scenarioVersion:version},operatingPolicy:policy,moves:[{cardId:'card_1',scheduleMode:'AUTO_PLACED',executionMonths:[months[2]],allowedMonths:months,runDurationMonths:1}]}
+    }]})
+    if(url.includes('?status=DRAFT')) return Response.json({content:[{scenarioId:'scn_1'}],page:{totalElements:1,totalPages:1}})
+    return Response.json({scenarioId:'scn_1',name:'계획',status:'DRAFT',scenarioVersion:version,twinVersion:3,horizonMonths:12,cards:[currentCard],operatingPolicy:policy},{headers:{ETag:`"${version}"`}})
+  }))
+  renderPrototype(<LiveScenarioEditor view="sim-place" onGo={vi.fn()} scope={scope} twinVersion={3} months={months}/>)
+  const unlock=await screen.findByRole('button',{name:'광고 고정 해제'})
+  await userEvent.click(unlock)
+  const search=screen.getByRole('button',{name:'다시 최적 경우의수 찾기'})
+  expect(search).toBeEnabled()
+  await userEvent.click(search)
+  await waitFor(()=>expect(searches).toBe(1))
+  expect(patches).toEqual([{scheduleMode:'AUTO_PLACED',allowedMonths:months,executionMonths:[months[0]],locked:false}])
+  expect(await screen.findByRole('button',{name:/광고 배치 1회차 · 2026-11/})).toBeVisible()
+  expect(screen.getByRole('button',{name:/지키기형.*적용/})).toBeEnabled()
+})
