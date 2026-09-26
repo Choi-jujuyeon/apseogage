@@ -2,11 +2,20 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { ChatAnswer, ChatContext } from './api'
 import { PendingSteps } from './PendingSteps'
-import { useAiChat } from './useAiChat'
+import { useAiChat, type ChatMessage } from './useAiChat'
 import { VoiceInputButton } from './VoiceInputButton'
 import { WhatIfChart } from './WhatIfChart'
 import { draftSummary, drawableChart, drawableStartChart } from './whatIf'
 import { StartMonthChart } from './StartMonthChart'
+import { AreaExpansionChart, AreaRankingChart, AreaTrendChart } from './AreaCharts'
+import {
+  drawableAreaChart,
+  drawableAreaExpansion,
+  drawableAreaRanking,
+  drawableAreaTrend,
+} from './areaChart'
+import { CollectCard, type Collect } from './CollectCard'
+import { setChatHandoff } from '@/features/scenario-draft/chatHandoff'
 
 const small: CSSProperties = {
   font: 'var(--fw-regular) 11px/1.6 var(--font-ui)',
@@ -138,8 +147,19 @@ function metricValue(metric: ChatAnswer['metrics'][number]) {
   // 위험 판정은 글이다. 값은 순서 번호라 보여 주면 "2개" 가 된다 — 판정 단어는 라벨에 있다.
   if (metric.code === 'PLAN_RISK_VERDICT') return metric.label.replace(/^계획 위험 판정:\s*/, '')
   if (!Number.isFinite(metric.value)) return '제공되지 않음'
+  // 순위는 개수가 아니다 — "3개" 가 아니라 "3위" (Spec 2026-09-27 상권 랭킹).
+  if (metric.code === 'AREA_RANK_POSITION') return `${metric.value.toLocaleString('ko-KR')}위`
   const units = { KRW: '원', PERCENT: '%', COUNT: '개', DAYS: '일' }
   return `${metric.value.toLocaleString('ko-KR', { maximumFractionDigits: 10 })}${units[metric.unit] ?? ''}`
+}
+
+/** 이 답 앞의 가장 최근 "모은 조건" — 새로 채워진 칸에만 체크 연출을 준다. */
+function previousCollect(messages: ChatMessage[], index: number): Collect | null {
+  for (let i = index - 1; i >= 0; i--) {
+    const message = messages[i]!
+    if (message.kind === 'answer' && message.response.collect) return message.response.collect
+  }
+  return null
 }
 
 function Bubble({
@@ -335,19 +355,27 @@ function Answer({
   context,
   onAsk,
   disabled,
+  previousCollect,
 }: {
   response: ChatAnswer
   context: ChatContext
   onAsk: (question: string) => void
   disabled: boolean
+  previousCollect?: Collect | null
 }) {
   const sources = response.sources ?? []
   const simulate = (response.actions ?? []).filter((action) => action.type === 'OPEN_SIMULATION')
   // 버튼을 붙일지는 서버가 정한다(되묻기에는 보내지 않고, 챗봇이 계산하지 못하는 비율 카드에는 보낸다).
   // 화면은 그래프가 왔는데 그릴 수 없을 때만 거둔다 — 보이지 않는 결과로 가는 버튼을 막는다.
-  const charted = response.chart == null || drawableChart(response.chart) || drawableStartChart(response.chart)
+  const charted =
+    response.chart == null ||
+    drawableChart(response.chart) ||
+    drawableStartChart(response.chart) ||
+    drawableAreaChart(response.chart)
   return (
     <Bubble wide>
+      {/* 대화로 모은 조건 (Spec 2026-09-27 화면 3). collect 없는 옛 응답은 카드 없음. */}
+      {response.collect && <CollectCard collect={response.collect} previous={previousCollect} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {sources.map((source) => (
           <span
@@ -382,22 +410,42 @@ function Answer({
         <WhatIfChart chart={response.chart} startMonth={simulate[0]?.payload.startMonth} />
       )}
       {drawableStartChart(response.chart) && <StartMonthChart chart={response.chart} />}
+      {/* 상권 인사이트 3종 (Spec 2026-09-27 화면 2). 값은 차트 배열·지표 그대로다. */}
+      {drawableAreaRanking(response.chart) && (
+        <AreaRankingChart chart={response.chart} metrics={response.metrics ?? []} />
+      )}
+      {drawableAreaTrend(response.chart) && (
+        <AreaTrendChart chart={response.chart} metrics={response.metrics ?? []} />
+      )}
+      {drawableAreaExpansion(response.chart) && (
+        <AreaExpansionChart chart={response.chart} metrics={response.metrics ?? []} />
+      )}
       {/* 되묻기에는 서버가 버튼을 보내지 않는다 (Spec 2026-09-26-chat-demo-polish-2 8). */}
       {charted &&
         simulate.map((action, index) => (
           <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {/* 화면 이동뿐이다. 챗봇은 카드를 저장하지 않는다 — 사장님이 시뮬레이션에서 직접 넣는다 (FR-AI-020). */}
+            {/* 화면 메모리에 조건을 담고 이동할 뿐이다. 챗봇은 카드를 저장하지 않는다 —
+                시뮬레이션 화면이 조건을 채우고, 저장은 사장님이 "다음" 을 눌러야 한다 (FR-AI-020). */}
             <button
               type="button"
               onClick={() => {
+                setChatHandoff(action.payload)
                 window.location.hash = 'sim-pick'
               }}
-              style={{ ...textButton, alignSelf: 'flex-start', color: 'var(--brand)' }}
+              style={{
+                ...textButton,
+                alignSelf: 'flex-start',
+                padding: '10px 14px',
+                background: 'var(--ink-900)',
+                border: '1px solid var(--ink-900)',
+                color: 'var(--white)',
+              }}
             >
-              {action.label}
+              이 조건 그대로 시뮬레이션 열기 <span aria-hidden="true">›</span>
             </button>
             <span style={small}>
-              {draftSummary(action)} — 시뮬레이션에서 이 카드를 골라 넣고 저장해 주세요. 챗봇은 저장하지 않아요.
+              {draftSummary(action)} — 시뮬레이션 화면에 채워 둘게요. 확인하고 저장은 사장님이 해 주세요. 챗봇은
+              저장하지 않아요.
             </span>
           </div>
         ))}
@@ -778,6 +826,7 @@ export function PrototypeAiChat() {
               context={message.context}
               onAsk={ask}
               disabled={disabled}
+              previousCollect={previousCollect(chat.messages, index)}
             />
           ),
         )}

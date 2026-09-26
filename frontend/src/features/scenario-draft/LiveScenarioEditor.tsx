@@ -24,7 +24,8 @@ import { planningMonths } from './planningMonths'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { PublicCardPreset } from '@/features/card-library/publicCatalog'
-import { createCard10Classifier } from '@/features/card-library'
+import { createCard10Classifier, publicPresetDisplay, usePublicCardCatalog } from '@/features/card-library'
+import { peekChatHandoff, takeChatHandoff, type ChatHandoff } from './chatHandoff'
 import type { TwinScope } from '@/features/twin/model'
 import { useLiveScenario } from './useLiveScenario'
 import type { customCardInput } from './customCardInput'
@@ -131,6 +132,17 @@ function ScopedEditor({
     twinVersion: number
   } | null>(null)
   const [inputError, setInputError] = useState<string | null>(null)
+  // 챗봇이 넘긴 조건 (Spec 2026-09-27 화면 4). 렌더 중에는 보기만 하고 마운트 뒤 비운다 — 한 번만 쓴다.
+  // 로컬 입력만 채운다. 저장은 사장님이 "다음" 을 눌러야 한다 (FR-AI-020).
+  const [chatPick, setChatPick] = useState(() => validHandoff(peekChatHandoff()))
+  const [chatWhen, setChatWhen] = useState(chatPick)
+  useEffect(() => {
+    takeChatHandoff()
+  }, [])
+  // 넘겨받은 카드가 카드 목록에 있는지·나가는 돈인지. 목록을 받아야 안다.
+  const [chatPreset, setChatPreset] = useState<{ known: boolean; outflow: boolean } | null>(
+    chatPick && !chatPick.presetId ? { known: false, outflow: false } : null,
+  )
   const addKeys = useRef(new Map<string, string>())
   const activeCards = doc?.cards.filter((c) => c.status !== 'INACTIVE') ?? []
   // BR-047: old repeated runs need explicit confirmation as candidate months.
@@ -139,7 +151,15 @@ function ScopedEditor({
   useEffect(() => {
     if (reviewSchedule) onGo('sim-when')
   }, [reviewSchedule, onGo])
-  const picked = input?.picked ?? activeCards.map((c) => c.cardId)
+  // 넘겨받은 카드는 이어 쓰는 초안의 카드 목록에 더한다. 같은 프리셋 카드가 이미 있으면 그 카드를 쓴다.
+  const chatKey =
+    chatPick?.presetId && chatPreset?.known
+      ? (activeCards.find((c) => c.presetId === chatPick.presetId)?.cardId ?? chatPick.presetId)
+      : null
+  const storedPicked = activeCards.map((c) => c.cardId)
+  const picked =
+    input?.picked ??
+    (chatKey && !storedPicked.includes(chatKey) ? [...storedPicked, chatKey] : storedPicked)
   const amounts =
     input?.amounts ??
     Object.fromEntries(
@@ -179,8 +199,26 @@ function ScopedEditor({
       },
     ]),
   )
+  // 금액은 원 → 만원 단위만 바꾼다(엔진이 계산한 값 그대로). 부호는 화면 규칙(나가는 돈은 음수)을 따른다.
+  const pickAmounts =
+    !input && chatKey && chatPick?.amount != null
+      ? { ...amounts, [chatKey]: ((chatPreset?.outflow ? -1 : 1) * chatPick.amount) / 10000 }
+      : amounts
+  // 넘겨받은 시작 달·기간은 그 카드가 저장된 뒤 시작 달 단계에서 채운다. 사장님이 고치면 그 값이 이긴다.
+  const chatCard = chatWhen?.presetId ? activeCards.find((c) => c.presetId === chatWhen.presetId) : undefined
+  const chatStart = chatCard && chatWhen?.startMonth ? months.indexOf(chatWhen.startMonth) : -1
+  const whenPlans =
+    chatCard && chatStart >= 0
+      ? {
+          ...storedPlans,
+          [chatCard.cardId]: {
+            starts: [chatStart],
+            len: chatWhen?.durationMonths ?? storedPlans[chatCard.cardId]!.len,
+          },
+        }
+      : storedPlans
   const plans =
-    doc && scheduleInput?.version === doc.scenarioVersion ? scheduleInput!.plans : storedPlans
+    doc && scheduleInput?.version === doc.scenarioVersion ? scheduleInput!.plans : whenPlans
   const labels = Object.fromEntries(activeCards.map((c) => [c.cardId, c.title]))
   const start = async () => {
     if (await state.begin()) onGo('sim-pick')
@@ -277,6 +315,7 @@ function ScopedEditor({
       }, true)
       if (ok) {
         setInput(null)
+        setChatPick(null)
         onGo('sim-when')
       }
     } catch (error) {
@@ -334,7 +373,10 @@ function ScopedEditor({
           signal,
         )
       })
-      if (ok) onGo('sim-type')
+      if (ok) {
+        setChatWhen(null)
+        onGo('sim-type')
+      }
     } catch (error) {
       setInputError(error instanceof Error ? error.message : '시작 연월을 확인해 주세요.')
     }
@@ -358,8 +400,33 @@ function ScopedEditor({
   let content
   if (view === 'sim-intro')
     content = <prototypeWindow.SimIntro onNext={() => onGo('sim-pick')} onSkip={() => onGo('sim-pick')} />
+  else if (view === 'sim-pick' && !state.loading && chatPick && !chatPreset)
+    // 카드 고르기 화면은 첫 값으로만 선택을 받는다 — 넘겨받은 카드를 확인한 뒤에 연다.
+    content = (
+      <ChatPresetLookup userId={scope.userId} presetId={chatPick.presetId!} onResolved={setChatPreset} />
+    )
   else if (view === 'sim-pick' && !state.loading)
     content = (
+      <>
+      {chatPick && (
+        <p
+          role="status"
+          data-testid="chat-handoff-banner"
+          style={{
+            margin: 0,
+            padding: '12px 16px',
+            background: 'var(--white)',
+            borderLeft: '3px solid var(--brand)',
+            boxShadow: 'inset 0 0 0 1px var(--line)',
+            font: 'var(--fw-bold) var(--fs-sm)/1.6 var(--font-ui)',
+            color: 'var(--text-title)',
+          }}
+        >
+          {chatKey
+            ? '대화에서 모은 조건을 채웠어요. 확인하고 다음을 눌러 주세요.'
+            : `대화에서 말한 ${chatPick.title ? `「${chatPick.title}」 ` : ''}카드를 목록에서 찾지 못했어요. 카드를 직접 골라 주세요.`}
+        </p>
+      )}
       <prototypeWindow.SimPick
         persistenceEnabled
         onCreateCustom={createCustom}
@@ -368,11 +435,12 @@ function ScopedEditor({
         recommendationContext={doc ? { businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc.twinVersion } : null}
         classifier={twinVersion ? createCard10Classifier({ businessId: scope.businessId, storeId: scope.storeId, twinVersion: doc?.twinVersion ?? twinVersion }) : undefined}
         picked={picked}
-        amounts={amounts}
+        amounts={pickAmounts}
         onDraftChange={(p: string[], a: Record<string, number>) => setInput({ picked: p, amounts: a })}
         onNext={saveCards}
         onBack={() => onGo('sim-intro')}
       />
+      </>
     )
   else if (state.loading) content = <p role="status">저장된 초안을 불러오는 중이에요.</p>
   else if (!doc)
@@ -543,6 +611,45 @@ function ScopedEditor({
       )}
     </div>
   )
+}
+/** 넘겨받은 조건 중 화면 입력 규칙에 맞는 값만 남긴다. 맞지 않는 칸은 비워 사장님이 채우게 한다. */
+function validHandoff(handoff: ChatHandoff | null): ChatHandoff | null {
+  if (!handoff) return null
+  const { presetId, title, amount, startMonth, durationMonths } = handoff
+  return {
+    presetId: typeof presetId === 'string' && presetId ? presetId : null,
+    title: typeof title === 'string' && title ? title : null,
+    amount: Number.isSafeInteger(amount) && (amount as number) > 0 ? amount : null,
+    startMonth:
+      typeof startMonth === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(startMonth) ? startMonth : null,
+    durationMonths:
+      Number.isInteger(durationMonths) && (durationMonths as number) >= 1 && (durationMonths as number) <= 12
+        ? durationMonths
+        : null,
+  }
+}
+/**
+ * 넘겨받은 카드가 카드 목록에 있는지 본다 (GET 조회뿐 — 저장하지 않는다).
+ * 카드 고르기 화면은 같은 캐시를 이어 받아 목록을 바로 그린다(뒤에서 한 번 더 확인할 수 있다).
+ */
+function ChatPresetLookup({
+  userId,
+  presetId,
+  onResolved,
+}: {
+  userId: string
+  presetId: string
+  onResolved: (value: { known: boolean; outflow: boolean }) => void
+}) {
+  const catalog = usePublicCardCatalog(userId)
+  useEffect(() => {
+    if (catalog.isError) onResolved({ known: false, outflow: false })
+    if (!catalog.isSuccess) return
+    const preset = catalog.data.find((p) => p.presetId === presetId)
+    const display = preset ? publicPresetDisplay(preset) : null
+    onResolved(display?.editable ? { known: true, outflow: display.outflow } : { known: false, outflow: false })
+  }, [catalog.isSuccess, catalog.isError, catalog.data, presetId, onResolved])
+  return <p role="status">대화에서 모은 조건을 채우고 있어요.</p>
 }
 type RecType = 'KEEP_RESERVE' | 'MAX_REVENUE'
 type AfterUpload =
