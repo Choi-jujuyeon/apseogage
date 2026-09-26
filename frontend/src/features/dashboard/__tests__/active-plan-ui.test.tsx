@@ -69,7 +69,8 @@ it('renders the actual plan, month-end risk, timeline and stale notice without f
   expect(await screen.findByText('실제 운영 계획')).toBeVisible()
   expect(screen.getByText(/새 자료가 있어요/)).toBeVisible()
   expect(screen.getByText('직원 채용')).toBeVisible()
-  expect(screen.getByText('카드별 금액 미제공')).toBeVisible()
+  // 카드별 금액은 이 화면에 오지 않는다 — 없다는 말을 카드마다 달지 않는다.
+  expect(screen.queryByText('카드별 금액 미제공')).not.toBeInTheDocument()
   expect(screen.getByText(/월중 자금 부족/)).toBeVisible()
   expect(screen.queryByText('실행 완료')).not.toBeInTheDocument()
   expect(screen.getByRole('img', { name: /비교 보기/ })).toBeVisible()
@@ -80,6 +81,25 @@ it('renders the actual plan, month-end risk, timeline and stale notice without f
   expect(screen.queryByText('이번 달 순현금흐름')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: '저장 계획 보기' }))
   expect(history).toHaveBeenCalledOnce()
+})
+it('shows limitations in plain words and drops the Twin version from the basis line', async () => {
+  const raw = report()
+  raw.dataBasis.limitations = [
+    'AUTOMATIC_ESTIMATE_NOT_USER_APPROVAL',
+    'CASH_RECONCILIATION_AND_COVERAGE_UNKNOWN',
+    '부채 상환의 원금·이자 분리를 제공하지 않습니다. 필요하면 직접 전개하십시오.',
+    '반복 현금흐름이 비어 있습니다 (OI-053)',
+  ]
+  stub(async (url) => Response.json(url.includes('/scenarios?') ? page() : raw))
+  show()
+  const line = await screen.findByText(
+    '대출 상환액은 원금과 이자를 나누지 않고 한 번에 반영했어요. · 매달 반복되는 거래는 아직 따로 묶지 않았어요.',
+  )
+  expect(line).toBeVisible()
+  expect(screen.queryByText(/AUTOMATIC_ESTIMATE_NOT_USER_APPROVAL/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/OI-053/)).not.toBeInTheDocument()
+  expect(screen.getByText(/결과 · .*기준$/)).toBeVisible()
+  expect(screen.queryByText(/기준 · Twin 버전/)).not.toBeInTheDocument()
 })
 it('distinguishes an empty active plan from failure', async () => {
   stub(async () => Response.json(page([])))

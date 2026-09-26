@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { formatManWon } from '../dashboard/format'
+import { formatWon } from '@/shared/lib/money'
+import { manwon } from '@/features/twin/model'
 import { monthAt } from '../dashboard/model'
 import { ResultReport } from '../result-comparison/ResultReport'
 import type { ComparisonLoader } from '../result-comparison/model'
@@ -53,8 +54,10 @@ const timeLabel = (value: string | null) =>
         minute: '2-digit',
         hour12: false,
       }).format(new Date(value))
+/** 만원 정수로 반올림해 적는다 ("3,081.9966만원" → "3,082만원"). 정확한 원 단위는 {@link exact} 로 title 에 둔다. */
 const money = (value?: number | null, signed = false) =>
-  value == null ? '—' : formatManWon(value, signed)
+  value == null ? '—' : (signed && value > 0 ? '+' : '') + manwon(value)
+const exact = (value?: number | null) => (value == null ? undefined : formatWon(value))
 const minimumNote = (evaluation: Evaluation | null) =>
   !evaluation
     ? '아직 다시 계산하지 않았어요'
@@ -375,16 +378,19 @@ function HistoryContent({
             <Metric
               label="저장할 때 예측"
               value={money(current.saved?.minimumBalance)}
+              title={exact(current.saved?.minimumBalance)}
               note={current.saved ? minimumNote(current.saved) : '아직 계산 결과가 없어요'}
             />
             <Metric
               label="최근 다시 계산한 결과"
               value={money(current.latest?.minimumBalance)}
+              title={exact(current.latest?.minimumBalance)}
               note={minimumNote(current.latest)}
             />
             <Metric
               label="달라진 만큼"
               value={money(delta, true)}
+              title={exact(delta)}
               note={delta == null ? '같은 기준의 최근 결과가 필요해요' : '가장 적게 남는 돈의 변화'}
               negative={delta != null && delta < 0}
               positive={delta != null && delta > 0}
@@ -392,6 +398,7 @@ function HistoryContent({
             <Metric
               label="계획 기간 끝에 남을 돈"
               value={money((current.latest ?? current.saved)?.endingBalance)}
+              title={exact((current.latest ?? current.saved)?.endingBalance)}
               note={
                 (current.latest ?? current.saved)
                   ? `${monthAt((current.latest ?? current.saved)!.baseMonth, 11).replace('-', '.')} · ${current.latest ? '최근 계산' : '저장 당시'} 예측`
@@ -521,8 +528,12 @@ function HistoryContent({
                   </span>
                 ))}
               </span>
-              <span className="sh-saved-number">{money(plan.saved?.minimumBalance)}</span>
-              <span className="sh-latest-number">{money(plan.latest?.minimumBalance)}</span>
+              <span className="sh-saved-number" title={exact(plan.saved?.minimumBalance)}>
+                {money(plan.saved?.minimumBalance)}
+              </span>
+              <span className="sh-latest-number" title={exact(plan.latest?.minimumBalance)}>
+                {money(plan.latest?.minimumBalance)}
+              </span>
               <span
                 className={
                   comparable(plan)
@@ -637,17 +648,21 @@ function Metric({
   note,
   negative = false,
   positive = false,
+  title,
 }: {
   label: string
   value: string
   note: string
   negative?: boolean
   positive?: boolean
+  title?: string
 }) {
   return (
     <div>
       <span>{label}</span>
-      <strong className={negative ? 'sh-negative' : positive ? 'sh-positive' : ''}>{value}</strong>
+      <strong className={negative ? 'sh-negative' : positive ? 'sh-positive' : ''} title={title}>
+        {value}
+      </strong>
       <small>{note}</small>
     </div>
   )
@@ -664,14 +679,15 @@ function ExecutionSchedule({
   const months = Array.from({ length: 12 }, (_, i) => monthAt(plan.baseMonth, i))
   const lowMonth = (plan.latest ?? plan.saved)?.minimumBalanceAt.slice(0, 7)
   const chosen = plan.cards.find((card) => card.cardId === selected)
+  // 완료 사실 생산자가 없으면 completed 는 null 이다 (scn.md cardTimeline). 그때는 완료를
+  // 추정하지 않고 일정 그대로(반복·예정) 부른다 — "완료 여부 미확인" 을 모든 카드에 달지 않는다.
   const status = (card: HistoryPlan['cards'][number]) =>
-    card.completed === null
-      ? '완료 여부 미확인'
-      : card.executionMonths.length > 1
-        ? '반복'
-        : card.completed
-          ? '실행함'
-          : '예정'
+    card.executionMonths.length > 1 ? '반복' : card.completed === true ? '실행함' : '예정'
+  // 금액을 모르면 자리표시("—") 없이 빼고 잇는다.
+  const facts = (card: HistoryPlan['cards'][number]) =>
+    [card.amount == null ? null : money(card.amount, true), status(card)]
+      .filter(Boolean)
+      .join(' · ')
   return (
     <section className="sh-schedule" aria-label="실행 일정">
       <header className="sh-schedule-heading">
@@ -715,7 +731,7 @@ function ExecutionSchedule({
                 >
                   {cards.map((card) => {
                     const row = plan.cards.indexOf(card)
-                    const label = `${month.slice(0, 4)}년 ${monthLabel(month)} ${card.title} · ${money(card.amount, true)} · ${status(card)}`
+                    const label = `${month.slice(0, 4)}년 ${monthLabel(month)} ${card.title} · ${facts(card)}`
                     const start = !card.executionMonths.includes(months[column - 1] ?? '')
                     return (
                       <button
@@ -742,7 +758,8 @@ function ExecutionSchedule({
                           {card.title}
                         </span>
                         <span className="sh-visually-hidden">
-                          {money(card.amount, true)} · <span>{status(card)}</span>
+                          {card.amount != null && `${money(card.amount, true)} · `}
+                          <span>{status(card)}</span>
                           {card.completed !== null &&
                             card.executionMonths.length > 1 &&
                             ` ${card.executionMonths.filter((m) => m <= month).length}/${card.executionMonths.length}회`}
@@ -776,19 +793,20 @@ function ExecutionSchedule({
                 <span>{[...card.executionMonths].sort().map(monthLabel).join(' · ')}</span>
               </span>
               <strong>{card.title}</strong>
-              <span
-                className={
-                  card.amount == null ? '' : card.amount < 0 ? 'sh-negative' : 'sh-positive'
-                }
-              >
-                {money(card.amount, true)}
-              </span>
+              {card.amount != null && (
+                <span
+                  className={card.amount < 0 ? 'sh-negative' : 'sh-positive'}
+                  title={exact(card.amount)}
+                >
+                  {money(card.amount, true)}
+                </span>
+              )}
             </button>
           ))}
       </div>
       {chosen && (
         <p className="sh-timeline-detail" role="status">
-          <strong>{chosen.title}</strong> · {money(chosen.amount, true)} · {status(chosen)}
+          <strong>{chosen.title}</strong> · {facts(chosen)}
           {chosen.executionMonths.length > 1 && ' · 회차별 완료 여부는 아직 제공되지 않아요.'}
         </p>
       )}

@@ -127,7 +127,7 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 	 * 직접 적은 계획 이름. <b>숫자가 섞이면 쓰지 않는다</b> — 서버가 만든 되묻기 문장에 그대로 나가는데,
 	 * AI 가 적은 숫자가 검증 없이 화면에 보이면 안 된다.
 	 */
-	private static String title(Map<String, String> params) {
+	static String title(Map<String, String> params) {
 		String raw = text(params.get(WhatIfToolSpec.TITLE));
 		if (raw == null || raw.matches(".*\\d.*")) {
 			return raw == null ? null : "이 계획";
@@ -135,7 +135,7 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 		return raw.length() > 40 ? raw.substring(0, 40) : raw;
 	}
 
-	private static Shape flow(String raw) {
+	static Shape flow(String raw) {
 		if (raw == null) return null;
 		return switch (raw.trim()) {
 			case "MONTHLY_EXPENSE" -> new Shape(true, false, false);
@@ -146,13 +146,13 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 		};
 	}
 
-	private static Long number(String raw) {
+	static Long number(String raw) {
 		if (raw == null || !raw.matches("\\d{1,13}")) return null;
 		long value = Long.parseLong(raw);
 		return value > 0 ? value : null;
 	}
 
-	private static YearMonth month(String raw) {
+	static YearMonth month(String raw) {
 		if (raw == null) return null;
 		try {
 			return YearMonth.parse(raw);
@@ -161,18 +161,18 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 		}
 	}
 
-	private static Integer months(String raw) {
+	static Integer months(String raw) {
 		if (raw == null || !raw.trim().matches("\\d{1,2}")) return null;
 		int value = Integer.parseInt(raw.trim());
 		return value >= 1 && value <= 12 ? value : null;
 	}
 
-	private static String text(String raw) {
+	static String text(String raw) {
 		return raw == null || raw.isBlank() ? null : raw.trim();
 	}
 
 	/** FIN-I01 은 {@code [A-Za-z0-9_.:-]} 만 받는다. MDC 값이 없거나 형식이 다르면 새로 만든다. */
-	private static String requestId() {
+	static String requestId() {
 		String id = MDC.get(RequestIdFilter.MDC_KEY);
 		return id != null && id.matches("[A-Za-z0-9_.:-]{1,64}") ? id : UUID.randomUUID().toString();
 	}

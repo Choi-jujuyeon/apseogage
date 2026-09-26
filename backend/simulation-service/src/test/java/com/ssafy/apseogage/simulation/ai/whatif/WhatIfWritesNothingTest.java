@@ -63,6 +63,31 @@ class WhatIfWritesNothingTest {
 		assertThat(counts()).isEqualTo(before);
 	}
 
+	@Test
+	@DisplayName("최적 시작 달·한도 찾기도 여러 번 계산하지만 행을 남기지 않고 Twin 은 각각 한 번만 읽는다")
+	void exploreToolsWriteNothing() {
+		twins.reset();
+		Map<String, Long> before = counts();
+
+		AiRequestContext context = new AiRequestContext(7L, 77L, 42L, null, ToolBasis.ofTwin(18L), false,
+				Map.of(CapabilityCode.WHAT_IF_SIMULATION, CapabilityStatus.AVAILABLE));
+		List<ToolResult> best = executor.execute(context, List.of(ToolCallRequest.of(ToolCode.WHAT_IF_BEST_START,
+				Map.of("presetId", "hire-part-timer", "amount", "1200000"))));
+		assertThat(best).singleElement().satisfies(result -> {
+			assertThat(result.payload()).containsEntry("status", "COMPUTED");
+			assertThat((List<?>) result.payload().get("candidates")).hasSize(12);
+		});
+		assertThat(twins.fetchCount()).isEqualTo(1);
+
+		List<ToolResult> limit = executor.execute(context, List.of(ToolCallRequest.of(ToolCode.WHAT_IF_LIMIT,
+				Map.of("presetId", "hire-part-timer"))));
+		assertThat(limit).singleElement().satisfies(result ->
+				assertThat(result.payload()).containsEntry("status", "COMPUTED"));
+		assertThat(twins.fetchCount()).isEqualTo(2);
+
+		assertThat(counts()).isEqualTo(before);
+	}
+
 	private Map<String, Long> counts() {
 		List<String> tables = jdbc.queryForList("""
 				SELECT table_name FROM information_schema.tables

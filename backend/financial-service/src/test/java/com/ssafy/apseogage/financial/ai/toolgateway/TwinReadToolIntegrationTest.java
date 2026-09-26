@@ -473,6 +473,45 @@ class TwinReadToolIntegrationTest {
 		}
 
 		@Test
+		@DisplayName("월 요약은 1년 월평균과의 차이를 서버가 낸다 — 완결 월 (Spec 2026-09-26 5)")
+		void monthComparesWithYearAverage() throws Exception {
+			insertBaseline();
+
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			// 8월 순현금흐름 32,400,000 - 14,262,000 = 18,138,000, 월평균 600,000.
+			assertThat(payload)
+					.containsEntry("netCashFlow", 18_138_000L)
+					.containsEntry("monthlyAverageNetCashFlow", 600_000L)
+					.containsEntry("averageFromMonth", "2025-09")
+					.containsEntry("averageToMonth", "2026-08")
+					.containsEntry("netCashFlowVsAverage", 17_538_000L)
+					.containsEntry("monthInProgress", false);
+		}
+
+		@Test
+		@DisplayName("기준 시각의 달은 진행 중으로 표시하고 차이는 부호째 낸다")
+		void inProgressMonthIsMarked() throws Exception {
+			insertBaseline();
+
+			Map<String, Object> payload = tool.read(context(), month("2026-09"));
+
+			assertThat(payload)
+					.containsEntry("netCashFlow", 0L)
+					.containsEntry("netCashFlowVsAverage", -600_000L)
+					.containsEntry("monthInProgress", true);
+		}
+
+		@Test
+		@DisplayName("동결 진단이 없으면 월 요약은 비교 없이 그대로다")
+		void monthWithoutBaselineHasNoComparison() {
+			Map<String, Object> payload = tool.read(context(), month("2026-08"));
+
+			assertThat(payload).containsEntry("netCashFlow", 18_138_000L)
+					.doesNotContainKeys("monthlyAverageNetCashFlow", "netCashFlowVsAverage");
+		}
+
+		@Test
 		@DisplayName("동결 진단이 없는 버전이면 빈 결과다 — TWIN_NOT_READY 로 이어진다")
 		void noBaselineIsEmpty() {
 			assertThat(tool.read(context(), year)).isEmpty();

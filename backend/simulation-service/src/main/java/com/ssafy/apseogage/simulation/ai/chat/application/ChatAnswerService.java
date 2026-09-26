@@ -165,6 +165,9 @@ public class ChatAnswerService {
 		// 1-2. 가정 계산의 금액·시작 월은 사장님이 말한 값만 남긴다 (FR-SIM-014).
 		plan = whatIf.screen(plan, question);
 
+		// 1-3. 상권 비교가 끝난 달을 쓸 수 있게 내 가게 조회에 지난달을 넣는다 (Spec 2026-09-26-ai-answer-polish 2).
+		plan = AreaComparisonRange.widen(plan, java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")));
+
 		// 2. Tool 실행. 검증 실패(파라미터·기준 버전)는 여기서 예외로 올라간다.
 		List<ToolResult> results = execute(context, plan, budget);
 

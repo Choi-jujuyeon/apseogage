@@ -188,6 +188,44 @@ class DiagnosticsSummaryCacheTest {
 	}
 
 	@Test
+	@DisplayName("옛 형식으로 담긴 요약은 같은 Twin 버전이어도 다시 만들고 덮는다 (Spec 2026-09-26 5)")
+	void oldFormatRowIsRegenerated() throws Exception {
+		// 형식 표시가 없던 시절의 행 — 운영에 이미 있는 "~입니다" 요약이 이 모양이다.
+		jdbc.sql("""
+				INSERT INTO financial.diagnostics_summary_cache
+				  (business_id, store_id, twin_version_no, period, summary_month, response_json)
+				VALUES (:business, :store, 18, 'MONTH', '2026-08', CAST(:json AS JSONB))
+				""")
+				.param("business", BUSINESS_ID).param("store", STORE_ID)
+				.param("json", "{\"headline\":\"옛 요약입니다.\"}")
+				.update();
+		when(service.summarize(any(), any())).thenReturn(summary(SummaryStatus.VERIFIED, 18L));
+
+		mvc.perform(request("2026-08"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.headline").value("8월 순현금흐름은 1,240,000원입니다."));
+		mvc.perform(request("2026-08")).andExpect(status().isOk());
+
+		// 첫 요청은 옛 행을 쓰지 않고 새로 만들고, 둘째 요청은 새로 덮은 행을 쓴다.
+		verify(service, times(1)).summarize(any(), any());
+		assertThat(jdbc.sql("SELECT count(*) FROM financial.diagnostics_summary_cache")
+				.query(Long.class).single()).isOne();
+	}
+
+	@Test
+	@DisplayName("형식 표시는 저장 행에만 있고 응답 본문에는 나가지 않는다")
+	void formatMarkerStaysOutOfTheResponse() throws Exception {
+		when(service.summarize(any(), any())).thenReturn(summary(SummaryStatus.VERIFIED, 18L));
+
+		mvc.perform(request("2026-08")).andExpect(status().isOk());
+		mvc.perform(request("2026-08"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.summaryFormat").doesNotExist());
+
+		verify(service, times(1)).summarize(any(), any());
+	}
+
+	@Test
 	@DisplayName("다른 사업장의 같은 매장·버전 키는 읽히지 않는다")
 	void businessIsPartOfTheKey() {
 		cache.save(BUSINESS_ID, STORE_ID, 18L, SummaryPeriod.MONTH, AUGUST,

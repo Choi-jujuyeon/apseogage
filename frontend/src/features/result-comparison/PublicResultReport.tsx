@@ -164,7 +164,7 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
                 <h3>어느 카드 때문에 이렇게 됐나</h3>
                 <p>
                   {report?.causeContributions.length
-                    ? '같은 저장 결과의 카드·요인별 기여 금액이에요.'
+                    ? '카드마다 1년 동안 통장에 주는 영향이에요.'
                     : '카드별로 얼마나 달라지는지 아직 확인할 수 없어요.'}
                 </p>
               </div>
@@ -206,7 +206,7 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
                     >
                       {formatWon(cause.impactAmount)}
                     </strong>
-                    <small>저장된 결과의 기여 금액</small>
+                    <small>이 카드로 달라지는 돈</small>
                   </div>
                 ))}
               </div>

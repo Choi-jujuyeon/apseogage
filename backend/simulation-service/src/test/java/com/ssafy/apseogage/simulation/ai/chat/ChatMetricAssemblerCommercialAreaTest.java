@@ -89,6 +89,29 @@ class ChatMetricAssemblerCommercialAreaTest {
 		return payload;
 	}
 
+	/**
+	 * 조회 구간·Twin 기준 시점을 정한 {@code StoreFinancialReadTool} payload.
+	 * 각 행은 {@code {month, sales, posSales}} — 값이 {@code null} 이면 그 매출이 없는 달이다.
+	 */
+	private static Map<String, Object> storePayload(
+			String from, String to, String asOf, Object[]... rows) {
+		List<Map<String, Object>> monthly = new ArrayList<>();
+		for (Object[] r : rows) {
+			Map<String, Object> row = new LinkedHashMap<>();
+			row.put("month", r[0]);
+			row.put("sales", r[1]);
+			row.put("posSales", r[2]);
+			monthly.add(row);
+		}
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("from", from);
+		payload.put("to", to);
+		payload.put("twinVersion", 14L);
+		payload.put("asOf", asOf);
+		payload.put("monthly", monthly);
+		return payload;
+	}
+
 	private static SummaryMetric metric(ChatMetricAssembler.Assembled result, String code) {
 		return result.metrics().stream()
 				.filter(m -> m.code().equals(code))
@@ -308,55 +331,100 @@ class ChatMetricAssemblerCommercialAreaTest {
 	@DisplayName("STORE × EXTERNAL 파생 비율")
 	class DerivedRatio {
 
+		// 비교 대상은 가장 최근의 끝난 달 하나다 (Spec 2026-09-26-ai-answer-polish 2).
+		// 0926 리허설: 9월 1~26일 입금액을 동네 한 달 평균과 비교해 "낮습니다" 라고 했다.
+
+		private static final String AS_OF_0926 = "2026-09-26T09:00:00+09:00";
+
 		@Test
-		@DisplayName("겹치는 달의 평균으로 상권 대비 비율을 만든다")
-		void derivesRatioFromOverlappingMonths() {
-			// 2026Q2 의 세 달 평균 = (12M + 14M + 16M) / 3 = 14M
-			// 상권 월평균 10M → 140.0%
+		@DisplayName("가장 최근의 끝난 달을 POS 기준으로 비교하고, 달·기준을 라벨에 적는다")
+		void usesLatestCompleteMonthPreferringPos() {
+			// 8월 POS 20M / 상권 월평균 10M → 200.0%. 진행 중인 9월(15M)은 쓰지 않는다.
 			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
-					ok(ToolCode.STORE_FINANCIAL_READ, storePayload(new LinkedHashMap<>(Map.of(
-							"2026-04", 12_000_000L,
-							"2026-05", 14_000_000L,
-							"2026-06", 16_000_000L)))),
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload("2026-08-01", "2026-09-26", AS_OF_0926,
+							new Object[] {"2026-08", 18_000_000L, 20_000_000L},
+							new Object[] {"2026-09", 16_000_000L, 15_000_000L})),
+					ok(ToolCode.COMMERCIAL_AREA_READ, areaPayload())));
+
+			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO")).satisfies(m -> {
+				assertThat(m.value()).isEqualByComparingTo(BigDecimal.valueOf(200.0));
+				assertThat(m.unit())
+						.as("MetricUnit 에 새 값을 만들지 않는다")
+						.isEqualTo(MetricUnit.PERCENT);
+				assertThat(m.label()).isEqualTo("2026년 8월 매출(POS 기준)의 상권 점포당 월평균 대비 비율");
+				assertThat(m.from())
+						.as("기간은 비교에 쓴 내 가게의 달이다. 상권 기준 기간은 sources[].period 로 따로 간다")
+						.isEqualTo(LocalDate.of(2026, 8, 1));
+				assertThat(m.to()).isEqualTo(LocalDate.of(2026, 8, 31));
+			});
+			assertThat(result.limitations())
+					.noneSatisfy(l -> assertThat(l).contains("끝난 달의 내 가게 매출 자료가 없어"));
+		}
+
+		@Test
+		@DisplayName("그 달에 POS 매출이 없으면 입금 기준 매출로 비교하고 그렇게 적는다")
+		void fallsBackToDepositBasis() {
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload("2026-08-01", "2026-09-26", AS_OF_0926,
+							new Object[] {"2026-08", 14_000_000L, null})),
 					ok(ToolCode.COMMERCIAL_AREA_READ, areaPayload())));
 
 			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO")).satisfies(m -> {
 				assertThat(m.value()).isEqualByComparingTo(BigDecimal.valueOf(140.0));
-				assertThat(m.unit())
-						.as("MetricUnit 에 새 값을 만들지 않는다")
-						.isEqualTo(MetricUnit.PERCENT);
-				assertThat(m.from())
-						.as("기간은 내 가게 쪽이다. 상권 기준 기간은 sources[].period 로 따로 간다")
-						.isEqualTo(LocalDate.of(2026, 4, 1));
-				assertThat(m.to()).isEqualTo(LocalDate.of(2026, 6, 30));
+				assertThat(m.label()).isEqualTo("2026년 8월 매출(입금 기준)의 상권 점포당 월평균 대비 비율");
 			});
 		}
 
 		@Test
-		@DisplayName("겹치는 달만 센다 — 분기 밖의 달은 평균에 들어가지 않는다")
-		void ignoresMonthsOutsideTheQuarter() {
-			// 2026-05 만 2026Q2 안이다. 2026-08 은 다음 분기라 무시된다.
+		@DisplayName("끝난 달이 여럿이면 가장 최근 달 하나만 쓴다")
+		void usesOnlyTheLatestCompleteMonth() {
 			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
-					ok(ToolCode.STORE_FINANCIAL_READ, storePayload(new LinkedHashMap<>(Map.of(
-							"2026-05", 20_000_000L,
-							"2026-08", 2_000_000L)))),
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload("2026-06-01", "2026-08-31", AS_OF_0926,
+							new Object[] {"2026-06", null, 30_000_000L},
+							new Object[] {"2026-07", null, 20_000_000L},
+							new Object[] {"2026-08", null, 12_000_000L})),
 					ok(ToolCode.COMMERCIAL_AREA_READ, areaPayload())));
 
 			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO").value())
-					.as("8월이 섞이면 110% 로 떨어진다")
-					.isEqualByComparingTo(BigDecimal.valueOf(200.0));
+					.as("세 달 평균(206.7%)이 아니라 8월 한 달이다")
+					.isEqualByComparingTo(BigDecimal.valueOf(120.0));
 		}
 
 		@Test
-		@DisplayName("겹치는 달이 없으면 만들지 않는다")
-		void noRatioWithoutOverlap() {
+		@DisplayName("진행 중인 달뿐이면 만들지 않고 이유를 한계로 남긴다")
+		void neverComparesTheMonthInProgress() {
+			// 조회 구간이 9월 전체를 덮어도 Twin 기준 시점이 9월 26일이면 9월은 끝나지 않았다.
 			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
-					ok(ToolCode.STORE_FINANCIAL_READ, storePayload(Map.of("2026-09", 14_000_000L))),
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload("2026-09-01", "2026-09-30", AS_OF_0926,
+							new Object[] {"2026-09", 21_652_812L, 20_316_500L})),
 					ok(ToolCode.COMMERCIAL_AREA_READ, areaPayload())));
 
-			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO"))
-					.as("3분기 매출을 2분기 상권 평균과 나눈 값은 의미가 없다")
-					.isNull();
+			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO")).isNull();
+			assertThat(result.limitations())
+					.anySatisfy(l -> assertThat(l).contains("끝난 달의 내 가게 매출 자료가 없어"));
+		}
+
+		@Test
+		@DisplayName("조회 구간이 달 일부만 덮으면 끝난 달이 아니다")
+		void partiallyQueriedMonthIsNotComplete() {
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload("2026-08-15", "2026-09-26", AS_OF_0926,
+							new Object[] {"2026-08", null, 9_000_000L},
+							new Object[] {"2026-09", null, 15_000_000L})),
+					ok(ToolCode.COMMERCIAL_AREA_READ, areaPayload())));
+
+			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO")).isNull();
+		}
+
+		@Test
+		@DisplayName("Twin 기준 시점을 모르면 끝났는지 알 수 없으므로 만들지 않는다")
+		void noRatioWithoutAsOf() {
+			ChatMetricAssembler.Assembled result = assembler.assemble(List.of(
+					ok(ToolCode.STORE_FINANCIAL_READ, storePayload("2026-08-01", "2026-08-31", null,
+							new Object[] {"2026-08", null, 20_000_000L})),
+					ok(ToolCode.COMMERCIAL_AREA_READ, areaPayload())));
+
+			assertThat(metric(result, "STORE_VS_AREA_AVG_RATIO")).isNull();
 		}
 
 		@Test

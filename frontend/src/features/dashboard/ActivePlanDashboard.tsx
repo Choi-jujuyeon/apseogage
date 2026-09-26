@@ -8,6 +8,7 @@ import { loadActivePlan, type ActivePlanData } from './active-plan-api'
 import styles from '@/features/twin/twin.module.css'
 import './dashboard.css'
 import { SimulationGuide } from '@/features/simulation-guide/SimulationGuide'
+import { readableLimitations } from '@/features/result-comparison/limitations'
 
 type Props = {
   onCreate?: () => void
@@ -149,7 +150,7 @@ function ActivePlanContent({
           </p>
           <p className={styles.note}>
             {plan.latestReevaluation ? '최근 완료한 재평가 결과' : '저장 당시 결과'} ·{' '}
-            {monthLabel(report.basis.baseMonth)} 기준 · Twin 버전 {report.basis.twinVersion}
+            {monthLabel(report.basis.baseMonth)} 기준
           </p>
           {plan.stale && (
             <p role="status" className={styles.note}>
@@ -175,7 +176,9 @@ function ActivePlanContent({
             계산 결과 자세히 보기 ›
           </a>
           {report.dataBasis.limitations.length > 0 && (
-            <p className={styles.note}>{report.dataBasis.limitations.join(' · ')}</p>
+            <p className={styles.note}>
+              {readableLimitations(report.dataBasis.limitations).join(' · ')}
+            </p>
           )}
           <div className="df-app df-prototype-insights">
             <CashFlowChart data={chart} />
@@ -221,11 +224,12 @@ function ActivePlanContent({
                 {report.basis.twinVersion}
               </p>
               <ul>
-                {[...report.dataBasis.limitations, ...report.dailyRisk.riskBasis.limitations].map(
-                  (text, index) => (
-                    <li key={index}>{text}</li>
-                  ),
-                )}
+                {readableLimitations([
+                  ...report.dataBasis.limitations,
+                  ...report.dailyRisk.riskBasis.limitations,
+                ]).map((text, index) => (
+                  <li key={index}>{text}</li>
+                ))}
               </ul>
             </details>
           </div>
@@ -271,7 +275,6 @@ function ActivePlanContent({
                 >
                   <span className={styles.note}>{monthLabel(event.month)}</span>
                   <strong style={{ color: 'var(--text-title)' }}>{event.title}</strong>
-                  <span className={styles.note}>카드별 금액 미제공</span>
                   <span className={styles.note}>
                     그 달 예상 월말 잔액 {formatWon(event.balance)}
                   </span>

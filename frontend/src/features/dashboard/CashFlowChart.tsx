@@ -1,8 +1,13 @@
 import { useState } from 'react'
 import { formatWon, formatWonDelta } from '@/shared/lib/money'
-import { formatManWon } from './format'
 import { createChartMonths, monthLabel } from './model'
 import type { CashFlowChartData } from './model'
+
+/**
+ * 점 위 숫자 — 만원 단위 정수로 반올림한다 (축 눈금과 같은 방식). "177.3461" 처럼 소수 만원을
+ * 그대로 적으면 읽을 수 없다. 원 단위 정확값은 아래 월 버튼·표에서 보인다. 표시 변환일 뿐이다.
+ */
+const manLabel = (won: number) => (Math.round(won / 10_000) || 0).toLocaleString('ko-KR')
 
 type Props = {
   data: CashFlowChartData
@@ -144,7 +149,7 @@ export function CashFlowChart({ data, selectedMonth, onSelectMonth }: Props) {
                           fontSize="10"
                           fontWeight="700"
                         >
-                          {formatManWon(month.actual).slice(0, -2)}
+                          {manLabel(month.actual)}
                         </text>
                       </>
                     )}
@@ -164,7 +169,7 @@ export function CashFlowChart({ data, selectedMonth, onSelectMonth }: Props) {
                       fontSize="10"
                       fontWeight="700"
                     >
-                      {formatManWon(month.netCashFlow).slice(0, -2)}
+                      {manLabel(month.netCashFlow)}
                     </text>
                   </g>
                 ))}
@@ -202,7 +207,7 @@ export function CashFlowChart({ data, selectedMonth, onSelectMonth }: Props) {
                       fontSize="10"
                       fontWeight="700"
                     >
-                      {formatManWon(month.netCashFlow).slice(0, -2)}
+                      {manLabel(month.netCashFlow)}
                     </text>
                   </g>
                 )

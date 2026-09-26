@@ -575,6 +575,89 @@ class DiagnosticsSummaryServiceTest {
 	}
 
 	@Nested
+	@DisplayName("월 요약 — 1년 월평균 비교와 입금 라벨 (Spec 2026-09-26-ai-answer-polish 5)")
+	class MonthVsYearAverage {
+
+		private static Map<String, Object> withAverage(long vsAverage, boolean inProgress) {
+			Map<String, Object> p = payload();
+			p.put("averageFromMonth", "2025-08");
+			p.put("averageToMonth", "2026-07");
+			p.put("monthlyAverageNetCashFlow", 1_240_000L - vsAverage);
+			p.put("netCashFlowVsAverage", vsAverage);
+			p.put("monthInProgress", inProgress);
+			return p;
+		}
+
+		private static com.ssafy.apseogage.financial.ai.summary.domain.SummaryMetric metric(
+				DiagnosticsSummary result, String code) {
+			return result.metrics().stream().filter(m -> m.code().equals(code)).findFirst().orElseThrow();
+		}
+
+		@Test
+		@DisplayName("차이는 크기만 싣고 방향은 라벨에 적는다 — 음수면 '덜'")
+		void negativeGapIsMagnitudeWithDirectionLabel() {
+			DiagnosticsSummary result = withoutGenerator(withAverage(-760_000L, false))
+					.summarize(CONTEXT, MONTH);
+
+			var gap = metric(result, "NET_CASH_FLOW_VS_YEAR_AVERAGE");
+			assertThat(gap.value()).isEqualByComparingTo("760000");
+			assertThat(gap.label()).isEqualTo("8월 순현금흐름이 최근 1년 월평균보다 덜 남은 금액");
+			assertThat(gap.from()).isEqualTo(java.time.LocalDate.of(2026, 8, 1));
+			var average = metric(result, "MONTHLY_AVERAGE_NET_CASH_FLOW");
+			assertThat(average.value()).isEqualByComparingTo("2000000");
+			assertThat(average.from()).isEqualTo(java.time.LocalDate.of(2025, 8, 1));
+			assertThat(average.to()).isEqualTo(java.time.LocalDate.of(2026, 7, 31));
+		}
+
+		@Test
+		@DisplayName("양수면 '더', 진행 중인 달이면 라벨에 밝힌다")
+		void positiveGapInProgress() {
+			DiagnosticsSummary result = withoutGenerator(withAverage(500_000L, true))
+					.summarize(CONTEXT, MONTH);
+
+			assertThat(metric(result, "NET_CASH_FLOW_VS_YEAR_AVERAGE").label())
+					.isEqualTo("8월 순현금흐름이 최근 1년 월평균보다 더 남은 금액(이번 달은 아직 진행 중)");
+		}
+
+		@Test
+		@DisplayName("차이가 0이거나 비교 근거가 없으면 차이 지표를 싣지 않는다")
+		void noGapMetricWhenZeroOrAbsent() {
+			assertThat(withoutGenerator(withAverage(0L, false)).summarize(CONTEXT, MONTH).metrics())
+					.extracting(m -> m.code())
+					.contains("MONTHLY_AVERAGE_NET_CASH_FLOW")
+					.doesNotContain("NET_CASH_FLOW_VS_YEAR_AVERAGE");
+			assertThat(withoutGenerator(payload()).summarize(CONTEXT, MONTH).metrics())
+					.extracting(m -> m.code())
+					.doesNotContain("MONTHLY_AVERAGE_NET_CASH_FLOW", "NET_CASH_FLOW_VS_YEAR_AVERAGE");
+		}
+
+		@Test
+		@DisplayName("통장 기준 매출은 '입금' 으로 부른다 — POS 매출로 읽히지 않게")
+		void depositSalesIsCalledDeposit() {
+			DiagnosticsSummary result = withoutGenerator(payload()).summarize(CONTEXT, MONTH);
+
+			assertThat(metric(result, "SALES").label()).isEqualTo("가게 입금(통장 기준)");
+			assertThat(metric(result, "MATERIAL_COST_RATIO").label()).isEqualTo("가게 입금 대비 재료비 비중");
+		}
+
+		@Test
+		@DisplayName("사장님 말투 요약이 차이 금액을 그대로 쓰면 통과, 부호를 붙여 옮기면 폐기")
+		void verifierChecksTheGap() {
+			DiagnosticsSummary ok = service(withAverage(-760_000L, false), ctx -> new GeneratedSummary(
+					"8월에는 1,240,000원이 남았어요.",
+					List.of("최근 1년 월평균보다 760,000원 덜 남았어요."), List.of()))
+					.summarize(CONTEXT, MONTH);
+			assertThat(ok.status()).isEqualTo(SummaryStatus.VERIFIED);
+
+			DiagnosticsSummary wrong = service(withAverage(-760_000L, false), ctx -> new GeneratedSummary(
+					"8월에는 1,240,000원이 남았어요.",
+					List.of("최근 1년 월평균과 비교하면 -760,000원이에요."), List.of()))
+					.summarize(CONTEXT, MONTH);
+			assertThat(wrong.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+	}
+
+	@Nested
 	@DisplayName("최근 1년 요약 (OQ-065)")
 	class Year {
 

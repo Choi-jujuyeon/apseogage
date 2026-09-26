@@ -72,7 +72,25 @@ public enum ToolCode {
 	WHAT_IF_SIMULATE(CapabilityCode.WHAT_IF_SIMULATION,
 			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.PARAMETERS.stream()
 					.map(name -> new Param(name, ParamRule.NON_BLANK, false)).toList(),
-			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.DESCRIPTION);
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.DESCRIPTION),
+
+	/**
+	 * 같은 카드 초안을 계산 기간 12개월의 각 시작 달로 계산해 비교한다 (Spec 2026-09-26-chat-explore-tools §A).
+	 * 저장하지 않는다. 파라미터·가드는 {@link #WHAT_IF_SIMULATE} 와 같고 시작 달은 쓰지 않는다 — 서버가 찾는 값이다.
+	 */
+	WHAT_IF_BEST_START(CapabilityCode.WHAT_IF_SIMULATION,
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.PARAMETERS.stream()
+					.map(name -> new Param(name, ParamRule.NON_BLANK, false)).toList(),
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.BEST_START_DESCRIPTION),
+
+	/**
+	 * 월 지출 금액을 1만원 단위로 찾아 최소 유지 잔액을 지키는 최대값을 구한다 (Spec 2026-09-26-chat-explore-tools §B).
+	 * 저장하지 않는다. 파라미터·가드는 {@link #WHAT_IF_SIMULATE} 와 같고 금액은 쓰지 않는다 — 서버가 찾는 값이다.
+	 */
+	WHAT_IF_LIMIT(CapabilityCode.WHAT_IF_SIMULATION,
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.PARAMETERS.stream()
+					.map(name -> new Param(name, ParamRule.NON_BLANK, false)).toList(),
+			com.ssafy.apseogage.simulation.ai.whatif.application.WhatIfToolSpec.LIMIT_DESCRIPTION);
 
 	private final CapabilityCode capability;
 	private final List<Param> parameters;

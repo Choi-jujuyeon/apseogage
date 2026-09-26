@@ -540,7 +540,7 @@ export function ResultSuggestions({ report }: { report?: SimulationReport }) {
           </button>
         </>
       ) : (
-        <p>저장된 개선안이 아직 제공되지 않았어요.</p>
+        <p>지금은 더 나은 배치를 찾지 못했어요.</p>
       )}
     </section>
   )

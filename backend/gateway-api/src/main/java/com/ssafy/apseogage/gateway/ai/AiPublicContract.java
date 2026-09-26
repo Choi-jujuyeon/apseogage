@@ -117,7 +117,7 @@ public final class AiPublicContract {
 			@Schema(types = {"string", "null"}) String notice,
 			long elapsedMs,
 			@Schema(implementation = Object.class, anyOf = {ChatChart.class, NullValue.class},
-					description = "가정 계산의 월말 잔액 그래프. 가정 계산 답변에만 있다")
+					description = "가정 계산의 그래프. 가정 계산·시작 달 비교·한도 찾기 답변에만 있다")
 			ChatChart chart,
 			@Schema(description = "답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다")
 			List<ChatAction> actions,
@@ -134,8 +134,11 @@ public final class AiPublicContract {
 	@Schema(name = "AiChatChart", requiredProperties = {"kind", "months", "series", "reserve"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatChart(
-			@Schema(allowableValues = {"MONTHLY_BALANCE"}) String kind,
-			@Schema(description = "12개 YYYY-MM") List<String> months,
+			@Schema(allowableValues = {"MONTHLY_BALANCE", "START_MONTH_COMPARISON", "AMOUNT_LIMIT"},
+					description = "MONTHLY_BALANCE·AMOUNT_LIMIT: 월말 잔액 선. START_MONTH_COMPARISON: 시작 달별 막대 "
+							+ "(Spec 2026-09-26-chat-explore-tools)") String kind,
+			@Schema(description = "YYYY-MM. 선 그래프는 12개, START_MONTH_COMPARISON 은 계산한 시작 달(12개 이하)")
+			List<String> months,
 			List<ChatChartSeries> series,
 			@Schema(types = {"integer", "null"}, format = "int64", description = "최소 유지 잔액 선. 모르면 null")
 			Long reserve) {
@@ -144,7 +147,7 @@ public final class AiPublicContract {
 	@Schema(name = "AiChatChartSeries", requiredProperties = {"key", "label", "values"},
 			additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 	public record ChatChartSeries(
-			@Schema(allowableValues = {"BASELINE", "PLAN"}) String key,
+			@Schema(allowableValues = {"BASELINE", "PLAN", "PLAN_MIN_BY_START", "PLAN_AT_LIMIT"}) String key,
 			String label,
 			@Schema(description = "months 와 같은 길이의 월말 잔액(원)") List<Long> values) {
 	}

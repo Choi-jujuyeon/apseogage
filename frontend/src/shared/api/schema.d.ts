@@ -2252,7 +2252,7 @@ export interface components {
             notice: string | null;
             /** Format: int64 */
             elapsedMs: number;
-            /** @description 가정 계산의 월말 잔액 그래프. 가정 계산 답변에만 있다 */
+            /** @description 가정 계산의 그래프. 가정 계산·시작 달 비교·한도 찾기 답변에만 있다 */
             chart?: components["schemas"]["AiChatChart"] | components["schemas"]["AiNull"];
             /** @description 답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다 */
             actions?: components["schemas"]["AiChatAction"][];
@@ -2317,9 +2317,12 @@ export interface components {
             scenarioVersion: number | null;
         };
         AiChatChart: {
-            /** @enum {string} */
-            kind: "MONTHLY_BALANCE";
-            /** @description 12개 YYYY-MM */
+            /**
+             * @description MONTHLY_BALANCE·AMOUNT_LIMIT: 월말 잔액 선. START_MONTH_COMPARISON: 시작 달별 막대 (Spec 2026-09-26-chat-explore-tools)
+             * @enum {string}
+             */
+            kind: "MONTHLY_BALANCE" | "START_MONTH_COMPARISON" | "AMOUNT_LIMIT";
+            /** @description YYYY-MM. 선 그래프는 12개, START_MONTH_COMPARISON 은 계산한 시작 달(12개 이하) */
             months: string[];
             series: components["schemas"]["AiChatChartSeries"][];
             /**
@@ -2330,7 +2333,7 @@ export interface components {
         };
         AiChatChartSeries: {
             /** @enum {string} */
-            key: "BASELINE" | "PLAN";
+            key: "BASELINE" | "PLAN" | "PLAN_MIN_BY_START" | "PLAN_AT_LIMIT";
             label: string;
             /** @description months 와 같은 길이의 월말 잔액(원) */
             values: number[];
