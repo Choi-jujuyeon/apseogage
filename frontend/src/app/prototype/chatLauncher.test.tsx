@@ -144,7 +144,7 @@ describe('떠다니는 챗봇', () => {
     window.history.replaceState(null, '', '/#sim-empty')
     renderPrototype()
     expect(launcher()).toBeInTheDocument()
-    expect(launcher()!.querySelector('img')).toHaveAttribute('src', '/assets/images/mascot.png')
+    expect(launcher()!.querySelector('img')).toHaveAttribute('src', '/assets/images/mascot-chat.png')
     // 상단 메뉴에서 빠졌다. 메뉴는 두 개다.
     expect(screen.queryByRole('button', { name: 'AI에게 물어보기', current: 'page' })).toBeNull()
     expect(screen.getAllByRole('button', { name: 'AI에게 물어보기' })).toHaveLength(1)

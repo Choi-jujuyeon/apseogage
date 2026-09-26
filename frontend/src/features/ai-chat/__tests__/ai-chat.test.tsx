@@ -499,15 +499,18 @@ it.each([
   })
 })
 
-it('uses the server area suggestions instead of the fixed ones when it gives any', async () => {
+it('puts the server area suggestions first and fills only the topics it did not cover', async () => {
   const withArea = {
     ...context,
     suggestedQuestions: [...context.suggestedQuestions, '우리 동네는 같은 구에서 몇 등이야?'],
   }
   setup((path) => Response.json(path.endsWith('/context') ? withArea : answer))
   const area = await screen.findByRole('group', { name: '우리 동네' })
+  // 서버가 순위를 줬으니 고정 순위 질문은 더하지 않고, 추세·2호점만 채운다.
   expect(within(area).getAllByRole('button').map((b) => b.textContent)).toEqual([
     '우리 동네는 같은 구에서 몇 등이야?',
+    '동네 같은 업종 시장이랑 우리 가게 추세 비교해줘',
+    '2호점 내면 어디가 좋아?',
   ])
 })
 

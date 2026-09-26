@@ -72,7 +72,7 @@ export function ChatLauncher({
           onClick={onOpen}
         >
           <span className="lfchat-launcher-face">
-            <img src={A('mascot.png')} alt="" width={64} height={64} />
+            <img src={A('mascot-chat.png')} alt="" width={64} height={64} />
           </span>
           <span className="lfchat-launcher-badge" aria-hidden="true">
             AI
@@ -95,7 +95,7 @@ export function ChatLauncher({
         >
           <header className="lfchat-panel-head">
             <span className="lfchat-panel-avatar">
-              <img src={A('mascot.png')} alt="" width={36} height={36} />
+              <img src={A('mascot-chat.png')} alt="" width={36} height={36} />
             </span>
             <span className="lfchat-panel-title">
               <strong>앞서가게 AI</strong>

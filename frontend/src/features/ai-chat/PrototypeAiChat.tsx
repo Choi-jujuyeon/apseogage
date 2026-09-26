@@ -60,6 +60,8 @@ const areaQuestions = [
   '2호점 내면 어디가 좋아?',
 ]
 const areaSuggestion = /동네|상권|2호점/
+// areaQuestions 와 같은 순서의 주제 — 서버 추천이 이미 다룬 주제는 고정 질문을 더하지 않는다.
+const areaTopics = [/몇 ?등|순위/, /추세|흐름/, /2호점|확장/]
 // 주제 타일은 패널 폭(약 420~460px)에서 두 칸, 더 좁으면 한 칸으로 접힌다.
 const tileGrid: CSSProperties = {
   display: 'grid',
@@ -630,7 +632,12 @@ export function PrototypeAiChat({
   // 탭 없이 한 화면에 내 가게 · 미리 계산해 보기 · 우리 동네를 함께 둔다 — 탭은 추천 묶음만 바꿀 뿐
   // 챗봇은 탭과 무관하게 답했다 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 1).
   const serverArea = suggestions.filter((q) => areaSuggestion.test(q))
-  const areaAsks = serverArea.length > 0 ? serverArea : areaQuestions
+  // 서버 추천을 먼저 두고, 순위·추세·2호점 중 서버가 다루지 않은 주제는 고정 질문으로 채운다 —
+  // 서버는 1~2개(순위·평균 비교)만 주므로 그대로 두면 추세·2호점이 첫 화면에서 빠진다.
+  const areaAsks = [
+    ...serverArea,
+    ...areaQuestions.filter((_, i) => !serverArea.some((s) => areaTopics[i]!.test(s))),
+  ]
   const categories = [
     {
       title: '매출과 남는 돈',
