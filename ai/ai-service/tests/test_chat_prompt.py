@@ -443,7 +443,7 @@ class TestExploreTools:
             "metrics": self.BEST_START_METRICS,
         })
         assert "비교 결과로만 말하십시오" in prompt
-        assert "가장 여유가 있어요" in prompt
+        assert "가장 많이 줄어요" in prompt
         assert "8,000,000원" in prompt
         assert "3건" in prompt
         # 단건 가정 계산 지시·한도 지시는 붙지 않는다.
@@ -468,3 +468,71 @@ class TestExploreTools:
         })
         assert "한도 찾기" not in plain
         assert "비교 결과로만" not in plain
+
+
+class TestChatDemoPolish2:
+    """시연 흐름 다듬기 2 (Spec 2026-09-26-chat-demo-polish-2 2·4·5·9)."""
+
+    def test_best_start_compares_yearly_minimum(self):
+        # 0926 14:40 리허설: 늘 마지막 달(2027년 8월)을 골랐다 — "시작 달부터 끝까지" 를 비교해서다.
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "인테리어 500만원, 언제 하는 게 제일 좋아?",
+            "metrics": TestExploreTools.BEST_START_METRICS,
+        })
+        assert "1년 중 가장 적은 잔액" in prompt
+        assert "'지금 그대로와 같아요'" in prompt
+        assert "'언제 해도 1년 중 가장 적은 잔액은 같아요'" in prompt
+        assert "이 달 이후 어느 달에 시작해도 같음" in prompt
+        assert "'가장 좋아요'" in prompt  # 권하는 말 금지 목록
+
+    def test_limit_guide_forbids_iso_dates_and_restating_opener(self):
+        # 리허설: "인건비를 늘릴 수 있는 최대 금액과… 가장 빠듯한 달은 2027-08-01…"
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "월 인건비 얼마까지 늘려도 괜찮아?",
+            "metrics": TestExploreTools.LIMIT_METRICS,
+            "timepoints": [
+                {"code": "LIMIT_MIN_MONTH_AT_LIMIT", "label": "그 금액이면 가장 빠듯한 달", "date": "2027-08-01"},
+                {"code": "LIMIT_FIRST_SHORT_MONTH_OVER", "label": "한 단계 더 쓰면 처음 모자라는 달", "date": None},
+            ],
+        })
+        assert "첫 문장은 바로 금액입니다" in prompt
+        assert "질문을 되풀이하는 여는 말을 쓰지 마십시오" in prompt
+        assert "'2027-08-01' 같은 표기는 쓰지 마십시오" in prompt
+        # 월 단위 시점은 연·월로 보여 준다 — 모델이 ISO 날짜를 옮길 거리가 없다.
+        assert "그 금액이면 가장 빠듯한 달: 2027년 8월 [LIMIT_MIN_MONTH_AT_LIMIT]" in prompt
+        assert "빠듯한 달: 2027-08-01" not in prompt
+        assert "처음 모자라는 달: 해당 없음" in prompt
+
+    def test_other_timepoints_keep_iso_dates(self):
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "언제 가장 빠듯해?",
+            "metrics": METRICS,
+            "timepoints": [{"code": "PLAN_MIN_BALANCE_DATE", "label": "가장 낮은 날", "date": "2026-10-12"}],
+        })
+        assert "가장 낮은 날: 2026-10-12 [PLAN_MIN_BALANCE_DATE]" in prompt
+
+    def test_planner_names_limit_card_from_owner_words(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert 'title="인건비 증가"' in TOOL_PLAN_SYSTEM
+        assert "전혀 말하지 않았을 때만" in TOOL_PLAN_SYSTEM
+        # 추천 질문 "…1년 뒤 잔액은 얼마야?" 의 1년을 기간으로 옮기지 않는다.
+        assert '"1년 뒤"는 기간이 아닙니다' in TOOL_PLAN_SYSTEM
+
+    def test_follow_ups_must_be_answerable(self):
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "8월 매출은?",
+            "metrics": METRICS,
+        })
+        assert "답할 수 있는 질문만 쓰십시오" in prompt
+        assert "공사 기간" in prompt
+
+    def test_every_narrative_starts_with_the_answer(self):
+        from app.llm.prompts import narrative_boundary
+
+        for purpose in ("CHAT_ANSWER", "DIAGNOSTICS_SUMMARY", "RESULT_EXPLANATION", "CARD_IMPACT_SUMMARY"):
+            assert "첫 문장이 곧 답입니다" in narrative_boundary(purpose)

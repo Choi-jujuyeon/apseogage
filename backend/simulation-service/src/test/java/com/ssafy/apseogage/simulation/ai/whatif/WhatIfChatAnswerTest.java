@@ -239,13 +239,13 @@ class WhatIfChatAnswerTest {
 				"startMonth", "2026-12"), narrator, "12월에 알바 한 명 더 뽑으면?");
 
 		assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
-		assertThat(answer.answer()).contains("「알바 채용」").contains("한 달에 드는 금액").doesNotContain("150");
+		// 빠진 것은 금액뿐이다 — 시작 달을 묻지 않는다 (Spec 2026-09-26-chat-demo-polish-2 1).
+		assertThat(answer.answer()).isEqualTo("「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요. "
+				+ "금액은 짐작해서 넣지 않아요. 예: '월 ○○만원이면?'");
 		assertThat(answer.metrics()).isEmpty();
 		assertThat(answer.chart()).isNull();
-		assertThat(answer.actions()).singleElement().satisfies(a -> {
-			assertThat(a.payload().amount()).isNull();
-			assertThat(a.payload().startMonth()).isEqualTo("2026-12");
-		});
+		// 계산하지 않은 되묻기에는 시뮬레이션 열기 버튼이 없다 (Spec 8).
+		assertThat(answer.actions()).isEmpty();
 		assertThat(narrator.received).isEmpty();
 		assertThat(twins.fetchCount()).isZero();
 	}
@@ -258,6 +258,56 @@ class WhatIfChatAnswerTest {
 
 		assertThat(answer.chart()).isNotNull();
 		assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
+	}
+
+	/**
+	 * 운영 리허설 (0926 14:40): "12월에 알바 한 명 더 뽑으면 어때?" → 금액 되묻기 → "월 120만원이면?" 에서
+	 * 플래너가 앞 턴의 시작 달을 빠뜨렸고, 시작 달을 또 물었다. 서버가 앞선 사장님 말에서 채운다.
+	 * (연도를 함께 적어 오늘 날짜와 무관하게 고정한다 — 연도 없는 "12월" 은 WhatIfCarryOverTest 가 오늘을 고정해 본다.)
+	 */
+	@Test
+	@DisplayName("플래너가 앞 턴의 시작 달을 빠뜨려도 앞선 질문에서 채워 계산한다 — 도우미 답변은 쓰지 않는다")
+	void fillsStartMonthFromEarlierTurn() {
+		List<ChatQuestion.Turn> turns = List.of(
+				new ChatQuestion.Turn(ChatQuestion.Role.USER, "2026년 12월에 알바 한 명 더 뽑으면 어때?"),
+				new ChatQuestion.Turn(ChatQuestion.Role.ASSISTANT,
+						"「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요. 2026년 5월부터라면 알려 주세요."));
+		// 문장 생성은 끈다(UNAVAILABLE) — 여기서 보는 것은 계산 입력이다. 그래프·버튼은 판정과 무관하게 붙는다.
+		ChatAnswer answer = service(new ScriptedPlanner("presetId", "hire-part-timer", "amount", "1200000"), null)
+				.answer(context(), ChatQuestion.of("월 120만원이면?", null, false, turns), ResponseBudget.start());
+
+		assertThat(answer.chart()).isNotNull();
+		assertThat(metric(answer, "WHAT_IF_AMOUNT")).isEqualTo(1_200_000L);
+		assertThat(answer.actions()).singleElement().satisfies(a -> {
+			assertThat(a.payload().startMonth()).isEqualTo("2026-12");
+			assertThat(a.payload().amount()).isEqualTo(1_200_000L);
+		});
+		// 이어서 물어보기는 서버 템플릿 — 같은 계획으로 최적 시작 달·한도를 묻는다 (Spec 5).
+		assertThat(answer.followUpQuestions())
+				.containsExactly("알바 채용은 언제 시작하는 게 제일 좋아?", "알바 채용은 매달 얼마까지 괜찮아?");
+	}
+
+	@Test
+	@DisplayName("앞선 말에도 시작 달이 없으면 시작 달만 묻는다 — 금액 문장을 덧붙이지 않는다")
+	void asksOnlyForStartMonth() {
+		ChatAnswer answer = ask(new ScriptedPlanner("presetId", "hire-part-timer", "amount", "1200000"),
+				new QuotingNarrator(null), "월 120만원이면?", "알바 한 명 더 뽑으면 어때?");
+
+		assertThat(answer.answer())
+				.isEqualTo("「알바 채용」 계획을 계산하려면 시작하는 달을 알려 주세요. 예: '12월부터라면?'");
+		assertThat(answer.actions()).isEmpty();
+		assertThat(twins.fetchCount()).isZero();
+	}
+
+	@Test
+	@DisplayName("금액·시작 달이 모두 빠지면 둘 다 묻는다")
+	void asksForBoth() {
+		ChatAnswer answer = ask(new ScriptedPlanner("presetId", "hire-part-timer"), new QuotingNarrator(null),
+				"알바 한 명 더 뽑으면 어때?");
+
+		assertThat(answer.answer()).isEqualTo("「알바 채용」 계획을 계산하려면 한 달에 드는 금액과 시작하는 달을 알려 주세요. "
+				+ "금액은 짐작해서 넣지 않아요. 예: '12월부터 월 ○○만원이면?'");
+		assertThat(answer.actions()).isEmpty();
 	}
 
 	@Test
@@ -280,6 +330,7 @@ class WhatIfChatAnswerTest {
 
 		assertThat(answer.answer()).contains("2026년 3월부터 2027년 2월까지");
 		assertThat(answer.chart()).isNull();
+		assertThat(answer.actions()).isEmpty();
 	}
 
 	@Test

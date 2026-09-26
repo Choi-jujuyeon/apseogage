@@ -65,6 +65,8 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 		out.put("presetId", preset.map(EphemeralPlanPreview.PresetShape::presetId).orElse(null));
 		out.put("title", title);
 		out.put("recurring", shape == null ? null : shape.recurring());
+		// 나가는 돈인가 — 한도 찾기로 이어 물을 수 있는지 (Spec 2026-09-26-chat-demo-polish-2 5).
+		out.put("expense", shape != null && !shape.income() && !shape.decrease());
 		out.put("amount", amount);
 		out.put("startMonth", start == null ? null : start.toString());
 		out.put("durationMonths", duration);

@@ -33,6 +33,12 @@ const externalNotice = '우리 동네 상권 자료를 지금은 쓸 수 없어 
 const areaPreparingNotice =
   '상권 자료 준비 중이에요. 자료가 준비되면 우리 동네 같은 업종과 비교해 답해 드려요.'
 const planNotice = '저장한 계획이 아직 없습니다. 계획을 만들면 여기서 물어볼 수 있습니다.'
+// 가정 계산·최적 시작 달·한도 찾기를 첫 화면에서 바로 물어볼 수 있게 한다 (Spec 2026-09-26-chat-demo-polish-2 6).
+const whatIfQuestions = [
+  '12월부터 월 120만원으로 알바 한 명 뽑으면?',
+  '인테리어 500만원, 언제 하는 게 제일 좋아?',
+  '매달 얼마까지 더 써도 괜찮아?',
+]
 const warningMessages: Record<string, string> = {
   NO_DATA_AVAILABLE: '질문에 필요한 자료 일부가 없습니다.',
   DATA_SOURCE_DISCONNECTED: '자료 연결이 끊어져 일부 근거를 사용할 수 없습니다.',
@@ -47,6 +53,18 @@ function dateTime(value: string | undefined) {
     timeStyle: 'short',
     timeZone: 'Asia/Seoul',
   }).format(new Date(value))
+}
+/** 첫 화면의 기준 한 줄 — "9월 26일 오후 12:48 분석 기준" (Spec 2026-09-26-chat-demo-polish-2 7). */
+function analysisBasis(value: string | undefined) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '분석 기준 시각 제공되지 않음'
+  const time = new Intl.DateTimeFormat('ko-KR', {
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Seoul',
+  }).format(new Date(value))
+  return `${time} 분석 기준`
 }
 /**
  * 출처에서 원본 근거로 가는 길 (`FE-024` 완료 조건 · `S15P21A308-310`).
@@ -324,6 +342,10 @@ function Answer({
   disabled: boolean
 }) {
   const sources = response.sources ?? []
+  const simulate = (response.actions ?? []).filter((action) => action.type === 'OPEN_SIMULATION')
+  // 버튼을 붙일지는 서버가 정한다(되묻기에는 보내지 않고, 챗봇이 계산하지 못하는 비율 카드에는 보낸다).
+  // 화면은 그래프가 왔는데 그릴 수 없을 때만 거둔다 — 보이지 않는 결과로 가는 버튼을 막는다.
+  const charted = response.chart == null || drawableChart(response.chart) || drawableStartChart(response.chart)
   return (
     <Bubble wide>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -356,11 +378,13 @@ function Answer({
           인용 표시가 하나도 없으면(폐기된 답변 등) 예전처럼 전부 보인다. */}
       {response.metrics?.length > 0 && <MetricTable metrics={response.metrics} sources={sources} />}
       {/* 가정 계산 그래프 (Spec 2026-09-26 §E). 문장이 폐기돼도 Engine 값이라 그대로 그린다. */}
-      {drawableChart(response.chart) && <WhatIfChart chart={response.chart} />}
+      {drawableChart(response.chart) && (
+        <WhatIfChart chart={response.chart} startMonth={simulate[0]?.payload.startMonth} />
+      )}
       {drawableStartChart(response.chart) && <StartMonthChart chart={response.chart} />}
-      {(response.actions ?? [])
-        .filter((action) => action.type === 'OPEN_SIMULATION')
-        .map((action, index) => (
+      {/* 되묻기에는 서버가 버튼을 보내지 않는다 (Spec 2026-09-26-chat-demo-polish-2 8). */}
+      {charted &&
+        simulate.map((action, index) => (
           <div key={index} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {/* 화면 이동뿐이다. 챗봇은 카드를 저장하지 않는다 — 사장님이 시뮬레이션에서 직접 넣는다 (FR-AI-020). */}
             <button
@@ -395,11 +419,14 @@ function Answer({
             보이지 않으면 다른 계획의 숫자를 자기 것으로 읽는다 — 자동 선택을
             허용하는 조건이 이 표시다 (S15P21A308-451). */}
         {context.scenario ? ` · 계획 「${context.scenario.name}」` : ''}
-        {context.basis.stale ? ' · 오래된 계획 기준' : ''}
       </span>
-      {sources.length > 0 && (
+      {(sources.length > 0 || context.basis.stale) && (
         <details style={small}>
           <summary style={{ cursor: 'pointer' }}>근거와 출처 확인</summary>
+          {/* 기준이 최신이 아니라는 표시는 근거 상세에만 둔다 (Spec 2026-09-26-chat-demo-polish-2 7). */}
+          {context.basis.stale && (
+            <div style={{ marginTop: 6 }}>최근 자료가 아직 반영되지 않은 기준일 수 있어요.</div>
+          )}
           {sources.map((source) => (
             <div key={source.sourceId} style={{ marginTop: 6 }}>
               <span>
@@ -685,6 +712,37 @@ export function PrototypeAiChat() {
               )
             })}
           </div>
+          {/* 가게 자료가 준비됐을 때만 보인다 — 자료 없이 계산 질문을 권하지 않는다. */}
+          {page === 0 && chat.context && (
+            <div
+              role="group"
+              aria-label="미리 계산해 보기"
+              style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+            >
+              <span style={{ ...small, fontWeight: 700, color: 'var(--text-title)' }}>
+                미리 계산해 보기
+              </span>
+              <div
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}
+              >
+                {whatIfQuestions.map((question) => (
+                  <button
+                    key={question}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => ask(question)}
+                    style={{
+                      ...textButton,
+                      textAlign: 'left',
+                      font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)',
+                    }}
+                  >
+                    {question}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {categoryNotice && (
             <p
               role="status"
@@ -704,12 +762,7 @@ export function PrototypeAiChat() {
               질문에 사용할 가게 자료를 확인하고 있습니다.
             </span>
           )}
-          {chat.context && (
-            <span style={small}>
-              데이터 기준 · {dateTime(chat.context.basis.asOf)}
-              {chat.context.basis.stale ? ' · 오래된 기준입니다.' : ''}
-            </span>
-          )}
+          {chat.context && <span style={small}>{analysisBasis(chat.context.basis.asOf)}</span>}
         </Bubble>
         {chat.messages.map((message, index) =>
           message.kind === 'user' ? (

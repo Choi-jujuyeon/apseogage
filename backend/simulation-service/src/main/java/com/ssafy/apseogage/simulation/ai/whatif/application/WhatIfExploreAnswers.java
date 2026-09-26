@@ -49,54 +49,91 @@ final class WhatIfExploreAnswers {
 		List<?> candidates = (List<?>) payload.get("candidates");
 		Long reserve = number(payload.get("reserve"));
 		boolean recurring = Boolean.TRUE.equals(payload.get("recurring"));
-		boolean single = candidates.size() == 1;
+		long bestMin = number(best.get("minimumBalance"));
+		long worstMin = number(worst.get("minimumBalance"));
+		long baselineMin = number(payload.get("baselineMinimumBalance"));
+		// 모든 시작 달의 1년 최저가 같으면 고를 달이 없다 — 달을 말하지 않게 한다 (Spec 2026-09-26-chat-demo-polish-2 2).
+		boolean allTie = bestMin == worstMin;
+		String bestMonth = korean(best.get("startMonth"));
+		String worstMonth = korean(worst.get("startMonth"));
+		// 가장 덜 낮추는 달 이후의 시작 달이 모두 같은 값인가 — "○월 이후에 하면" 이라고 말해도 되는지.
+		boolean sameAfterBest = true;
+		boolean seenBest = false;
+		for (Object o : candidates) {
+			Map<?, ?> c = (Map<?, ?>) o;
+			seenBest = seenBest || c.get("startMonth").equals(best.get("startMonth"));
+			if (seenBest && number(c.get("minimumBalance")) != bestMin) {
+				sameAfterBest = false;
+			}
+		}
 
 		List<SummaryMetric> metrics = new ArrayList<>();
 		metrics.add(SummaryMetric.money("BEST_START_AMOUNT", recurring ? "이 계획의 한 달 금액" : "이 계획의 금액",
 				number(payload.get("amount")), from, to));
 		metrics.add(SummaryMetric.count("BEST_START_CANDIDATE_COUNT", "비교한 시작 달 수", candidates.size(), from, to));
-		long bestMin = number(best.get("minimumBalance"));
+		String bestLabel = allTie
+				? "어느 달에 시작해도 1년 중 가장 적은 월말 잔액(모든 시작 달이 같음)"
+				: "1년 중 가장 적은 잔액을 가장 덜 낮추는 시작 달(" + bestMonth
+						+ (sameAfterBest ? ", 이 달 이후 어느 달에 시작해도 같음" : "") + ")에 하면 1년 중 가장 적은 월말 잔액";
 		metrics.add(SummaryMetric.money("BEST_START_BEST_MIN_BALANCE",
-				"가장 여유 있는 시작 달에 시작하면 (시작 달부터) 가장 낮은 월말 잔액", bestMin, from, to));
-		metrics.add(SummaryMetric.money("BEST_START_BEST_ENDING_BALANCE",
-				"가장 여유 있는 시작 달에 시작하면 1년 뒤(마지막 달) 월말 잔액", number(best.get("endingBalance")), from, to));
-		if (!single) {
-			metrics.add(SummaryMetric.money("BEST_START_WORST_MIN_BALANCE",
-					"가장 빠듯한 시작 달에 시작하면 (시작 달부터) 가장 낮은 월말 잔액",
-					number(worst.get("minimumBalance")), from, to));
+				bestLabel + (bestMin == baselineMin ? " — 지금 그대로와 같음" : ""), bestMin, from, to));
+		if (bestMin != baselineMin) {
+			metrics.add(SummaryMetric.money("BEST_START_BEST_GAP",
+					(allTie ? "어느 달에 시작해도" : bestMonth + "에 시작하면") + " 1년 중 가장 적은 잔액이 지금 그대로보다 "
+							+ (bestMin < baselineMin ? "적은 돈" : "많은 돈"),
+					Math.abs(bestMin - baselineMin), from, to));
 		}
-		metrics.add(SummaryMetric.money("BEST_START_BASELINE_MIN_BALANCE", "지금 그대로면 가장 낮은 월말 잔액",
-				number(payload.get("baselineMinimumBalance")), from, to));
+		metrics.add(SummaryMetric.money("BEST_START_BEST_ENDING_BALANCE",
+				bestMonth + "에 시작하면 1년 뒤(마지막 달) 월말 잔액", number(best.get("endingBalance")), from, to));
+		if (!allTie) {
+			metrics.add(SummaryMetric.money("BEST_START_WORST_MIN_BALANCE",
+					"1년 중 가장 적은 잔액을 가장 많이 낮추는 시작 달(" + worstMonth + ")에 하면 1년 중 가장 적은 월말 잔액"
+							+ (worstMin == baselineMin ? " — 지금 그대로와 같음" : ""),
+					worstMin, from, to));
+			if (worstMin != baselineMin) {
+				metrics.add(SummaryMetric.money("BEST_START_WORST_GAP",
+						worstMonth + "에 시작하면 1년 중 가장 적은 잔액이 지금 그대로보다 "
+								+ (worstMin < baselineMin ? "적은 돈" : "많은 돈"),
+						Math.abs(worstMin - baselineMin), from, to));
+			}
+		}
+		metrics.add(SummaryMetric.money("BEST_START_BASELINE_MIN_BALANCE", "지금 그대로면 1년 중 가장 적은 월말 잔액",
+				baselineMin, from, to));
 		if (reserve != null) {
 			metrics.add(SummaryMetric.money("BEST_START_RESERVE", "최소 유지 잔액", reserve, from, to));
 			long margin = bestMin - reserve;
 			metrics.add(SummaryMetric.money("BEST_START_BEST_RESERVE_MARGIN",
-					margin >= 0 ? "가장 여유 있는 시작 달에도 최소 유지 잔액보다 여유 있는 돈"
-							: "가장 여유 있는 시작 달에도 최소 유지 잔액보다 모자라는 돈",
+					margin >= 0 ? bestMonth + "에 시작해도 1년 중 가장 적은 잔액이 최소 유지 잔액보다 여유 있는 돈"
+							: bestMonth + "에 시작해도 1년 중 가장 적은 잔액이 최소 유지 잔액보다 모자라는 돈",
 					Math.abs(margin), from, to));
 			metrics.add(SummaryMetric.count("BEST_START_RESERVE_BREACH_COUNT",
-					"최소 유지 잔액보다 낮아지는 시작 달 수", number(payload.get("reserveBreachStartCount")), from, to));
+					"1년 중 가장 적은 잔액이 최소 유지 잔액보다 낮아지는 시작 달 수",
+					number(payload.get("reserveBreachStartCount")), from, to));
 		}
 
 		List<SummaryTimepoint> timepoints = new ArrayList<>();
-		timepoints.add(new SummaryTimepoint("BEST_START_BEST_MONTH", "가장 여유 있는 시작 달",
-				monthStart(best.get("startMonth"))));
-		timepoints.add(new SummaryTimepoint("BEST_START_BEST_MIN_MONTH", "가장 여유 있는 시작 달로 하면 가장 빠듯한 달",
-				monthStart(best.get("minimumMonth"))));
-		if (!single) {
-			timepoints.add(new SummaryTimepoint("BEST_START_WORST_MONTH", "가장 빠듯한 시작 달",
+		if (!allTie) {
+			timepoints.add(new SummaryTimepoint("BEST_START_BEST_MONTH", "1년 중 가장 적은 잔액을 가장 덜 낮추는 시작 달",
+					monthStart(best.get("startMonth"))));
+			timepoints.add(new SummaryTimepoint("BEST_START_WORST_MONTH", "1년 중 가장 적은 잔액을 가장 많이 낮추는 시작 달",
 					monthStart(worst.get("startMonth"))));
-			timepoints.add(new SummaryTimepoint("BEST_START_WORST_MIN_MONTH", "가장 빠듯한 시작 달로 하면 가장 빠듯한 달",
-					monthStart(worst.get("minimumMonth"))));
+			timepoints.add(new SummaryTimepoint("BEST_START_WORST_MIN_MONTH",
+					worstMonth + "에 시작하면 1년 중 잔액이 가장 적은 달", monthStart(worst.get("minimumMonth"))));
 		}
+		timepoints.add(new SummaryTimepoint("BEST_START_BEST_MIN_MONTH",
+				(allTie ? "어느 달에 시작해도" : bestMonth + "에 시작하면") + " 1년 중 잔액이 가장 적은 달",
+				monthStart(best.get("minimumMonth"))));
 		timepoints.add(new SummaryTimepoint("BEST_START_FIRST_CANDIDATE", "비교한 첫 시작 달",
 				monthStart(((Map<?, ?>) candidates.get(0)).get("startMonth"))));
 		timepoints.add(new SummaryTimepoint("BEST_START_LAST_CANDIDATE", "비교한 마지막 시작 달",
 				monthStart(((Map<?, ?>) candidates.get(candidates.size() - 1)).get("startMonth"))));
 
 		List<String> limitations = new ArrayList<>(List.of(WhatIfAnswers.NOT_SAVED, WhatIfAnswers.MONTH_END_ONLY,
-				"시작 달마다 그 달부터 계산 기간 끝까지의 월말 잔액 중 가장 낮은 값을 비교했습니다. "
+				"시작 달마다 이 계획을 넣고 계산 기간 12개월 전체의 월말 잔액 중 가장 낮은 값을 비교했습니다. "
 						+ "어느 달이 정답이라는 뜻은 아닙니다."));
+		if (allTie) {
+			limitations.add("언제 시작해도 1년 중 가장 적은 월말 잔액이 같습니다.");
+		}
 		if (Boolean.TRUE.equals(payload.get("durationAssumed"))) {
 			limitations.add("기간을 말씀하지 않아 시작 달마다 계산 기간 끝(" + korean(payload.get("lastMonth"))
 					+ ")까지 계속된다고 보고 비교했습니다. 늦게 시작할수록 계산에 들어가는 달 수가 줄어듭니다.");
@@ -126,7 +163,9 @@ final class WhatIfExploreAnswers {
 		metrics.add(SummaryMetric.money("LIMIT_MAX_AMOUNT",
 				(exact ? "" : "확인한 범위에서 ") + floor + (recurring ? " 최대 한 달 금액" : " 최대 금액"),
 				number(payload.get("limitAmount")), from, to));
-		metrics.add(SummaryMetric.money("LIMIT_MIN_BALANCE_AT_LIMIT", "그 금액이면 (시작 달부터) 가장 낮은 월말 잔액",
+		// 달은 라벨에 "2027년 8월" 로 싣는다 — 모델이 시점 목록의 날짜(2027-08-01)를 그대로 옮기지 않게 (Spec 4).
+		metrics.add(SummaryMetric.money("LIMIT_MIN_BALANCE_AT_LIMIT",
+				"그 금액이면 가장 빠듯한 달(" + korean(payload.get("minimumMonthAtLimit")) + ") 월말 잔액",
 				number(payload.get("minimumBalanceAtLimit")), from, to));
 		metrics.add(SummaryMetric.money("LIMIT_STEP", "찾은 금액의 단위(이만큼 더 쓰면 기준을 넘는지 확인한 차이)",
 				number(payload.get("step")), from, to));
@@ -182,7 +221,7 @@ final class WhatIfExploreAnswers {
 			List<Map<String, Object>> candidates = (List<Map<String, Object>>) payload.get("candidates");
 			return new BalanceChart(BalanceChart.START_MONTH_COMPARISON,
 					candidates.stream().map(c -> String.valueOf(c.get("startMonth"))).toList(),
-					List.of(new BalanceChart.Series("PLAN_MIN_BY_START", "시작 달별 가장 적은 월말 잔액",
+					List.of(new BalanceChart.Series("PLAN_MIN_BY_START", "시작 달별 1년 중 가장 적은 월말 잔액",
 							candidates.stream().map(c -> number(c.get("minimumBalance"))).toList())),
 					reserve);
 		}

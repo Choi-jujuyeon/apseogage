@@ -19,7 +19,7 @@ public record BalanceChart(String kind, List<String> months, List<Series> series
 
 	public static final String MONTHLY_BALANCE = "MONTHLY_BALANCE";
 
-	/** 시작 달별 (시작 달부터 기간 끝까지의) 가장 낮은 월말 잔액 막대. */
+	/** 시작 달별 (계산 기간 12개월 전체의) 가장 낮은 월말 잔액 막대. */
 	public static final String START_MONTH_COMPARISON = "START_MONTH_COMPARISON";
 
 	/** 찾은 한도 금액을 적용했을 때와 지금 그대로의 월말 잔액 두 선. */

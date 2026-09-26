@@ -412,6 +412,47 @@ it('sends a settlement question without a server suggestion', async () => {
   )
 })
 
+// ── 첫 화면 추천·기준 문구 (Spec 2026-09-26-chat-demo-polish-2 6·7) ──
+
+it('offers the three what-if questions once the store data is ready and sends the one tapped', async () => {
+  const { fetcher } = setup()
+  const group = await screen.findByRole('group', { name: '미리 계산해 보기' })
+  const buttons = within(group).getAllByRole('button')
+  expect(buttons.map((b) => b.textContent)).toEqual([
+    '12월부터 월 120만원으로 알바 한 명 뽑으면?',
+    '인테리어 500만원, 언제 하는 게 제일 좋아?',
+    '매달 얼마까지 더 써도 괜찮아?',
+  ])
+  // 기존 네 주제는 그대로다.
+  for (const title of ['매출과 남는 돈', '지출 구조', '정산과 입금', '내가 세운 계획']) {
+    expect(screen.getByRole('button', { name: new RegExp(title) })).toBeInTheDocument()
+  }
+  fireEvent.click(buttons[1]!)
+  await screen.findByText(answer.answer)
+  const post = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
+  expect(JSON.parse(String(post[1]?.body)).content).toBe('인테리어 500만원, 언제 하는 게 제일 좋아?')
+})
+
+it('hides the what-if questions while the store data is not ready', async () => {
+  setup(() => Response.json({ ...context, basis: { ...context.basis, twinVersion: 0 } }))
+  await screen.findByRole('button', { name: '가게 자료 다시 확인' })
+  expect(screen.queryByRole('group', { name: '미리 계산해 보기' })).toBeNull()
+})
+
+it('states the analysis time without a stale warning and keeps staleness in the evidence details', async () => {
+  const stale = { ...context, basis: { ...context.basis, stale: true } }
+  setup((path) => Response.json(path.endsWith('/context') ? stale : answer))
+  expect(await screen.findByText('9월 16일 오전 9:00 분석 기준')).toBeInTheDocument()
+  await ask()
+  await screen.findByText(answer.answer)
+  expect(screen.queryByText(/오래된 기준|오래된 계획/)).toBeNull()
+  expect(screen.getByText(/질문 기준 · .* · 계획 「겨울 확장 계획」$/)).toBeInTheDocument()
+  const details = screen.getByText('근거와 출처 확인').closest('details')!
+  expect(
+    within(details).getByText('최근 자료가 아직 반영되지 않은 기준일 수 있어요.'),
+  ).toBeInTheDocument()
+})
+
 it.each([
   ['상권 진단', '우리 동네 같은 업종 상권은 어때?'],
   ['동네 평균과 비교', '우리 가게 매출이 같은 동네 같은 업종 평균보다 높아?'],
@@ -905,12 +946,13 @@ it('keeps per-figure sources when an answer mixes sources', async () => {
   expect(screen.getByText('2026-08-01 ~ 2026-08-31')).toBeInTheDocument()
 })
 
-it('asks back without a chart and never draws a malformed one', async () => {
+it('asks back with a malformed chart: draws nothing and offers no simulation button', async () => {
+  const chart = { ...whatIf.chart, months: months.slice(0, 3) }
   const clarify = {
     ...answer,
     answer: '「알바 채용」 계획을 계산하려면 한 달에 드는 금액을 알려 주세요.',
     metrics: [],
-    chart: { ...whatIf.chart, months: months.slice(0, 3) },
+    chart,
     actions: [{ ...whatIf.actions[0]!, payload: { ...whatIf.actions[0]!.payload, amount: null } }],
   }
   setup((path) => Response.json(path.endsWith('/context') ? context : clarify))
@@ -920,7 +962,25 @@ it('asks back without a chart and never draws a malformed one', async () => {
   expect(await screen.findByText(clarify.answer)).toBeInTheDocument()
   // 선 길이가 달 수와 다르면 그리지 않는다 — 틀린 선보다 없는 편이 낫다.
   expect(screen.queryByRole('img', { name: /지금 그대로와 이 계획 비교/ })).toBeNull()
-  expect(screen.getByText(/「알바 채용」 · 2026년 12월부터/)).toBeInTheDocument()
+  // 계산하지 않은 되묻기에는 시뮬레이션으로 가는 버튼·초안 줄이 없다 (Spec 2026-09-26-chat-demo-polish-2 8).
+  expect(screen.queryByRole('button', { name: '이 계획으로 시뮬레이션 열기' })).toBeNull()
+  expect(screen.queryByText(/「알바 채용」 · 2026년 12월부터/)).toBeNull()
+})
+
+// 되묻기에는 서버가 버튼을 보내지 않는다. 버튼이 온 그래프 없는 답(챗봇이 계산하지 못하는 비율 카드)은
+// 시뮬레이션으로 안내하므로 버튼을 보인다.
+it('shows the simulation button the server sent with an answer that has no chart', async () => {
+  const ratio = {
+    ...answer,
+    answer: '가격 인상처럼 비율로 바뀌는 계획은 시뮬레이션에서 계산해 주세요.',
+    metrics: [],
+    chart: null,
+    actions: whatIf.actions,
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : ratio))
+  signIn()
+  await ask('가격을 10% 올리면?')
+  expect(await screen.findByText(ratio.answer)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' })).toBeInTheDocument()
 })
 
@@ -1016,4 +1076,36 @@ it('draws the amount limit with the existing two-line chart under its own label'
   expect(screen.getByText('찾은 한도 금액으로 쓸 때의 월말 잔액 (만원)')).toBeInTheDocument()
   expect(screen.getByText(/한도 금액일 때 가장 낮은 달 9월/)).toBeInTheDocument()
   expect(screen.getByText(/「인건비」 · 104만원 · 2026년 10월부터 · 12개월/)).toBeInTheDocument()
+})
+
+// ── 그래프 주석의 가장 낮은 달은 계획 시작 이후에서 고른다 (Spec 2026-09-26-chat-demo-polish-2 3) ──
+
+it.each([
+  ['MONTHLY_BALANCE', 'PLAN', '이 계획의', '2026-12', '3월 2,500만원'],
+  ['AMOUNT_LIMIT', 'PLAN_AT_LIMIT', '한도 금액일 때', '2026-12', '3월 2,500만원'],
+  // 시작 달이 없거나 그래프 밖이면 전체에서 고른다.
+  ['MONTHLY_BALANCE', 'PLAN', '이 계획의', null, '10월 2,000만원'],
+  ['MONTHLY_BALANCE', 'PLAN', '이 계획의', '2028-01', '10월 2,000만원'],
+])('marks the lowest month of %s (%s, %s) from plan start %s', async (
+  kind, key, prefix, startMonth, expected,
+) => {
+  // 10월(시작 전)이 전체 최저, 2027년 3월이 시작 후 최저다.
+  const planValues = months.map((_, i) =>
+    i === 0 ? 20_000_000 : i === 5 ? 25_000_000 : 30_000_000,
+  )
+  const response = {
+    ...whatIf,
+    chart: {
+      ...whatIf.chart,
+      kind,
+      series: [whatIf.chart.series[0]!, { key, label: '이 계획', values: planValues }],
+    },
+    actions: [{ ...whatIf.actions[0]!, payload: { ...whatIf.actions[0]!.payload, startMonth } }],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : response))
+  signIn()
+  await ask('12월부터 월 120만원으로 알바 한 명 뽑으면?')
+
+  await screen.findByRole('img', { name: /월별 월말 잔액/ })
+  expect(screen.getByText(`${prefix} 가장 낮은 달 ${expected}`)).toBeInTheDocument()
 })
