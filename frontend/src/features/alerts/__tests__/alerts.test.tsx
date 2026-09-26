@@ -870,3 +870,16 @@ it('hides comparison rows and says there is nothing new when values and unread a
   expect(screen.getByRole('button', { name: bare.title })).toBeInTheDocument()
   expect(screen.queryByText(/이전과 차이|이전 결과와 비교|미제공/)).not.toBeInTheDocument()
 })
+
+it('평소와 다른 점: "중요" 필터 없이 전체만, 줄어든 값은 파란색, 요약 리포트로 돌아가기', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(page()))))
+  const Dashboard = prototypeWindow.FirstDashboard
+  render(<Dashboard tab="평소와 다른 점" />, { wrapper })
+  const diff = await screen.findByText('-2,000,000원')
+  expect(diff).toHaveStyle({ color: '#1B62D4' })
+  expect(screen.getByText('-40%')).toHaveStyle({ color: '#1B62D4' })
+  expect(screen.queryByRole('button', { name: '중요' })).not.toBeInTheDocument()
+  expect(screen.getByText('전체')).toBeInTheDocument()
+  screen.getByRole('button', { name: /요약 리포트로 돌아가기/ }).click()
+  await waitFor(() => expect(screen.queryByRole('button', { name: /요약 리포트로 돌아가기/ })).not.toBeInTheDocument())
+})

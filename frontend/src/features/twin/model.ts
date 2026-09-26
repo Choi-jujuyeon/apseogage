@@ -95,6 +95,17 @@ export const manwon = (value: number | null | undefined) => {
   if (value !== 0 && Math.abs(value) < 10000) return money(value)
   return `${Math.round(value / 10000).toLocaleString('ko-KR')}만원`
 }
+/** 억·만원 표기(만원 반올림). 239,420,000 → "2억3942만원", 200,000,000 → "2억원". 1만원 미만은 원 단위. */
+export const eokManwon = (value: number | null | undefined) => {
+  if (value == null) return '자료 부족'
+  if (value !== 0 && Math.abs(value) < 10000) return money(value)
+  const units = Math.round(Math.abs(value) / 10000)
+  const eok = Math.floor(units / 10000)
+  const rest = units % 10000
+  const sign = value < 0 && units ? '-' : ''
+  if (!eok) return `${sign}${rest}만원`
+  return `${sign}${eok.toLocaleString('ko-KR')}억${rest ? `${rest}만원` : '원'}`
+}
 export const monthLabel = (month: string) => `${Number(month.slice(5))}월`
 /** 분석 기준 시각을 "9월 26일" 로 적는다 (KST). 읽을 수 없으면 null. */
 export function analysisDateLabel(asOf: string | null | undefined) {

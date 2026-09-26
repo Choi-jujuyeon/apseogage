@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { manwon, money, monthLabel, type Baseline } from './model'
+import { eokManwon, manwon, money, monthLabel, type Baseline } from './model'
 import { useTwin } from './useTwin'
 import { TwinNotice, TwinSection, TwinMoreLink } from './TwinReport'
 import type { MonthCursor } from './monthSelection'
@@ -189,10 +189,11 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
       <TwinSection right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}>
         <CashRow
           rows={[
-            ['들어온 돈', total('cashIn'), '최근 1년 합계'],
-            ['나간 돈', total('cashOut'), '최근 1년 합계'],
-            ['남은 돈', total('netCashFlow'), '최근 1년 들어온 돈 − 나간 돈'],
-            ['확인된 잔액', d?.currentCashBalance, '분석 시점 통장 잔액'],
+            // 1년 합계는 억 단위가 되므로 억·만원으로 적는다. 정확한 원 단위는 월별 상세에 있다.
+            ['들어온 돈', eokManwon(total('cashIn')), '최근 1년 합계'],
+            ['나간 돈', eokManwon(total('cashOut')), '최근 1년 합계'],
+            ['남은 돈', eokManwon(total('netCashFlow')), '최근 1년 들어온 돈 − 나간 돈'],
+            ['확인된 잔액', eokManwon(d?.currentCashBalance), '분석 시점 통장 잔액'],
           ]}
         />
       </TwinSection>

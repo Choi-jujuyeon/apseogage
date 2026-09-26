@@ -127,6 +127,8 @@ function SourceDetail({ data }: { data: AlertDetail }) {
 
 function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof useAlerts> }) {
   const color = alert.severity === 'INFO' ? '#1B62D4' : '#D92D20'
+  // 줄어든 값은 파란색으로 — 심각도 색과 따로 본다.
+  const signColor = (value: number) => (value < 0 ? '#1B62D4' : color)
   const diff =
     alert.previousValue && alert.currentValue
       ? alert.currentValue.amount - alert.previousValue.amount
@@ -217,7 +219,7 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
                   font: '700 30px/1.1 var(--font-num)',
                   fontVariantNumeric: 'tabular-nums',
                   letterSpacing: '-.02em',
-                  color,
+                  color: signColor(diff),
                 }}
               >
                 {`${diff > 0 ? '+' : ''}${won(diff)}`}
@@ -225,7 +227,7 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
             </span>
           )}
           {alert.changeRate != null && (
-            <span style={{ paddingBottom: 5, font: 'var(--fw-bold) 14px/1 var(--font-num)', color }}>
+            <span style={{ paddingBottom: 5, font: 'var(--fw-bold) 14px/1 var(--font-num)', color: signColor(alert.changeRate) }}>
               {percent(alert.changeRate)}
             </span>
           )}
@@ -241,7 +243,6 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
               flexDirection: 'column',
               justifyContent: 'center',
               gap: 10,
-              borderBottom: '1px solid var(--line-soft)',
             }}
           >
             {alert.previousValue && (
@@ -294,9 +295,8 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
 }
 
 export function AlertCards() {
-  const [filter, setFilter] = useState('전체')
   const [page, setPage] = useState(0)
-  const alerts = useAlerts({ ...(filter === '중요' ? { severity: 'WARNING,CRITICAL' } : {}), page })
+  const alerts = useAlerts({ page })
   const totalPages = alerts.list.data?.page.totalPages
   useEffect(() => {
     if (alerts.list.isSuccess && totalPages != null && page > Math.max(0, totalPages - 1)) {
@@ -308,23 +308,7 @@ export function AlertCards() {
   return (
     <>
       <div style={{ display: 'flex', gap: 18, alignItems: 'center' }}>
-        {['전체', '중요'].map((label) => (
-          <button
-            key={label}
-            type="button"
-            aria-pressed={filter === label}
-            style={{
-              ...alertButton,
-              color: filter === label ? 'var(--brand)' : 'var(--text-muted)',
-            }}
-            onClick={() => {
-              setFilter(label)
-              setPage(0)
-            }}
-          >
-            {label}
-          </button>
-        ))}
+        <span style={{ ...alertButton, cursor: 'default', color: 'var(--brand)' }}>전체</span>
         <button
           type="button"
           style={{ ...alertButton, marginLeft: 'auto' }}

@@ -459,6 +459,21 @@ it.each([2, 3])('첫 계좌만 직접 확인하면 나머지(계좌 %i개 중)�
   expect(verifies.every(([, init]) => JSON.parse(init.body).verificationCode === '4821')).toBe(true)
 })
 
+it.each([2, 3])('시연 연결은 코드를 못 받아도 첫 계좌에서 통과한 번호로 나머지(계좌 %i개 중)를 자동 확인한다', async n => {
+  const { list, started } = sequentialAccounts(n, { provider: 'MOCK', adapterMode: 'MOCK', seedVersion: '2.2.20260927' })
+  const done = vi.fn(); render(<BankAccounts deferCollection onDone={done} />)
+  for (const a of list) fireEvent.click(await screen.findByRole('checkbox', { name: new RegExp(a.accountNumberMasked.replace(/\*/g, '\\*')) }))
+  fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
+  fireEvent.change(await screen.findByLabelText('인증번호'), { target: { value: '1234' } })
+  fireEvent.click(screen.getByRole('button', { name: '확인하고 연결하기' }))
+
+  await waitFor(() => expect(done).toHaveBeenCalledOnce())
+  expect(started).toEqual(list.map(a => a.accountId))
+  const verifies = fetcher.mock.calls.filter(([url]) => (url as string).endsWith('/verify'))
+  expect(verifies).toHaveLength(n)
+  expect(verifies.every(([, init]) => JSON.parse(init.body).verificationCode === '1234')).toBe(true)
+})
+
 it('첫 계좌 확인 전에는 코드가 와도 자동으로 확인하지 않는다', async () => {
   sequentialAccounts(2, {}, '4821')
   render(<BankAccounts deferCollection onDone={vi.fn()} />)
@@ -504,14 +519,17 @@ it('대출을 고르지 않으면 연결하지 않고 넘긴다', async () => {
   expect(loanPosts).toHaveLength(0)
 })
 
-it('이미 연결된 대출만 있으면 대출 묶음을 건너뛰고 다시 연결하지 않는다', async () => {
+it('이미 연결된 대출도 매번 묻고, 켜진 채로 계속하면 다시 연결하지 않는다', async () => {
   const { loanPosts } = sequentialAccounts(1, { ...seed, loanAccounts: [{ loanId: 'loan-1', productName: '시설자금대출', outstandingBalance: 30000000, connected: true }] })
   const done = vi.fn(); render(<BankAccounts deferCollection onDone={done} />)
   fireEvent.click(await screen.findByRole('checkbox', { name: /110-\*\*\*-91/ }))
   fireEvent.click(screen.getByRole('button', { name: /계좌 확인 시작/ }))
   await verifyInOrder(1)
+  expect(await screen.findByText('대출도 함께 연결할까요?')).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: '대출 1건 함께 연결' })).toBeChecked()
+  expect(done).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '대출 포함해서 계속하기' }))
   await waitFor(() => expect(done).toHaveBeenCalledOnce())
-  expect(screen.queryByText('대출도 함께 연결할까요?')).not.toBeInTheDocument()
   expect(loanPosts).toHaveLength(0)
 })
 

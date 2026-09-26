@@ -538,6 +538,20 @@ const ALERT_TYPE_OPTIONS = [
           })}
         </div>
 
+        {/* 요약 리포트에서 들어온 탭은 돌아갈 자리를 준다 — 탭 줄만으로는 되돌아가는 길로 읽히지 않는다. */}
+        {tab !== '요약 리포트' ? (
+          <button type="button" onClick={() => setTab('요약 리포트')} style={{
+            all: 'unset', cursor: 'pointer', alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 8, marginBottom: -24,
+            font: 'var(--fw-regular) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-muted)'
+          }}>
+            <span style={{
+              width: 30, height: 30, borderRadius: 15, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              border: '1px solid var(--line-strong)', color: 'var(--text-title)', font: 'var(--fw-bold) 13px/1 var(--font-ui)'
+            }}>‹</span>
+            요약 리포트로 돌아가기
+          </button>
+        ) : null}
+
         {tab === '요약 리포트' ? (<>
         {live ? <TwinDiagnosticSummary onFlow={month => { setLiveMonth(month); setTab('돈 흐름'); }} /> : <>
 {/* 한 줄 진단 */}

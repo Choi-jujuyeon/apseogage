@@ -191,7 +191,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const initial = savedFlow?.scope === scope ? savedFlow : undefined
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loans, setLoans] = useState<z.infer<typeof loanSchema>[]>([])
-  const [loanPicked, setLoanPicked] = useState(false)
+  // 사장님이 고르기 전에는 이미 연결된 대출이 있으면 켜진 채로 보인다.
+  const [loanChoice, setLoanChoice] = useState<boolean | null>(null)
   const [loansHandled, setLoansHandled] = useState(false)
   const loanKey = useRef('')
   const [sources, setSources] = useState<Source[]>([])
@@ -204,8 +205,8 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const [correctingTarget, setCorrectingTarget] = useState(false)
   const [pending, setPending] = useState<Pending | null>(initial?.pending ?? null)
   const [verified, setVerified] = useState(initial?.verified ?? false)
-  // 이번 흐름에서 사장님이 계좌 하나를 직접 확인했는지. 그 뒤 계좌는 확인을 자동으로 잇는다.
-  const [vouched, setVouched] = useState(false)
+  // 이번 흐름에서 사장님이 직접 확인을 통과한 인증번호. 있으면 그 뒤 계좌는 확인을 자동으로 잇는다.
+  const vouchedCode = useRef<string | null>(null)
   const [code, setCode] = useState('')
   const [sourceId, setSourceId] = useState<string | null>(initial?.sourceId ?? null)
   const [jobId, setJobId] = useState<string | null>(initial?.jobId ?? null)
@@ -227,8 +228,10 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const allDone = selected.length > 0 && !active && completed.length > 0
   const activeOrder = active ? accounts.filter(a => selected.includes(a.accountId)).findIndex(a => a.accountId === active.accountId) + 1 : 0
   // 대출은 제공자 단위 소스 하나가 모두 모은다(DS-02 에 대출 ID 가 없다). 그래서 묶음으로 한 번만 잇는다.
-  const loanStep = allDone && !!seedVersion && !reconnectSourceId && !loansHandled && loans.some(l => !l.connected)
-    && !sources.some(s => s.type === 'LOAN' && s.status !== 'DISCONNECTED')
+  // 계좌 연결을 마칠 때마다 묻는다. 이미 연결돼 있으면 다시 연결하지 않고 넘어간다.
+  const loanLinked = sources.some(s => s.type === 'LOAN' && s.status !== 'DISCONNECTED') || (loans.length > 0 && loans.every(l => l.connected))
+  const loanPicked = loanChoice ?? loanLinked
+  const loanStep = allDone && !!seedVersion && !reconnectSourceId && !loansHandled && loans.length > 0
   const candidates = active?.connected ? sources.filter(s => s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode && s.accountNumberMasked === active.accountNumberMasked) : []
   const existing = reconnectSourceId ? sources.find(s => s.dataSourceId === reconnectSourceId && s.type === 'BANK_ACCOUNT' && s.adapterMode === adapterMode)
     : explicitSourceId ? sources.find(s => s.dataSourceId === explicitSourceId) : candidates.length === 1 ? candidates[0] : undefined
@@ -288,10 +291,13 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
       if (!alive.current) return
       setPending(result); setCode(''); setRestartable(false)
       /*
-        첫 계좌를 사장님이 확인한 뒤에는, 서버가 1원 적요에서 읽어 준 코드로 확인을 곧바로 보낸다.
+        첫 계좌를 사장님이 확인한 뒤에는 확인을 곧바로 보낸다. 서버가 1원 적요에서 읽어 준 코드가
+        있으면 그것을, 시연 연결(코드가 하나로 정해져 있다)이면 사장님이 방금 통과한 번호를 쓴다.
         서버는 계좌마다 확인을 그대로 거친다(FR-DATA-024). 코드가 없거나 실패하면 입력 칸이 남는다.
+        실제 연결은 계좌마다 번호가 달라 앞 번호를 다시 쓰지 않는다 — 남은 횟수만 줄어든다.
       */
-      if (vouched && result.challengeCode) await confirm(result, result.challengeCode)
+      const auto = vouchedCode.current && (result.challengeCode ?? (adapterMode === 'MOCK' ? vouchedCode.current : null))
+      if (auto) await confirm(result, auto)
     })
   }
   /**
@@ -325,7 +331,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
     const result = verifiedSchema.parse(await post(`/bank-account-verifications/${verification.verificationId}/verify`, { verificationCode: entered }))
     if (result.verificationId !== verification.verificationId) throw new Error('Unexpected verification')
     if (!alive.current) return
-    setVerified(true); setCode(''); setVouched(true)
+    setVerified(true); setCode(''); vouchedCode.current = entered
     /*
       이미 살아 있는 연결이면 소유만 다시 확인하고 수집으로 넘어간다.
       DS-02 는 ALREADY_CONNECTED, DS-04 는 NOT_RECONNECTABLE 로 거절하므로
@@ -422,7 +428,7 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   }, [completed, onDone])
   useEffect(() => { if (allDone && !partialNotice && !loanStep) handOff() }, [allDone, partialNotice, loanStep, handOff])
   function finishLoans() {
-    if (!loanPicked) { setLoansHandled(true); return }
+    if (!loanPicked || loanLinked) { setLoansHandled(true); return }
     void run(async () => {
       loanKey.current ||= crypto.randomUUID()
       const raw = await apiFetch(root + '/data-sources', { method: 'POST', body: JSON.stringify({ type: 'LOAN', provider: 'MOCK', adapterMode: 'MOCK', seedVersion }), headers: { 'Idempotency-Key': loanKey.current } })
@@ -545,11 +551,11 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
         <span className={styles.targetStep}>잔액 {l.outstandingBalance.toLocaleString('ko-KR')}원{l.connected ? ' · 연결됨' : ''}</span>
       </p>)}
       <label className={styles.row}>
-        <input type="checkbox" aria-label={`대출 ${loans.length}건 함께 연결`} checked={loanPicked} disabled={busy} onChange={() => setLoanPicked(v => !v)} />
+        <input type="checkbox" aria-label={`대출 ${loans.length}건 함께 연결`} checked={loanPicked} disabled={busy} onChange={() => setLoanChoice(!loanPicked)} />
         <span className={styles.name}>대출 {loans.length}건 함께 연결</span>
       </label>
-      <span className={styles.caption}>대출은 한 번에 연결돼요. 상환 일정이 현금흐름 계산에 들어가요.</span>
-      <button className={styles.primary} disabled={busy} onClick={finishLoans}>{loanPicked ? '대출 연결하고 계속하기' : '대출 없이 계속하기'}</button>
+      <span className={styles.caption}>{loanLinked && !loanPicked ? '이미 연결된 대출은 마이페이지에서 해제할 수 있어요.' : '대출은 한 번에 연결돼요. 상환 일정이 현금흐름 계산에 들어가요.'}</span>
+      <button className={styles.primary} disabled={busy} onClick={finishLoans}>{loanPicked ? (loanLinked ? '대출 포함해서 계속하기' : '대출 연결하고 계속하기') : '대출 없이 계속하기'}</button>
     </section> : null}
     {waiting || collectingCards ? <Waiting
       label={collectingCards ? (deferCollection ? '카드 연결을 확인하고 있어요' : '카드 거래를 가져오고 있어요') : collecting ? '계좌 거래를 가져오고 있어요' : '계좌 정보를 확인하고 있어요'}
