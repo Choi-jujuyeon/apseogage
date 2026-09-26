@@ -3,7 +3,14 @@ package com.ssafy.apseogage.simulation.ai.toolgateway.infrastructure;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.AiRequestContext;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ReadOnlyTool;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.simulation.ai.whatif.infrastructure.WhatIfSimulateTool;
+import com.ssafy.apseogage.simulation.card.application.CardStorageService;
+import com.ssafy.apseogage.simulation.card.application.CurrentTwinPlanRecompute;
+import com.ssafy.apseogage.simulation.engine.domain.MonthlyProjection;
+import com.ssafy.apseogage.simulation.run.domain.SimulationResult;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,8 +50,11 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 	 *       채택되지 않은 가정 배치의 숫자를 "현재 결과"로 설명하지 않도록 명시적으로 제외한다
 	 *       (CLAUDE.md §7, BR-013)
 	 * </ul>
+	 *
+	 * <p>기준 버전 조건은 {@link #RESULT_SQL} 에만 있다. {@link #EARLIER_RESULT_SQL} 은 나머지 조건을
+	 * 그대로 쓰고 버전만 풀어, 기준 시점을 밝힌 이전 결과를 찾는다 (Spec 2026-09-26-chat-accuracy-and-tone 2).
 	 */
-	private static final String RESULT_SQL = """
+	private static final String RESULT_BASE_SQL = """
 			SELECT r.public_id               AS result_public_id,
 			       r.risk_verdict            AS risk_verdict,
 			       r.minimum_balance         AS minimum_balance,
@@ -59,7 +69,15 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			       r.source_synced_at        AS source_synced_at,
 			       run.engine_version        AS engine_version,
 			       j.twin_version_no         AS twin_version_no,
-			       run.simulation_run_id     AS simulation_run_id
+			       run.simulation_run_id     AS simulation_run_id,
+			       sv.version_no             AS scenario_version_no,
+			       r.created_at              AS analyzed_at,
+			       (SELECT c.title
+			          FROM simulation.scenario_card c
+			         WHERE c.scenario_version_id = sv.scenario_version_id
+			           AND c.enabled
+			         ORDER BY c.scenario_card_id
+			         LIMIT 1)                AS card_title
 			  FROM simulation.scenario s
 			  JOIN simulation.scenario_version sv
 			    ON sv.scenario_id = s.scenario_id
@@ -73,13 +91,30 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			   AND s.business_id       = :businessId
 			   AND s.store_id          = :storeId
 			   AND s.deleted_at IS NULL
-			   AND sv.version_no       = :scenarioVersion
-			   AND j.twin_version_no   = :twinVersion
 			   AND run.status          = 'SUCCEEDED'
 			   AND run.result_type     IN ('FINAL', 'REEVALUATED')
 			   AND run.is_representative = TRUE
 			   AND run.run_type        <> 'CANDIDATE'
+			""";
+
+	private static final String RESULT_SQL = RESULT_BASE_SQL + """
+			   AND sv.version_no       = :scenarioVersion
+			   AND j.twin_version_no   = :twinVersion
 			 ORDER BY r.created_at DESC
+			 LIMIT 1
+			""";
+
+	/**
+	 * 기준 버전 결과가 없을 때 같은 계획의 <b>가장 최근 대표 결과</b>
+	 * (Spec 2026-09-26-chat-accuracy-and-tone 2).
+	 *
+	 * <p>계획을 저장한 뒤 가게 자료를 다시 분석하면 Twin 버전이 올라가 기준 버전 결과가 없어진다 —
+	 * 운영에서 "지금 계획대로면 언제 위험해?" 가 자료 없음으로 끝났다. 현재 계획 버전의 결과를 먼저,
+	 * 없으면 가장 최근 계획 버전의 결과를 쓴다. 숫자는 그 결과 그대로이고, 호출자가 기준 시점을
+	 * 밝힐 수 있게 {@code previousAnalysis}·{@code analyzedAt} 을 싣는다 — 조용히 섞지 않는다 (FR-AI-014).
+	 */
+	private static final String EARLIER_RESULT_SQL = RESULT_BASE_SQL + """
+			 ORDER BY (sv.version_no = :scenarioVersion) DESC, sv.version_no DESC, r.created_at DESC
 			 LIMIT 1
 			""";
 
@@ -104,10 +139,37 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			 ORDER BY t.period_start
 			""";
 
-	private final JdbcClient jdbcClient;
+	/**
+	 * 다시 계산할 계획 버전 — 요청에 고정한 계획 버전 그대로다. 결과 조회와 같은 사업장 격리 조건을 쓴다.
+	 * 카드 제목은 {@link #RESULT_BASE_SQL} 과 같은 규칙(첫 켜진 카드)이다.
+	 */
+	private static final String PLAN_VERSION_SQL = """
+			SELECT sv.scenario_version_id      AS scenario_version_id,
+			       sv.effective_reserve_amount AS effective_reserve_amount,
+			       (SELECT c.title
+			          FROM simulation.scenario_card c
+			         WHERE c.scenario_version_id = sv.scenario_version_id
+			           AND c.enabled
+			         ORDER BY c.scenario_card_id
+			         LIMIT 1)                  AS card_title
+			  FROM simulation.scenario s
+			  JOIN simulation.scenario_version sv
+			    ON sv.scenario_id = s.scenario_id
+			 WHERE s.scenario_id  = :scenarioId
+			   AND s.business_id  = :businessId
+			   AND s.store_id     = :storeId
+			   AND s.deleted_at IS NULL
+			   AND sv.version_no  = :scenarioVersion
+			""";
 
-	public SimulationResultReadTool(JdbcClient jdbcClient) {
+	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+	private final JdbcClient jdbcClient;
+	private final CurrentTwinPlanRecompute recompute;
+
+	public SimulationResultReadTool(JdbcClient jdbcClient, CurrentTwinPlanRecompute recompute) {
 		this.jdbcClient = jdbcClient;
+		this.recompute = recompute;
 	}
 
 	@Override
@@ -121,7 +183,120 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			return Map.of();
 		}
 
-		Optional<ResultRow> found = jdbcClient.sql(RESULT_SQL)
+		Optional<ResultRow> found = find(RESULT_SQL, context);
+		boolean earlier = found.isEmpty();
+		if (earlier) {
+			// 기준 Twin 결과가 없다 — 먼저 계획 카드를 지금 Twin 으로 저장 없이 다시 계산한다.
+			// 안 되면 이전 결과다 (Spec 2026-09-26-chat-accuracy-and-tone 2).
+			Optional<Map<String, Object>> recomputed = recomputed(context);
+			if (recomputed.isPresent()) {
+				return recomputed.get();
+			}
+			found = find(EARLIER_RESULT_SQL, context);
+		}
+
+		if (found.isEmpty()) {
+			// 이 계획에 확정 결과가 하나도 없다 — 기존처럼 자료 없음이다.
+			return Map.of();
+		}
+
+		ResultRow row = found.get();
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("resultId", row.resultPublicId());
+		payload.put("riskVerdict", row.riskVerdict());
+		payload.put("minimumBalance", row.minimumBalance());
+		payload.put("minimumBalanceAt", row.minimumBalanceAt());
+		payload.put("maximumShortfall", row.maximumShortfall());
+		payload.put("safetyMargin", row.safetyMargin());
+		payload.put("endingBalance", row.endingBalance());
+		payload.put("firstCashGapAt", row.firstCashGapAt());
+		payload.put("firstReserveBreachAt", row.firstReserveBreachAt());
+		payload.put("cashGapRecoveryAt", row.cashGapRecoveryAt());
+		payload.put("reserveRecoveryAt", row.reserveRecoveryAt());
+		payload.put("sourceSyncedAt", row.sourceSyncedAt());
+		payload.put("engineVersion", row.engineVersion());
+		// 호출자가 기준 버전을 다시 확인할 수 있게 <b>이 결과의</b> 버전을 돌려준다 (FR-AI-014).
+		payload.put("twinVersion", row.twinVersionNo());
+		payload.put("scenarioVersion", row.scenarioVersionNo());
+		// 이전 분석 기준이면 표시한다. 날짜는 결과가 만들어진 날이다 — Twin 기준 시각은 이 스키마에 없다.
+		payload.put("previousAnalysis", earlier);
+		payload.put("analyzedAt", row.analyzedAt());
+		// 후속 질문 템플릿에만 쓴다. 지표 조립은 이 키를 모른다 (Spec 2026-09-26-chat-accuracy-and-tone 4).
+		payload.put("cardTitle", row.cardTitle());
+		payload.put("monthlyTimeline", timeline(row.simulationRunId()));
+		return payload;
+	}
+
+	/**
+	 * 요청에 고정한 계획 버전의 카드를 요청에 고정한 Twin 으로 다시 계산한 결과 — 저장된 결과와 같은 모양이다.
+	 * 숫자는 전부 엔진 결과다 (FR-AI-010). {@code resultId} 는 없다 — 저장하지 않았다 (FR-AI-020).
+	 */
+	private Optional<Map<String, Object>> recomputed(AiRequestContext context) {
+		Optional<PlanVersion> version = jdbcClient.sql(PLAN_VERSION_SQL)
+				.param("scenarioId", context.scenarioId())
+				.param("businessId", context.businessId())
+				.param("storeId", context.storeId())
+				.param("scenarioVersion", context.basis().scenarioVersion())
+				.query((rs, rowNum) -> new PlanVersion(rs.getLong("scenario_version_id"),
+						rs.getObject("effective_reserve_amount", Long.class), rs.getString("card_title")))
+				.optional();
+		if (version.isEmpty()) {
+			return Optional.empty();
+		}
+		Optional<CurrentTwinPlanRecompute.Recomputed> computed = recompute.recompute(
+				new CardStorageService.Scope(context.userId(), context.businessId(), context.storeId()),
+				version.get().scenarioVersionId(), version.get().reserve(), context.basis().twinVersion(),
+				WhatIfSimulateTool.requestId());
+		if (computed.isEmpty()) {
+			return Optional.empty();
+		}
+
+		SimulationResult r = computed.get().result();
+		Map<String, Object> payload = new LinkedHashMap<>();
+		payload.put("resultId", null);
+		payload.put("riskVerdict", r.getRiskVerdict());
+		payload.put("minimumBalance", r.getMinimumBalance());
+		payload.put("minimumBalanceAt", kst(r.getMinimumBalanceAt()));
+		payload.put("maximumShortfall", r.getMaximumShortfall());
+		payload.put("safetyMargin", r.getSafetyMargin());
+		payload.put("endingBalance", r.getEndingBalance());
+		payload.put("firstCashGapAt", kst(r.getFirstCashGapAt()));
+		payload.put("firstReserveBreachAt", kst(r.getFirstReserveBreachAt()));
+		payload.put("cashGapRecoveryAt", kst(r.getCashGapRecoveryAt()));
+		payload.put("reserveRecoveryAt", kst(r.getReserveRecoveryAt()));
+		payload.put("sourceSyncedAt", null);
+		payload.put("engineVersion", computed.get().monthly().engineVersion());
+		payload.put("twinVersion", context.basis().twinVersion());
+		payload.put("scenarioVersion", context.basis().scenarioVersion());
+		payload.put("previousAnalysis", false);
+		// 다시 계산한 결과다. 날짜는 그 Twin 의 잔액 기준일이다 (FR-AI-014).
+		payload.put("recomputed", true);
+		payload.put("analyzedAt", computed.get().basisDate());
+		payload.put("cardTitle", version.get().cardTitle());
+		// 저장 경로의 MONTHLY/SCENARIO 행과 같은 값·같은 기간 경계다 (SimulationJobWorker.appendMonthlyRows).
+		List<Map<String, Object>> months = new ArrayList<>();
+		for (MonthlyProjection.Month m : computed.get().monthly().months()) {
+			Map<String, Object> month = new LinkedHashMap<>();
+			month.put("periodStart", m.month().atDay(1).atStartOfDay(KST).toOffsetDateTime());
+			month.put("periodEnd", m.month().plusMonths(1).atDay(1).atStartOfDay(KST).toOffsetDateTime());
+			month.put("cashIn", m.cashIn().won());
+			month.put("cashOut", m.cashOut().won());
+			month.put("closingBalance", m.endingBalance().won());
+			months.add(month);
+		}
+		payload.put("monthlyTimeline", months);
+		return Optional.of(payload);
+	}
+
+	private static OffsetDateTime kst(Instant instant) {
+		return instant == null ? null : instant.atZone(KST).toOffsetDateTime();
+	}
+
+	private record PlanVersion(long scenarioVersionId, Long reserve, String cardTitle) {
+	}
+
+	private Optional<ResultRow> find(String sql, AiRequestContext context) {
+		return jdbcClient.sql(sql)
 				.param("scenarioId", context.scenarioId())
 				.param("businessId", context.businessId())
 				.param("storeId", context.storeId())
@@ -142,34 +317,11 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 						offsetDateTime(rs, "reserve_recovery_at"),
 						offsetDateTime(rs, "source_synced_at"),
 						rs.getString("engine_version"),
-						rs.getLong("twin_version_no")))
+						rs.getLong("twin_version_no"),
+						rs.getLong("scenario_version_no"),
+						offsetDateTime(rs, "analyzed_at"),
+						rs.getString("card_title")))
 				.optional();
-
-		if (found.isEmpty()) {
-			// 기준 버전에 해당하는 확정 결과가 없다. 최신 결과로 대체하지 않는다 —
-			// 대체하면 화면과 답변의 기준 시점이 어긋난다.
-			return Map.of();
-		}
-
-		ResultRow row = found.get();
-		Map<String, Object> payload = new LinkedHashMap<>();
-		payload.put("resultId", row.resultPublicId());
-		payload.put("riskVerdict", row.riskVerdict());
-		payload.put("minimumBalance", row.minimumBalance());
-		payload.put("minimumBalanceAt", row.minimumBalanceAt());
-		payload.put("maximumShortfall", row.maximumShortfall());
-		payload.put("safetyMargin", row.safetyMargin());
-		payload.put("endingBalance", row.endingBalance());
-		payload.put("firstCashGapAt", row.firstCashGapAt());
-		payload.put("firstReserveBreachAt", row.firstReserveBreachAt());
-		payload.put("cashGapRecoveryAt", row.cashGapRecoveryAt());
-		payload.put("reserveRecoveryAt", row.reserveRecoveryAt());
-		payload.put("sourceSyncedAt", row.sourceSyncedAt());
-		payload.put("engineVersion", row.engineVersion());
-		// 호출자가 기준 버전을 다시 확인할 수 있게 돌려준다 (FR-AI-014).
-		payload.put("twinVersion", context.basis().twinVersion());
-		payload.put("monthlyTimeline", timeline(row.simulationRunId()));
-		return payload;
 	}
 
 	private List<Map<String, Object>> timeline(long runId) {
@@ -218,6 +370,11 @@ public class SimulationResultReadTool implements ReadOnlyTool {
 			OffsetDateTime sourceSyncedAt,
 			String engineVersion,
 			/** 공개 버전 번호. {@code simulation_run} 의 내부 PK 가 아니다 (S15P21A308-421). */
-			long twinVersionNo) {
+			long twinVersionNo,
+			long scenarioVersionNo,
+			/** 결과가 만들어진 시각. 이전 분석 기준을 밝힐 때 쓴다. */
+			OffsetDateTime analyzedAt,
+			/** 결과 계획 버전의 첫 카드 제목. 없으면 {@code null}. */
+			String cardTitle) {
 	}
 }

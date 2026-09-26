@@ -275,11 +275,66 @@ class ReadToolIntegrationTest {
 		}
 
 		@Test
-		@DisplayName("고정 Twin 버전과 다른 결과로 대체하지 않는다 (AI 경계 가이드 §3.3)")
-		void doesNotSubstituteAnotherTwinVersion() {
-			assertThat(resultReadTool.read(
-					context(BUSINESS_ID, STORE_ID, OTHER_TWIN_VERSION_ID), Map.of()))
-					.as("최신 결과를 조용히 섞지 않는다")
+		@DisplayName("기준 Twin 버전 결과가 있으면 그것이고 이전 분석 표시가 없다")
+		void currentResultIsNotMarkedEarlier() {
+			assertThat(resultReadTool.read(context(), Map.of()))
+					.containsEntry("previousAnalysis", false)
+					.containsEntry("scenarioVersion", VERSION_NO);
+		}
+
+		@Test
+		@DisplayName("기준 Twin 버전 결과가 없으면 같은 계획의 이전 결과를 읽고 그렇다고 표시한다 — 숫자는 그대로 "
+				+ "(Spec 2026-09-26-chat-accuracy-and-tone 2)")
+		void fallsBackToEarlierResultWhenTwinChanged() {
+			// 운영: 계획을 저장한 뒤 다시 분석해 Twin 이 1 → 4 가 됐다. 예전에는 자료 없음이었다.
+			Map<String, Object> payload = resultReadTool.read(
+					context(BUSINESS_ID, STORE_ID, OTHER_TWIN_VERSION_ID), Map.of());
+
+			assertThat(payload)
+					.containsEntry("resultId", "res_final")
+					.containsEntry("previousAnalysis", true)
+					.containsEntry("minimumBalance", 1_420_000L)
+					.containsEntry("safetyMargin", 870_000L)
+					.as("이 결과의 Twin 버전을 돌려준다 — 조용히 현재 버전인 척하지 않는다")
+					.containsEntry("twinVersion", TWIN_VERSION_NO);
+			assertThat(((OffsetDateTime) payload.get("analyzedAt")).toInstant()).isEqualTo(NOW.toInstant());
+			assertThat((List<?>) payload.get("monthlyTimeline")).hasSize(2);
+		}
+
+		@Test
+		@DisplayName("이전 결과는 현재 계획 버전 것을 먼저, 없으면 가장 최근 계획 버전 것을 쓴다")
+		void earlierResultPrefersCurrentScenarioVersion() {
+			// 더 새 계획 버전(6)의 결과. 현재 버전(5) 결과가 있으면 그것이 먼저다.
+			insertVersion(601L, VERSION_NO + 1);
+			insertJob(704L, 601L, VERSION_NO + 1);
+			insertRun(804L, 704L, TWIN_VERSION_ID, "FINAL", "SUCCEEDED", true, 601L);
+			insertResult(904L, 804L, "res_v6", 2_000_000L, 0L, 900_000L, "SAFE");
+
+			assertThat(resultReadTool.read(context(BUSINESS_ID, STORE_ID, OTHER_TWIN_VERSION_ID), Map.of()))
+					.containsEntry("resultId", "res_final");
+
+			// 현재 버전(7)에 결과가 없으면 가장 최근 버전(6)의 결과다.
+			AiRequestContext version7 = new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID, SCENARIO_ID,
+					new ToolBasis(OTHER_TWIN_VERSION_ID, VERSION_NO + 2), false, ToolGatewayFixtures.allAvailable());
+			assertThat(resultReadTool.read(version7, Map.of()))
+					.containsEntry("resultId", "res_v6")
+					.containsEntry("scenarioVersion", VERSION_NO + 1)
+					.containsEntry("previousAnalysis", true);
+		}
+
+		@Test
+		@DisplayName("이전 결과도 PREVIEW·비대표 결과는 읽지 않는다 — 결과가 하나도 없으면 기존처럼 비어 있다")
+		void earlierResultKeepsTheOtherFilters() {
+			clean();
+			insertScenario();
+			insertVersion();
+			insertJob(705L);
+			insertRun(805L, 705L, TWIN_VERSION_ID, "PREVIEW", "SUCCEEDED", true);
+			insertResult(905L, 805L, "res_preview", 500L, 0L, 100L, "SAFE");
+			insertRun(806L, 705L, TWIN_VERSION_ID, "FINAL", "SUCCEEDED", false);
+			insertResult(906L, 806L, "res_candidate", 500L, 0L, 100L, "SAFE");
+
+			assertThat(resultReadTool.read(context(BUSINESS_ID, STORE_ID, OTHER_TWIN_VERSION_ID), Map.of()))
 					.isEmpty();
 		}
 
@@ -396,22 +451,30 @@ class ReadToolIntegrationTest {
 	}
 
 	private void insertVersion() {
+		insertVersion(SCENARIO_VERSION_ID, VERSION_NO);
+	}
+
+	private void insertVersion(long versionId, long versionNo) {
 		jdbc.sql("""
 				INSERT INTO simulation.scenario_version
 				  (scenario_version_id, scenario_id, base_twin_version_id, version_no,
 				   operation_mode, created_at, created_by_user_id)
 				VALUES (:id, :scenarioId, :twinVersionId, :versionNo, 'BALANCED', :now, :userId)
 				""")
-				.param("id", SCENARIO_VERSION_ID)
+				.param("id", versionId)
 				.param("scenarioId", SCENARIO_ID)
 				.param("twinVersionId", TWIN_VERSION_ID)
-				.param("versionNo", VERSION_NO)
+				.param("versionNo", versionNo)
 				.param("now", NOW)
 				.param("userId", USER_ID)
 				.update();
 	}
 
 	private void insertJob(long jobId) {
+		insertJob(jobId, SCENARIO_VERSION_ID, VERSION_NO);
+	}
+
+	private void insertJob(long jobId, long versionId, long versionNo) {
 		jdbc.sql("""
 				INSERT INTO simulation.simulation_job
 				  (simulation_job_id, business_id, store_id, scenario_version_id,
@@ -428,12 +491,12 @@ class ReadToolIntegrationTest {
 				.param("id", jobId)
 				.param("businessId", BUSINESS_ID)
 				.param("storeId", STORE_ID)
-				.param("versionId", SCENARIO_VERSION_ID)
+				.param("versionId", versionId)
 				.param("now", NOW)
 				.param("publicId", "job_" + jobId)
 				// 접수 시 고정하는 실행 기준 — V3 이후 NOT NULL 이다 (BR-020)
 				.param("scenarioPublicId", "scn_test-1")
-				.param("versionNo", VERSION_NO)
+				.param("versionNo", versionNo)
 				// Job 은 **공개 번호**를 담는다. Run 의 내부 PK 와 다른 값이어야
 				// 둘을 혼동하는 결함이 다시 숨지 않는다 (S15P21A308-421).
 				.param("twinVersionId", TWIN_VERSION_NO)
@@ -442,6 +505,11 @@ class ReadToolIntegrationTest {
 
 	private void insertRun(long runId, long jobId, long twinVersionId, String resultType,
 			String status, boolean representative) {
+		insertRun(runId, jobId, twinVersionId, resultType, status, representative, SCENARIO_VERSION_ID);
+	}
+
+	private void insertRun(long runId, long jobId, long twinVersionId, String resultType,
+			String status, boolean representative, long versionId) {
 		jdbc.sql("""
 				INSERT INTO simulation.simulation_run
 				  (simulation_run_id, twin_version_id, simulation_job_id, scenario_version_id,
@@ -454,7 +522,7 @@ class ReadToolIntegrationTest {
 				.param("id", runId)
 				.param("twinVersionId", twinVersionId)
 				.param("jobId", jobId)
-				.param("versionId", SCENARIO_VERSION_ID)
+				.param("versionId", versionId)
 				.param("resultType", resultType)
 				.param("status", status)
 				.param("snapshot", "{}")

@@ -168,6 +168,9 @@ public class ChatAnswerService {
 		// 1-3. 상권 비교가 끝난 달을 쓸 수 있게 내 가게 조회에 지난달을 넣는다 (Spec 2026-09-26-ai-answer-polish 2).
 		plan = AreaComparisonRange.widen(plan, java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")));
 
+		// 1-4. "요즘 어때?" 가 월평균과 견줄 끝난 달을 갖게 한다 (Spec 2026-09-26-chat-accuracy-and-tone 3).
+		plan = JudgmentRange.widen(plan, question.content());
+
 		// 2. Tool 실행. 검증 실패(파라미터·기준 버전)는 여기서 예외로 올라간다.
 		List<ToolResult> results = execute(context, plan, budget);
 
@@ -201,6 +204,10 @@ public class ChatAnswerService {
 		// 어느 경로로 끝나든 함께 나가야 한다 (Spec 설계 6).
 		ChatAnswer answer = narrate(question, assembled, warnings, context, budget)
 				.plusLimitations(assembled.limitations());
+
+		// 이어서 물어보기는 서버 템플릿이 먼저다 (Spec 2026-09-26-chat-accuracy-and-tone 4). 가정 계산이면 아래 attach 가 바꾼다.
+		answer = answer.withFollowUps(
+				FollowUpFilter.withTemplates(results, context.capabilities(), answer.followUpQuestions()));
 
 		// 지표별 출처와 "답변이 실제로 인용한 지표" 를 덧붙인다 (S15P21A308-454).
 		// 폐기된 답변에도 metrics 는 남으므로 출처는 그때도 정확해야 한다.

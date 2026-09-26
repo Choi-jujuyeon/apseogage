@@ -443,7 +443,8 @@ class TestExploreTools:
             "metrics": self.BEST_START_METRICS,
         })
         assert "비교 결과로만 말하십시오" in prompt
-        assert "가장 많이 줄어요" in prompt
+        # Spec 2026-09-26-chat-accuracy-and-tone 5 — 둘째 문장 모양이 바뀌었다.
+        assert "지금보다 ○○원 줄어요" in prompt
         assert "8,000,000원" in prompt
         assert "3건" in prompt
         # 단건 가정 계산 지시·한도 지시는 붙지 않는다.

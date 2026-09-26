@@ -174,7 +174,7 @@ public class WhatIfSimulateTool implements ReadOnlyTool {
 	}
 
 	/** FIN-I01 은 {@code [A-Za-z0-9_.:-]} 만 받는다. MDC 값이 없거나 형식이 다르면 새로 만든다. */
-	static String requestId() {
+	public static String requestId() {
 		String id = MDC.get(RequestIdFilter.MDC_KEY);
 		return id != null && id.matches("[A-Za-z0-9_.:-]{1,64}") ? id : UUID.randomUUID().toString();
 	}

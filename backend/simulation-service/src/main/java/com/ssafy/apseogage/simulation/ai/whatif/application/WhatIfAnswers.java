@@ -341,8 +341,8 @@ public final class WhatIfAnswers {
 		return List.copyOf(out);
 	}
 
-	/** {@code 알바 채용} → {@code 알바 채용은}. 받침이 없으면 {@code 는}. */
-	private static String subject(Object title) {
+	/** {@code 알바 채용} → {@code 알바 채용은}. 받침이 없으면 {@code 는}. 계획 답변의 후속 질문도 쓴다. */
+	public static String subject(Object title) {
 		String name = title == null ? "이 계획" : String.valueOf(title);
 		char last = name.charAt(name.length() - 1);
 		if (last < 0xAC00 || last > 0xD7A3) {
