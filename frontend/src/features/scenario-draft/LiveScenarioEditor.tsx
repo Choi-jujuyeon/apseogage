@@ -213,7 +213,12 @@ function ScopedEditor({
           ...storedPlans,
           [chatCard.cardId]: {
             starts: [chatStart],
-            len: chatWhen?.durationMonths ?? storedPlans[chatCard.cardId]!.len,
+            // 기간을 말하지 않았으면 챗봇 계산과 같게 — 반복 카드는 계산 기간 끝까지.
+            len:
+              chatWhen?.durationMonths ??
+              (chatCard.effects.some((e) => e.effectType.startsWith('RECURRING'))
+                ? months.length - chatStart
+                : storedPlans[chatCard.cardId]!.len),
           },
         }
       : storedPlans

@@ -122,7 +122,7 @@ it('draws the area and store lines over quarters with last-point labels and chan
   const chart = screen.getByRole('img', { name: /분기별 동네 점포당 월평균 매출과 우리 가게/ })
   expect(chart.querySelector('[data-series="AREA_PER_STORE_SALES"]')).not.toBeNull()
   expect(chart.querySelector('[data-series="STORE_MONTHLY_SALES"]')).not.toBeNull()
-  expect(chart.querySelector('[data-end="AREA_PER_STORE_SALES"]')).toHaveTextContent('동네 점포당 월평균3,300만원')
+  expect(chart.querySelector('[data-end="AREA_PER_STORE_SALES"]')).toHaveTextContent('동네 점포당 평균3,300만원')
   expect(chart.querySelector('[data-end="STORE_MONTHLY_SALES"]')).toHaveTextContent('우리 가게 월평균2,500만원')
   const chips = screen.getByTestId('trend-chips')
   expect(chips).toHaveTextContent('2024년 3분기 → 2025년 4분기')

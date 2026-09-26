@@ -278,7 +278,8 @@ export function AreaTrendChart({ chart, metrics }: { chart: WhatIfChartData; met
   const store = seriesOf(chart, 'STORE_MONTHLY_SALES')
   const lines = [
     { s: store, color: BRAND, width: 3 },
-    { s: area, color: AREA, width: 2.5 },
+    // 서버 라벨 "점포당 월평균 매출" 만으로는 동네 선인지 읽히지 않는다. 표시 이름만 바꾼다(값은 그대로).
+    { s: { ...area, label: '동네 점포당 평균' }, color: AREA, width: 2.5 },
   ]
   const values = [...area.values, ...store.values]
   const scale = niceScale(Math.min(...values), Math.max(...values))

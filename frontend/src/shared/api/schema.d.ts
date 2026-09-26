@@ -2252,28 +2252,14 @@ export interface components {
             notice: string | null;
             /** Format: int64 */
             elapsedMs: number;
-            /** @description 가정 계산의 그래프. 가정 계산·시작 달 비교·한도 찾기 답변에만 있다 */
+            /** @description 그래프. 가정 계산·시작 달 비교·한도 찾기·상권 순위·추세·2호점 답변에만 있다 */
             chart?: components["schemas"]["AiChatChart"] | components["schemas"]["AiNull"];
             /** @description 답변 아래 버튼. 화면 이동뿐이며 서버는 아무것도 저장하지 않는다 */
             actions?: components["schemas"]["AiChatAction"][];
             /** @description 답변 아래 이동 버튼. 계획 결과가 근거면 그 결과로 간다. 경로는 화면이 만든다 — 서버는 종류와 공개 ID 만 준다. 없으면 빈 배열. */
             links?: components["schemas"]["AiChatLink"][];
-            /** @description 가정 계산 턴에서 모은 조건. 되묻기·계산 완료 모두. 사장님이 말한 값만 싣는다 (Spec 2026-09-27-chat-agent-and-area-insights) */
+            /** @description 가정 계산(WHAT_IF_SIMULATE·BEST_START·LIMIT) 턴에서 모은 조건. 되묻기·계산 완료 턴에만 있고 그 밖에는 null (Spec 2026-09-27-chat-agent-and-area-insights) */
             collect?: components["schemas"]["AiChatCollect"] | components["schemas"]["AiNull"];
-        };
-        AiChatCollect: {
-            /** @enum {string} */
-            tool: "WHAT_IF_SIMULATE" | "WHAT_IF_BEST_START" | "WHAT_IF_LIMIT";
-            title: string | null;
-            presetId: string | null;
-            /** Format: int64 */
-            amount: number | null;
-            /** @description YYYY-MM */
-            startMonth: string | null;
-            /** Format: int32 */
-            durationMonths: number | null;
-            /** @description 그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열 */
-            missing: ("WHAT" | "AMOUNT" | "START_MONTH")[];
         };
         AiChatMetric: {
             code: string;
@@ -2334,16 +2320,16 @@ export interface components {
         };
         AiChatChart: {
             /**
-             * @description MONTHLY_BALANCE·AMOUNT_LIMIT: 월말 잔액 선. START_MONTH_COMPARISON: 시작 달별 막대 (Spec 2026-09-26-chat-explore-tools)
+             * @description MONTHLY_BALANCE·AMOUNT_LIMIT: 월말 잔액 선. START_MONTH_COMPARISON: 시작 달별 막대 (Spec 2026-09-26-chat-explore-tools). AREA_RANKING: 같은 구 동네 점포당 월평균 매출 순위 막대. AREA_TREND: 분기별 동네 점포당 월평균 vs 우리 가게 월평균 두 선. AREA_EXPANSION: 2호점 비교 후보 + 마지막 칸 우리 동네 (Spec 2026-09-27-chat-agent-and-area-insights)
              * @enum {string}
              */
             kind: "MONTHLY_BALANCE" | "START_MONTH_COMPARISON" | "AMOUNT_LIMIT" | "AREA_RANKING" | "AREA_TREND" | "AREA_EXPANSION";
-            /** @description YYYY-MM. 선 그래프는 12개, START_MONTH_COMPARISON 은 계산한 시작 달(12개 이하). AREA_* 는 x축 라벨(동 이름·분기·후보) */
+            /** @description x축 라벨. 가정 계산은 YYYY-MM(선 그래프 12개, START_MONTH_COMPARISON 은 12개 이하). AREA_* 는 동 이름('역삼1동')·분기('2025년 1분기')·후보('마포구 서교동', 마지막 '우리 동네 역삼1동') */
             months: string[];
             series: components["schemas"]["AiChatChartSeries"][];
             /**
              * Format: int64
-             * @description 최소 유지 잔액 선. 모르면 null
+             * @description 최소 유지 잔액 선. 모르면 null. AREA_* 는 항상 null
              */
             reserve: number | null;
             /**
@@ -2356,7 +2342,7 @@ export interface components {
             /** @enum {string} */
             key: "BASELINE" | "PLAN" | "PLAN_MIN_BY_START" | "PLAN_AT_LIMIT" | "AREA_PER_STORE_SALES" | "STORE_MONTHLY_SALES" | "AREA_STORE_COUNT";
             label: string;
-            /** @description months 와 같은 길이의 월말 잔액(원). AREA_PER_STORE_SALES·STORE_MONTHLY_SALES 는 월평균 매출(원), AREA_STORE_COUNT 는 점포 수(개) */
+            /** @description months 와 같은 길이의 값. 월말 잔액·AREA_PER_STORE_SALES(점포당 월평균 매출)·STORE_MONTHLY_SALES(우리 가게 월평균 매출)는 원, AREA_STORE_COUNT(경쟁 점포 수)는 개 */
             values: number[];
         };
         AiChatWarning: {
@@ -2378,6 +2364,23 @@ export interface components {
             startMonth: string | null;
             /** Format: int32 */
             durationMonths: number | null;
+        };
+        AiChatCollect: {
+            /** @enum {string} */
+            tool: "WHAT_IF_SIMULATE" | "WHAT_IF_BEST_START" | "WHAT_IF_LIMIT";
+            title: string | null;
+            presetId: string | null;
+            /**
+             * Format: int64
+             * @description 원. 반복 계획이면 한 달 금액
+             */
+            amount: number | null;
+            /** @description YYYY-MM */
+            startMonth: string | null;
+            /** Format: int32 */
+            durationMonths: number | null;
+            /** @description 그 도구가 요구하는 것 중 빠진 것. 계산 완료면 빈 배열 */
+            missing: ("WHAT" | "AMOUNT" | "START_MONTH")[];
         };
         AiChatLink: {
             /** @enum {string} */
