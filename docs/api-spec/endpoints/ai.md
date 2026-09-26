@@ -1958,9 +1958,9 @@ GET .../simulation-results/{simulationResultId}
 | notice | 폐기 시 안내 문구. 정상이면 null | string |
 | elapsedMs | 서버 처리 시간. 응답 예산 관측용 | number |
 | chart | **선택.** 가정 계산의 월말 잔액 그래프. 가정 계산 답변이 아니면 null (아래 "말로 하는 시뮬레이션") | object \| null |
-| chart.kind | `MONTHLY_BALANCE` | enum |
-| chart.months | 12개 `YYYY-MM` | array&lt;string&gt; |
-| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획). `values`는 `months`와 같은 길이의 월말 잔액(원 정수) | array&lt;object&gt; |
+| chart.kind | `MONTHLY_BALANCE`(가정 계산) / `START_MONTH_COMPARISON`(시작 달 비교) / `AMOUNT_LIMIT`(한도 찾기) — Spec `2026-09-26-chat-explore-tools` | enum |
+| chart.months | `YYYY-MM`. 선 그래프(`MONTHLY_BALANCE`·`AMOUNT_LIMIT`)는 12개, `START_MONTH_COMPARISON`은 **계산한 시작 달**(12개 이하) | array&lt;string&gt; |
+| chart.series[] | `{key, label, values}`. `key`는 `BASELINE`(지금 그대로) / `PLAN`(이 계획) / `PLAN_MIN_BY_START`(시작 달별 가장 적은 월말 잔액) / `PLAN_AT_LIMIT`(찾은 한도 금액 적용). `values`는 `months`와 같은 길이의 원 정수 | array&lt;object&gt; |
 | chart.reserve | 최소 유지 잔액 선(원). 모르면 null | number \| null |
 | actions | **선택.** 답변 아래 버튼. 없으면 빈 배열 | array&lt;object&gt; |
 | actions[].type / label | `OPEN_SIMULATION` / 버튼 문구 | enum / string |
@@ -2085,8 +2085,8 @@ GET .../simulation-results/{simulationResultId}
   "answer": "12월에 알바를 뽑아도 가장 빠듯한 2027년 3월 월말 잔액이 24,300,000원으로 최소 유지 잔액 5,000,000원보다 여유가 있어요. 1년 뒤엔 지금보다 9,000,000원 적게 남아요.",
   "answerStatus": "VERIFIED",
   "metrics": [
-    { "code": "WHAT_IF_PLAN_MIN_BALANCE", "label": "이 계획대로면 가장 낮은 월말 잔액", "value": 24300000, "unit": "KRW",
-      "period": { "from": "2026-09-01", "to": "2027-08-31" }, "sourceIds": ["src_1"], "cited": true },
+    { "code": "WHAT_IF_PLAN_MIN_BALANCE", "label": "이 계획을 시작한 뒤 가장 빠듯한 달(2027년 3월) 월말 잔액", "value": 24300000, "unit": "KRW",
+      "period": { "from": "2027-03-01", "to": "2027-03-31" }, "sourceIds": ["src_1"], "cited": true },
     { "code": "WHAT_IF_ENDING_GAP", "label": "1년 뒤 지금 그대로보다 적게 남는 돈", "value": 9000000, "unit": "KRW",
       "period": { "from": "2026-09-01", "to": "2027-08-31" }, "sourceIds": ["src_1"], "cited": true }
   ],
@@ -2108,6 +2108,50 @@ GET .../simulation-results/{simulationResultId}
     { "type": "OPEN_SIMULATION", "label": "이 계획으로 시뮬레이션 열기",
       "payload": { "presetId": "hire-part-timer", "title": "알바 채용", "amount": 1200000, "startMonth": "2026-12", "durationMonths": 9 } }
   ]
+}
+```
+
+#### 최적 시작 달·한도 찾기 (Spec `2026-09-26-chat-explore-tools` §A·§B)
+
+엔진을 **여러 번** 돌려 답을 찾는 가정 질문이다. 내부 Tool 2개를 더했고 **공개 기능 코드는 기존 `WHAT_IF_SIMULATION`을 그대로 쓴다** (새 코드 없음 — `AI-14` `capabilities[]` 불변). 둘 다 저장하지 않고(FR-AI-020), 한 질문에 Twin Snapshot은 한 번만 읽으며, 각 계산은 위 가정 계산과 **같은 Engine 경로**다.
+
+| 내부 Tool | 질문 예 | AI 초안 | 서버가 찾는 값 | `chart.kind` |
+| --- | --- | --- | --- | --- |
+| `WHAT_IF_BEST_START` | "인테리어 500만원, 언제 하는 게 제일 안전해?" | 무엇·금액·(기간) — 금액을 말하지 않았으면 되묻는다 | 시작 달 (계산 기간 12개월 각각) | `START_MONTH_COMPARISON` |
+| `WHAT_IF_LIMIT` | "월 인건비 얼마까지 늘려도 괜찮아?" | 무엇·(시작 달)·(기간) — 무엇인지 모르면 되묻는다 | 금액 (1만원 단위 이진 탐색) | `AMOUNT_LIMIT` |
+
+- **시작 달 비교**: 시작 달마다 **그 달부터 계산 기간 끝까지**의 가장 낮은 월말 잔액을 비교한다(시작 전 달은 계획과 무관). 지표 `BEST_START_*` — 가장 여유 있는/빠듯한 시작 달(`timepoints`)과 그 최저 잔액, 가장 여유 있는 달의 최소 유지 잔액 대비 여유, 최소 유지 잔액 미달 시작 달 수(`건`), 지금 그대로의 최저 잔액. 기간을 말했으면 그 기간이 계산 기간 안에 다 들어가는 시작 달만 비교한다(`months`가 12개보다 적을 수 있다). 기간을 말하지 않은 반복 카드는 시작 달마다 기간 끝까지로 보고 `limitations`에 밝힌다. 동점이면 이른 달. 문장은 **비교 결과로만** 말하고 한 달을 권하지 않는다(FR-AI-009). 버튼 초안의 `startMonth`는 가장 여유 있는 달이다.
+- **한도 찾기**: 나가는 돈만 대상이다(들어오는 돈·줄어드는 비용은 한도가 없다고 안내). 기준은 최소 유지 잔액, 모르면 **0원**이며 `limitations`에 밝힌다. 시작 달을 말하지 않으면 계산 기간 첫 달부터, 기간을 말하지 않으면 기간 끝까지로 보고 밝힌다. Engine 호출 **16회**·탐색 **3초** 상한(Tool 대기 상한 5초 안) — 넘기면 확인한 범위(`LIMIT_MAX_AMOUNT` = 지켜짐을 확인한 금액, `LIMIT_UPPER_BOUND` = 모자람을 확인한 금액)만 말한다. 지표 `LIMIT_*` — 최대 금액, 그 금액일 때 최저 월말 잔액과 그 달, 1만원 더 쓰면 처음 모자라는 달(`timepoints`), 탐색 단위(`LIMIT_STEP`=10,000원). 지금 그대로도 기준보다 낮아지면 한도는 0원이고 버튼 초안 `amount`는 `null`이다.
+- 교차검증은 위와 같다 — 어긋나면 문장만 버리고 `metrics`·`chart`·`actions`는 남는다.
+
+```json
+{
+  "answer": "계산해 보니 2027년 2월에 시작할 때 가장 여유가 있어요(가장 낮은 월말 잔액 8,000,000원). 2026년 3월에 시작하면 가장 빠듯해요(0원).",
+  "chart": {
+    "kind": "START_MONTH_COMPARISON",
+    "months": ["2026-03", "2026-04", "…", "2027-02"],
+    "series": [{ "key": "PLAN_MIN_BY_START", "label": "시작 달별 가장 적은 월말 잔액", "values": [0, 1000000, "…", 8000000] }],
+    "reserve": 500000
+  },
+  "actions": [{ "type": "OPEN_SIMULATION", "label": "이 계획으로 시뮬레이션 열기",
+    "payload": { "presetId": null, "title": "인테리어", "amount": 2000000, "startMonth": "2027-02", "durationMonths": 1 } }]
+}
+```
+
+```json
+{
+  "answer": "계산해 보니 매달 1,040,000원까지는 최소 유지 잔액을 지켜요. 그때 가장 빠듯한 2027년 2월 월말 잔액이 520,000원이에요. 10,000원만 더 쓰면 2027년 1월에 처음 모자라요.",
+  "chart": {
+    "kind": "AMOUNT_LIMIT",
+    "months": ["2026-03", "…", "2027-02"],
+    "series": [
+      { "key": "BASELINE", "label": "지금 그대로", "values": [2000000, "…", 13000000] },
+      { "key": "PLAN_AT_LIMIT", "label": "찾은 한도 금액으로", "values": [960000, "…", 520000] }
+    ],
+    "reserve": 500000
+  },
+  "actions": [{ "type": "OPEN_SIMULATION", "label": "이 계획으로 시뮬레이션 열기",
+    "payload": { "presetId": null, "title": "인건비", "amount": 1040000, "startMonth": "2026-03", "durationMonths": 12 } }]
 }
 ```
 
@@ -2800,6 +2844,11 @@ Query: `period` (선택, `MONTH` / `YEAR`, 기본 `MONTH`) — 2026-09-26 추가
 `BEST_CASH_IN_MONTH` · `WORST_CASH_IN_MONTH` · `BEST_NET_CASH_FLOW_MONTH` · `WORST_NET_CASH_FLOW_MONTH`
 (자료가 온전한 달 2개 이상일 때, `period` 가 그 달) · `CURRENT_CASH_BALANCE`(잔액 근거가 온전할 때) · coverage 지표.
 응답의 `month` 는 분석 기간의 마지막 달이다. 응답 필드는 `MONTH` 와 같다.
+
+`MONTH` 는 동결 진단이 있으면 2026-09-26 부터 두 지표를 더 싣는다 (Spec `2026-09-26-ai-answer-polish` 5):
+`MONTHLY_AVERAGE_NET_CASH_FLOW`(완결 월 창, `period` 가 그 창) ·
+`NET_CASH_FLOW_VS_YEAR_AVERAGE`(그 달 순현금흐름과 월평균의 차이 **크기**. 방향 `더`/`덜` 과 진행 중인 달인지는 `label` 에 있다. 0 이면 싣지 않는다).
+차이는 서버가 계산한다 — AI 는 인용만 한다. `SALES` 의 `label` 은 `가게 입금(통장 기준)` 이다 (코드는 그대로).
 
 요청 본문 없음.
 

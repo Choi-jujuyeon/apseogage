@@ -57,7 +57,7 @@ public final class WhatIfAnswers {
 	}
 
 	AnswerPlanner.Plan screen(AnswerPlanner.Plan plan, ChatQuestion question, YearMonth today) {
-		if (plan.toolCalls().stream().noneMatch(c -> c.toolCode() == ToolCode.WHAT_IF_SIMULATE)) {
+		if (plan.toolCalls().stream().noneMatch(c -> isWhatIf(c.toolCode()))) {
 			return plan;
 		}
 		List<String> utterances = new ArrayList<>();
@@ -68,7 +68,7 @@ public final class WhatIfAnswers {
 				.forEach(utterances::add);
 
 		List<ToolCallRequest> calls = plan.toolCalls().stream()
-				.map(call -> call.toolCode() != ToolCode.WHAT_IF_SIMULATE ? call
+				.map(call -> !isWhatIf(call.toolCode()) ? call
 						: new ToolCallRequest(call.toolCode(),
 								guard.screen(call.parameters(), utterances, today), call.expectedBasis()))
 				.toList();
@@ -84,12 +84,15 @@ public final class WhatIfAnswers {
 	 * 빠진 항목만 말한다. 금액을 짐작해 채우지 않는다 (FR-AI-002).
 	 */
 	public Optional<ChatAnswer> clarification(List<ToolResult> results, ToolBasis basis) {
-		Map<String, Object> payload = payload(results);
+		ToolResult found = result(results);
+		Map<String, Object> payload = found == null ? null : found.payload();
 		if (payload == null || "COMPUTED".equals(payload.get("status"))) {
 			return Optional.empty();
 		}
 		String text = switch (String.valueOf(payload.get("status"))) {
-			case "NEEDS_INPUT" -> askFor(payload);
+			case "NEEDS_INPUT" -> found.toolCode() == ToolCode.WHAT_IF_LIMIT
+					? WhatIfExploreAnswers.LIMIT_NEEDS_WHAT : askFor(payload);
+			case "NOT_AN_EXPENSE" -> WhatIfExploreAnswers.NOT_AN_EXPENSE;
 			case "UNSUPPORTED" -> "「" + payload.get("title") + "」처럼 비율로 계산하는 계획은 챗봇에서 아직 계산하지 못해요. "
 					+ "시뮬레이션에서 직접 넣어 보세요.";
 			case "OUT_OF_RANGE" -> "지금 계산할 수 있는 기간은 " + korean(payload.get("baseMonth")) + "부터 "
@@ -130,6 +133,17 @@ public final class WhatIfAnswers {
 			AnswerSource source, List<String> limitations) {
 	}
 
+	/** 가정 계산 계열 Tool 인가 — 단건·최적 시작 달·한도 찾기 (Spec 2026-09-26-chat-explore-tools). */
+	public static boolean isWhatIf(ToolCode tool) {
+		return tool == ToolCode.WHAT_IF_SIMULATE || tool == ToolCode.WHAT_IF_BEST_START || tool == ToolCode.WHAT_IF_LIMIT;
+	}
+
+	/** 도구 종류에 맞게 조립한다. 계산하지 않았으면 {@code null}. */
+	public static Assembly assemble(ToolCode tool, Map<String, Object> payload, String sourceId) {
+		return tool == ToolCode.WHAT_IF_SIMULATE ? assemble(payload, sourceId)
+				: WhatIfExploreAnswers.assemble(tool, payload, sourceId);
+	}
+
 	/** 계산된 payload → 확정 수치·시점. 계산하지 않았으면 {@code null}. */
 	public static Assembly assemble(Map<String, Object> payload, String sourceId) {
 		if (!"COMPUTED".equals(payload.get("status"))) {
@@ -144,11 +158,28 @@ public final class WhatIfAnswers {
 		Long reserve = number(payload.get("reserve"));
 		boolean recurring = Boolean.TRUE.equals(payload.get("recurring"));
 
+		Tightest tightest = tightest(payload, plan);
+		String tightMonth = korean(tightest.month());
+		LocalDate tightFrom = tightest.month().atDay(1);
+		LocalDate tightTo = tightest.month().atEndOfMonth();
+
 		List<SummaryMetric> metrics = new ArrayList<>();
 		metrics.add(SummaryMetric.money("WHAT_IF_AMOUNT", recurring ? "이 계획의 한 달 금액" : "이 계획의 금액",
 				number(payload.get("amount")), from, to));
-		long planMin = number(plan.get("minimumBalance"));
-		metrics.add(SummaryMetric.money("WHAT_IF_PLAN_MIN_BALANCE", "이 계획대로면 가장 낮은 월말 잔액", planMin, from, to));
+		long planMin = tightest.plan();
+		metrics.add(SummaryMetric.money("WHAT_IF_PLAN_MIN_BALANCE",
+				"이 계획을 시작한 뒤 가장 빠듯한 달(" + tightMonth + ") 월말 잔액", planMin, tightFrom, tightTo));
+		if (tightest.baseline() != null) {
+			// 같은 달의 "지금 그대로" 와 차이. 차이는 부호 없이 싣고 방향을 이름에 담는다 — ENDING_GAP 과 같다.
+			metrics.add(SummaryMetric.money("WHAT_IF_BASELINE_SAME_MONTH_BALANCE",
+					"지금 그대로면 같은 달(" + tightMonth + ") 월말 잔액", tightest.baseline(), tightFrom, tightTo));
+			long diff = planMin - tightest.baseline();
+			if (diff != 0) {
+				metrics.add(SummaryMetric.money("WHAT_IF_TIGHTEST_MONTH_GAP",
+						"가장 빠듯한 달(" + tightMonth + ")에 지금 그대로보다 " + (diff < 0 ? "적은 돈" : "많은 돈"),
+						Math.abs(diff), tightFrom, tightTo));
+			}
+		}
 		metrics.add(SummaryMetric.money("WHAT_IF_BASELINE_MIN_BALANCE", "지금 그대로면 가장 낮은 월말 잔액",
 				number(baseline.get("minimumBalance")), from, to));
 		long planEnd = number(plan.get("endingBalance"));
@@ -165,16 +196,15 @@ public final class WhatIfAnswers {
 			metrics.add(SummaryMetric.money("WHAT_IF_RESERVE", "최소 유지 잔액", reserve, from, to));
 			long margin = planMin - reserve;
 			metrics.add(SummaryMetric.money("WHAT_IF_RESERVE_MARGIN",
-					margin >= 0 ? "가장 낮은 달에도 최소 유지 잔액보다 여유 있는 돈"
-							: "가장 낮은 달에 최소 유지 잔액보다 모자라는 돈",
+					margin >= 0 ? "가장 빠듯한 달에도 최소 유지 잔액보다 여유 있는 돈"
+							: "가장 빠듯한 달에 최소 유지 잔액보다 모자라는 돈",
 					Math.abs(margin), from, to));
 		}
 
 		List<SummaryTimepoint> timepoints = new ArrayList<>();
 		timepoints.add(new SummaryTimepoint("WHAT_IF_START_MONTH", "계획 시작 달",
 				monthStart(payload.get("startMonth"))));
-		timepoints.add(new SummaryTimepoint("WHAT_IF_PLAN_MIN_MONTH", "이 계획대로면 가장 빠듯한 달",
-				monthStart(plan.get("minimumMonth"))));
+		timepoints.add(new SummaryTimepoint("WHAT_IF_PLAN_MIN_MONTH", "이 계획을 시작한 뒤 가장 빠듯한 달", tightFrom));
 		timepoints.add(new SummaryTimepoint("WHAT_IF_BASELINE_MIN_MONTH", "지금 그대로면 가장 빠듯한 달",
 				monthStart(baseline.get("minimumMonth"))));
 		timepoints.add(new SummaryTimepoint("WHAT_IF_PLAN_FIRST_CASH_GAP", "이 계획대로면 처음 잔액이 마이너스가 되는 달",
@@ -199,13 +229,55 @@ public final class WhatIfAnswers {
 		return new Assembly(List.copyOf(metrics), List.copyOf(timepoints), source, List.copyOf(limitations));
 	}
 
+	/** 계획 시작 뒤 가장 빠듯한 달과 그 달의 두 월말 잔액. {@code baseline} 은 모르면 {@code null}. */
+	record Tightest(YearMonth month, long plan, Long baseline) {
+	}
+
+	/**
+	 * 계획 시작 달부터 계산 끝까지에서 이 계획의 월말 잔액이 가장 낮은 달 (Spec 2026-09-26-ai-answer-polish 4).
+	 *
+	 * <p>Engine 의 12개월 최저는 계획 시작 전 달일 수 있다 — 그 달은 계획과 무관하게 지금 그대로와 같다.
+	 * "12월부터 알바를 뽑으면 9월이 가장 빠듯해요" 는 참이지만 답이 아니다. 계산하지 않고 Engine 이 낸
+	 * 월별 값({@code months}·{@code plan}·{@code baseline}) 중에서 고른다. 같으면 이른 달이다.
+	 * 월별 값이 없거나 모양이 어긋나면 Engine 의 12개월 최저를 쓴다 (예전 동작).
+	 */
+	static Tightest tightest(Map<String, Object> payload, Map<?, ?> planRisk) {
+		if (payload.get("months") instanceof List<?> months && payload.get("plan") instanceof List<?> plan
+				&& payload.get("baseline") instanceof List<?> baseline && payload.get("startMonth") != null
+				&& months.size() == plan.size() && months.size() == baseline.size()) {
+			YearMonth start = YearMonth.parse(String.valueOf(payload.get("startMonth")));
+			Tightest best = null;
+			for (int i = 0; i < months.size(); i++) {
+				YearMonth month = YearMonth.parse(String.valueOf(months.get(i)));
+				Long planBalance = number(plan.get(i));
+				Long baseBalance = number(baseline.get(i));
+				if (month.isBefore(start) || planBalance == null || baseBalance == null) {
+					continue;
+				}
+				if (best == null || planBalance < best.plan()) {
+					best = new Tightest(month, planBalance, baseBalance);
+				}
+			}
+			if (best != null) {
+				return best;
+			}
+		}
+		return new Tightest(YearMonth.parse(String.valueOf(planRisk.get("minimumMonth"))),
+				number(planRisk.get("minimumBalance")), null);
+	}
+
 	// ── 4. 그래프·버튼 ─────────────────────────────────────────
 
 	/** 계산한 가정 계산이 있으면 그래프와 "시뮬레이션 열기" 버튼을 붙인다. */
 	public ChatAnswer attach(ChatAnswer answer, List<ToolResult> results) {
-		Map<String, Object> payload = payload(results);
+		ToolResult found = result(results);
+		Map<String, Object> payload = found == null ? null : found.payload();
 		if (payload == null || !"COMPUTED".equals(payload.get("status"))) {
 			return answer;
+		}
+		if (found.toolCode() != ToolCode.WHAT_IF_SIMULATE) {
+			return answer.withWhatIf(WhatIfExploreAnswers.chart(found.toolCode(), payload),
+					List.of(WhatIfExploreAnswers.action(found.toolCode(), payload)));
 		}
 		return answer.withWhatIf(chart(payload), List.of(action(payload)));
 	}
@@ -226,10 +298,10 @@ public final class WhatIfAnswers {
 	}
 
 	/** 이 답변의 가정 계산 결과 하나. 없거나 실패했으면 {@code null}. */
-	private static Map<String, Object> payload(List<ToolResult> results) {
+	private static ToolResult result(List<ToolResult> results) {
 		for (ToolResult result : results) {
-			if (result.toolCode() == ToolCode.WHAT_IF_SIMULATE && result.usable() && !result.payload().isEmpty()) {
-				return result.payload();
+			if (isWhatIf(result.toolCode()) && result.usable() && !result.payload().isEmpty()) {
+				return result;
 			}
 		}
 		return null;

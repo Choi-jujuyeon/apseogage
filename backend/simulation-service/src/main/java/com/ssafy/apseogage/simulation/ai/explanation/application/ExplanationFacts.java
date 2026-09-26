@@ -92,15 +92,18 @@ public class ExplanationFacts {
 	 * 근거로 "모델이 없는 날짜를 지어냈다"를 판정한다. 목록에서 빼면 그 판정을 못 한다.
 	 */
 	public List<SummaryTimepoint> timepoints(ResultFacts facts) {
+		// 라벨은 모델이 문장에 옮겨 쓰는 말이다. 화면이 쓰는 "최소 유지 잔액" 으로 맞춘다
+		// ("예비비 소진" 은 화면에 없는 말이다 — Spec 2026-09-26-ai-answer-polish 3).
 		return List.of(
-				new SummaryTimepoint("FIRST_CASH_GAP_AT", "자금 부족 시작", facts.firstCashGapAt()),
-				new SummaryTimepoint("CASH_GAP_RECOVERY_AT", "자금 부족 회복",
+				new SummaryTimepoint("FIRST_CASH_GAP_AT", "잔액이 모자라기 시작하는 날",
+						facts.firstCashGapAt()),
+				new SummaryTimepoint("CASH_GAP_RECOVERY_AT", "모자란 잔액이 다시 채워지는 날",
 						facts.cashGapRecoveryAt()),
-				new SummaryTimepoint("FIRST_RESERVE_BREACH_AT", "예비비 소진",
+				new SummaryTimepoint("FIRST_RESERVE_BREACH_AT", "최소 유지 잔액 아래로 내려가는 날",
 						facts.firstReserveBreachAt()),
-				new SummaryTimepoint("RESERVE_RECOVERY_AT", "예비비 회복",
+				new SummaryTimepoint("RESERVE_RECOVERY_AT", "최소 유지 잔액을 되찾는 날",
 						facts.reserveRecoveryAt()),
-				new SummaryTimepoint("MINIMUM_BALANCE_AT", "최저 잔액 시점",
+				new SummaryTimepoint("MINIMUM_BALANCE_AT", "가장 빠듯한 날(최저 잔액)",
 						facts.minimumBalanceAt()));
 	}
 }

@@ -142,17 +142,34 @@ public class AiServiceExplanationNarrator implements ExplanationNarrator {
 	 * <p>원인이 비어 있으면 <b>원인을 말하지 말라고 지시한다</b> ({@code OQ-032}).
 	 * 근거 없는 원인은 교차검증으로도 잡히지 않는다 — 숫자가 없는 문장이기 때문이다.
 	 */
-	private static String instruction(ExplanationSafeContext safe) {
+	static String instruction(ExplanationSafeContext safe) {
 		StringBuilder sb = new StringBuilder();
 		sb.append("저장된 시뮬레이션 결과를 설명하라. 위험 판정은 ")
 				.append(safe.riskVerdict())
 				.append(" 이다.\n");
 
+		// 날짜가 있는 시점만 싣는다. "없음" 을 줄마다 적어 주면 모델이 그 목록을 그대로
+		// 옮겨 "자금 부족 시작은 없음, 자금 부족 회복은 없음…" 을 썼다
+		// (Spec 2026-09-26-ai-answer-polish 3). 없는 일은 아래에서 한 줄로 묶어 알린다 —
+		// 아예 빼면 모델이 "언급이 없으니 추측해도 된다" 로 읽는다.
 		sb.append("\n[확정 시점]\n");
 		for (SummaryTimepoint t : safe.timepoints()) {
-			sb.append("- ").append(t.label()).append(": ")
-					.append(t.date() == null ? "없음" : t.date().toString())
-					.append('\n');
+			if (t.date() != null) {
+				sb.append("- ").append(t.label()).append(": ").append(t.date()).append('\n');
+			}
+		}
+		boolean gap = present(safe, "FIRST_CASH_GAP_AT");
+		boolean breach = present(safe, "FIRST_RESERVE_BREACH_AT");
+		if (!gap && !breach) {
+			sb.append("- 계산 기간 내내 잔액이 모자라거나 최소 유지 잔액 아래로 내려가는 날이 없다.\n");
+		} else if (!gap) {
+			sb.append("- 잔액이 모자라는 날은 없다. 최소 유지 잔액 아래로만 내려간다.\n");
+		}
+		if (gap && !present(safe, "CASH_GAP_RECOVERY_AT")) {
+			sb.append("- 모자란 잔액은 계산 기간 안에 다시 채워지지 않는다.\n");
+		}
+		if (breach && !present(safe, "RESERVE_RECOVERY_AT")) {
+			sb.append("- 최소 유지 잔액은 계산 기간 안에 되찾지 못한다.\n");
 		}
 
 		if (safe.causes().isEmpty()) {
@@ -179,16 +196,20 @@ public class AiServiceExplanationNarrator implements ExplanationNarrator {
 		sb.append("""
 
 				[작성 규칙]
-				- sections.when: 언제 문제가 생기는지. 위 확정 시점만 인용한다.
-				  **날짜가 있는 시점은 하나도 빠뜨리지 마라.** 자금 부족과 예비비
-				  소진은 다른 일이다 — 하나가 "없음" 이어도 다른 하나가 있으면
-				  그것을 말해야 한다. 있는 것을 먼저 쓰고, 없는 것은 그 뒤에
-				  발생하지 않는다고 덧붙인다.
-				  날짜가 있는 시점이 하나도 없을 때만 "발생하지 않습니다" 로 끝낸다.
-				- sections.howMuch: 돈이 얼마나 빠듯한지. 위 확정 수치만 인용한다.
-				  **부족액 하나만 쓰지 마라.** 부족액이 0원이면 자금이 모자라지는
-				  않는다는 뜻일 뿐이고, 그것만으로는 사장님이 알 것이 없다.
-				  최저 잔액과 안전마진을 함께 인용해 얼마나 가까이 갔는지 보여라.
+				- 말투: 사장님께 말하듯 "~예요/~어요" 로 짧게 쓴다. 필드 이름을 나열하지 않는다.
+				- sections.when: 한두 문장. 위 확정 시점만 인용하고, 날짜는 "10월 12일" 처럼
+				  월·일로 쓴다. 가장 빠듯한 날을 먼저 말한다.
+				  **날짜가 있는 시점은 하나도 빠뜨리지 마라.** 잔액이 모자라는 것과 최소 유지
+				  잔액 아래로 내려가는 것은 다른 일이다 — 시작한 날과 다시 채워지는(되찾는) 날을
+				  한 문장으로 자연스럽게 잇는다.
+				  일어나지 않는 일은 한 문장으로만 말한다
+				  (예: "기간 내내 최소 유지 잔액 아래로 내려가지 않아요.").
+				  "자금 부족 시작은 없음, 자금 부족 회복은 없음" 처럼 항목을 하나씩 나열하지 마라.
+				- sections.howMuch: 한두 문장. 돈이 얼마나 빠듯한지. 위 확정 수치만 인용한다.
+				  **부족액 하나만 쓰지 마라.** 최저 잔액과 안전마진을 함께 인용해 얼마나 가까이
+				  갔는지 보여라 (예: "가장 적을 때도 ○원이 남아 최소 유지 잔액보다 ○원 여유가
+				  있어요."). 최대 부족액이 0원이면 부족액 숫자는 쓰지 않아도 된다.
+				  안전마진이 음수면 부호를 붙인 값 그대로 쓴다.
 				- sections.whatIf: 위 [개선안] 이 있으면 그것만 인용해 한 문장으로 쓴다.
 				  제공되지 않았으면 빈 문자열로 둔다. 다른 개선안을 지어내지 마라.
 				- 확정 수치·시점에 없는 숫자와 날짜를 만들지 마라. 하나라도 있으면 전부 폐기된다.
@@ -204,6 +225,12 @@ public class AiServiceExplanationNarrator implements ExplanationNarrator {
 		}
 
 		return sb.toString();
+	}
+
+	/** 그 시점에 날짜가 있는가 — 그 일이 계산 기간 안에 일어나는가. */
+	private static boolean present(ExplanationSafeContext safe, String code) {
+		return safe.timepoints().stream()
+				.anyMatch(t -> t.code().equals(code) && t.date() != null);
 	}
 
 	private static Map<String, Object> metric(SummaryMetric m) {

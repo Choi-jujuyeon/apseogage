@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import type { ChatAnswer, ChatContext } from './api'
+import { PendingSteps } from './PendingSteps'
 import { useAiChat } from './useAiChat'
+import { VoiceInputButton } from './VoiceInputButton'
 import { WhatIfChart } from './WhatIfChart'
-import { draftSummary, drawableChart } from './whatIf'
+import { draftSummary, drawableChart, drawableStartChart } from './whatIf'
+import { StartMonthChart } from './StartMonthChart'
 
 const small: CSSProperties = {
   font: 'var(--fw-regular) 11px/1.6 var(--font-ui)',
@@ -200,9 +203,24 @@ function MetricTable({
   const rest = metrics.filter((m) => !m.cited)
   const shown = cited.length === 0 || expanded ? metrics : cited
   const hidden = cited.length === 0 ? 0 : rest.length
+  // 출처는 답변 위 칩에 한 번 보인다. 출처가 하나뿐이면 카드마다 같은 긴 이름을 되풀이하지 않는다 —
+  // 둘 이상일 때만 어느 수치가 어디서 왔는지 카드에 적는다 (Spec 2026-09-26-ai-answer-polish 4).
+  // 출처가 아예 없으면 칩도 없으므로 카드에 "근거 출처 미제공" 을 그대로 남긴다.
+  const perRowSource = sources.length !== 1
+  // 여러 카드가 같은 기간이면 그 기간은 표 위에 한 번만 적고, 다른 기간인 카드만 따로 적는다.
+  const periodOf = (metric: ChatAnswer['metrics'][number]) =>
+    metric.period?.from && metric.period?.to ? `${metric.period.from} ~ ${metric.period.to}` : null
+  const counts = new Map<string, number>()
+  shown.forEach((metric) => {
+    const period = periodOf(metric)
+    if (period) counts.set(period, (counts.get(period) ?? 0) + 1)
+  })
+  const top = [...counts].sort((a, b) => b[1] - a[1])[0]
+  const sharedPeriod = top && top[1] > 1 ? top[0] : null
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {sharedPeriod && <span style={small}>기간 {sharedPeriod}</span>}
       <div
         style={{
           display: 'flex',
@@ -231,17 +249,17 @@ function MetricTable({
               >
                 {metric.label}
               </span>
-              <span style={small}>
-                {metric.period?.from && metric.period?.to
-                  ? `${metric.period.from} ~ ${metric.period.to}`
-                  : '기준 기간 미제공'}
-              </span>
-              <span style={small}>
-                {metric.sourceIds
-                  ?.map((id) => sources.find((source) => source.sourceId === id)?.label)
-                  .filter(Boolean)
-                  .join(' · ') || '근거 출처 미제공'}
-              </span>
+              {(sharedPeriod === null || periodOf(metric) !== sharedPeriod) && (
+                <span style={small}>{periodOf(metric) ?? '기준 기간 미제공'}</span>
+              )}
+              {perRowSource && (
+                <span style={small}>
+                  {metric.sourceIds
+                    ?.map((id) => sources.find((source) => source.sourceId === id)?.label)
+                    .filter(Boolean)
+                    .join(' · ') || '근거 출처 미제공'}
+                </span>
+              )}
             </div>
             <span
               style={{
@@ -339,6 +357,7 @@ function Answer({
       {response.metrics?.length > 0 && <MetricTable metrics={response.metrics} sources={sources} />}
       {/* 가정 계산 그래프 (Spec 2026-09-26 §E). 문장이 폐기돼도 Engine 값이라 그대로 그린다. */}
       {drawableChart(response.chart) && <WhatIfChart chart={response.chart} />}
+      {drawableStartChart(response.chart) && <StartMonthChart chart={response.chart} />}
       {(response.actions ?? [])
         .filter((action) => action.type === 'OPEN_SIMULATION')
         .map((action, index) => (
@@ -711,24 +730,10 @@ export function PrototypeAiChat() {
         )}
         {chat.pending && (
           <Bubble>
-            <span
-              role="status"
-              aria-label="답변을 확인하고 있습니다"
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 0' }}
-            >
-              {[0, 1, 2].map((index) => (
-                <span
-                  key={index}
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 3,
-                    background: 'var(--ink-300)',
-                    animation: `lfPulse 1s ease-in-out ${index * 0.16}s infinite`,
-                  }}
-                />
-              ))}
-            </span>
+            {/* 경과 시간 기준 단계 문구 (Spec 2026-09-26 C). 답이 오면 이 말풍선째 내려간다. */}
+            <PendingSteps
+              question={chat.messages.findLast((message) => message.kind === 'user')?.content ?? ''}
+            />
           </Bubble>
         )}
         {chat.failure && (
@@ -780,6 +785,8 @@ export function PrototypeAiChat() {
               color: 'var(--text-title)',
             }}
           />
+          {/* 선택형 음성 입력 (Spec 2026-09-26 D). 입력창만 채우고 보내지 않는다. 가게가 바뀌면 새로 연다. */}
+          <VoiceInputButton key={chat.scopeId} value={text} onChange={setText} disabled={chat.pending} />
           {chat.notice && chat.canRetryContext && (
             <button
               type="button"

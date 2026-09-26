@@ -278,6 +278,26 @@ class AiGatewayTest {
 					.andExpect(jsonPath("$.actions[0].payload.amount").value(1200000))
 					.andExpect(jsonPath("$.actions[0].payload.durationMonths").value(org.hamcrest.Matchers.nullValue()));
 		}
+
+		@Test
+		@DisplayName("시작 달 비교 막대 그래프도 그대로 내린다 (Spec 2026-09-26-chat-explore-tools §A)")
+		void startMonthComparisonSurvives() throws Exception {
+			simulation.response = "{\"answer\":null,\"answerStatus\":\"DISCARDED\","
+					+ "\"chart\":{\"kind\":\"START_MONTH_COMPARISON\",\"months\":[\"2026-10\",\"2026-11\",\"2026-12\"],"
+					+ "\"series\":[{\"key\":\"PLAN_MIN_BY_START\",\"label\":\"시작 달별 가장 적은 월말 잔액\","
+					+ "\"values\":[100,-30,250]}],\"reserve\":50},"
+					+ "\"actions\":[{\"type\":\"OPEN_SIMULATION\",\"label\":\"이 계획으로 시뮬레이션 열기\","
+					+ "\"payload\":{\"presetId\":null,\"title\":\"인테리어\",\"amount\":5000000,"
+					+ "\"startMonth\":\"2026-12\",\"durationMonths\":1}}]}";
+
+			mvc.perform(asOwner(post(BASE + "/ai/questions"))
+							.contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"x\"}"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.chart.kind").value("START_MONTH_COMPARISON"))
+					.andExpect(jsonPath("$.chart.series[0].key").value("PLAN_MIN_BY_START"))
+					.andExpect(jsonPath("$.chart.series[0].values[2]").value(250))
+					.andExpect(jsonPath("$.actions[0].payload.startMonth").value("2026-12"));
+		}
 	}
 
 	@Nested

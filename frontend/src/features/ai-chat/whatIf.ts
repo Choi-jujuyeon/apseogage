@@ -8,12 +8,25 @@ type Action = NonNullable<ChatAnswer['actions']>[number]
 export function drawableChart(chart: ChatAnswer['chart']): chart is WhatIfChartData {
   return (
     !!chart &&
-    chart.kind === 'MONTHLY_BALANCE' &&
+    // 한도 찾기(AMOUNT_LIMIT)도 같은 두 선이다 — 지금 그대로와 찾은 한도 금액 (Spec 2026-09-26-chat-explore-tools §B).
+    (chart.kind === 'MONTHLY_BALANCE' || chart.kind === 'AMOUNT_LIMIT') &&
     chart.months.length > 1 &&
     chart.series.length > 0 &&
     chart.series.every(
       (s) => s.values.length === chart.months.length && s.values.every(Number.isSafeInteger),
     )
+  )
+}
+
+/** 시작 달 비교 막대(START_MONTH_COMPARISON)로 그릴 수 있는 모양인지 (Spec 2026-09-26-chat-explore-tools §A). */
+export function drawableStartChart(chart: ChatAnswer['chart']): chart is WhatIfChartData {
+  return (
+    !!chart &&
+    chart.kind === 'START_MONTH_COMPARISON' &&
+    chart.months.length > 0 &&
+    chart.series.length === 1 &&
+    chart.series[0]!.values.length === chart.months.length &&
+    chart.series[0]!.values.every(Number.isSafeInteger)
   )
 }
 

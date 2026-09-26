@@ -6,7 +6,7 @@ const W = 600
 const H = 180
 const PAD_X = 12
 const PAD_Y = 16
-const COLORS: Record<string, string> = { BASELINE: '#171514', PLAN: '#e8442c' }
+const COLORS: Record<string, string> = { BASELINE: '#171514', PLAN: '#e8442c', PLAN_AT_LIMIT: '#e8442c' }
 const small: CSSProperties = {
   font: 'var(--fw-regular) 11px/1.6 var(--font-ui)',
   color: 'var(--text-muted)',
@@ -28,7 +28,9 @@ export function WhatIfChart({ chart }: { chart: WhatIfChartData }) {
   const x = (i: number) => PAD_X + (i * (W - PAD_X * 2)) / (chart.months.length - 1)
   const y = (v: number) => PAD_Y + ((hi - v) / (hi - lo)) * (H - PAD_Y * 2)
   const line = (vals: number[]) => vals.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join(' ')
-  const plan = chart.series.find((s) => s.key === 'PLAN')
+  // 한도 찾기(AMOUNT_LIMIT)는 찾은 한도 금액의 선이 계획 선이다 (Spec 2026-09-26-chat-explore-tools §B).
+  const limit = chart.kind === 'AMOUNT_LIMIT'
+  const plan = chart.series.find((s) => s.key === (limit ? 'PLAN_AT_LIMIT' : 'PLAN'))
   const lowest = plan ? Math.min(...plan.values) : null
   const lowIndex = plan && lowest != null ? plan.values.indexOf(lowest) : -1
   return (
@@ -44,13 +46,15 @@ export function WhatIfChart({ chart }: { chart: WhatIfChartData }) {
       }}
     >
       <figcaption style={{ ...small, color: 'var(--text-title)', fontWeight: 700 }}>
-        월말 잔액 (만원)
+        {limit ? '찾은 한도 금액으로 쓸 때의 월말 잔액 (만원)' : '월말 잔액 (만원)'}
       </figcaption>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         width="100%"
         role="img"
-        aria-label="월별 월말 잔액 · 지금 그대로와 이 계획 비교"
+        aria-label={
+          limit ? '월별 월말 잔액 · 지금 그대로와 찾은 한도 금액 비교' : '월별 월말 잔액 · 지금 그대로와 이 계획 비교'
+        }
         style={{ display: 'block' }}
       >
         {lo <= 0 && hi >= 0 && (
@@ -75,7 +79,7 @@ export function WhatIfChart({ chart }: { chart: WhatIfChartData }) {
             d={line(s.values)}
             fill="none"
             stroke={COLORS[s.key] ?? '#87817a'}
-            strokeWidth={s.key === 'PLAN' ? 2.5 : 1.5}
+            strokeWidth={s.key === plan?.key ? 2.5 : 1.5}
             strokeDasharray={s.key === 'BASELINE' ? '6 4' : undefined}
             strokeLinejoin="round"
           />
@@ -109,7 +113,8 @@ export function WhatIfChart({ chart }: { chart: WhatIfChartData }) {
         )}
         {lowIndex >= 0 && lowest != null && (
           <span>
-            이 계획의 가장 낮은 달 {monthLabel(chart.months[lowIndex]!)} {manwon(lowest)}
+            {limit ? '한도 금액일 때' : '이 계획의'} 가장 낮은 달 {monthLabel(chart.months[lowIndex]!)}{' '}
+            {manwon(lowest)}
           </span>
         )}
       </div>

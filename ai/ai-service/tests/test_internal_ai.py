@@ -686,6 +686,41 @@ class TestToolPlans:
         assert "WHAT_IF_SIMULATE" in fake.last_system
         assert "말하지 않았으면 amount를 넣지 마십시오" in fake.last_system
 
+    def test_explore_questions_are_planned_to_explore_tools(self):
+        """시작 달·한도를 묻는 질문은 전용 조회로 간다 (Spec 2026-09-26-chat-explore-tools §A·§B).
+
+        서버가 찾는 값(시작 달·금액)은 초안에 넣지 않는다는 지시가 프롬프트에 있어야 한다.
+        """
+        explore_tools = [
+            {"code": code, "description": code + " 설명",
+             "parameters": [{"name": n, "type": "string", "required": False}
+                            for n in ("presetId", "title", "flow", "amount", "startMonth", "durationMonths")]}
+            for code in ("WHAT_IF_SIMULATE", "WHAT_IF_BEST_START", "WHAT_IF_LIMIT")
+        ]
+        for question, code, params in (
+            ("인테리어 500만원, 언제 하는 게 제일 안전해?", "WHAT_IF_BEST_START",
+             [{"name": "title", "value": "인테리어"}, {"name": "flow", "value": "ONE_TIME_EXPENSE"},
+              {"name": "amount", "value": "5000000"}]),
+            ("월 인건비 얼마까지 늘려도 괜찮아?", "WHAT_IF_LIMIT",
+             [{"name": "title", "value": "인건비"}, {"name": "flow", "value": "MONTHLY_EXPENSE"}]),
+        ):
+            fake = use(FakeLlm({
+                "toolCalls": [{"code": code, "parameters": params, "reason": "탐색"}],
+                "answerableWithoutTools": False,
+                "outOfScope": False,
+                "intent": "DATA",
+            }))
+            res = client.post("/internal/ai/tool-plans",
+                              json=dict(TOOL_PLAN_REQUEST, question=question, availableTools=explore_tools))
+
+            assert res.status_code == 200
+            assert res.json()["toolCalls"][0]["code"] == code
+            assert "WHAT_IF_BEST_START" in fake.last_system
+            assert "WHAT_IF_LIMIT" in fake.last_system
+            assert "startMonth는 넣지 않습니다" in fake.last_system
+            assert "amount는 넣지 않습니다" in fake.last_system
+            assert question in fake.last_user
+
 
 # ─────────────────────────────────────────────────────────────
 # AI-I03 구조화 변환

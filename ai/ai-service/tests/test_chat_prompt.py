@@ -356,3 +356,115 @@ class TestWhatIf:
             "metrics": METRICS,
         })
         assert "가정 계산" not in plain
+
+    def test_headline_is_a_sentence_and_body_does_not_repeat_it(self):
+        # 0926 리허설: "이 계획대로면 가장 빠듯한 달과 잔액 이 계획대로면 2026년 09월이 …" —
+        # 번호 목록 "(1) 가장 빠듯한 달과 …" 을 headline 에 제목처럼 옮기고 body 에서 되풀이했다
+        # (Spec 2026-09-26-ai-answer-polish 4).
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "12월부터 월 120만원으로 알바 한 명 뽑으면 어때?",
+            "metrics": self.WHAT_IF_METRICS,
+        })
+        assert "headline 은 제목이 아니라 완결된 문장" in prompt
+        assert "headline 에 쓴 달·금액을 다시 쓰지 말고" in prompt
+        assert "(1)" not in prompt
+        # 계획 시작 전 달을 "가장 빠듯한 달" 로 고르지 않는다. 같은 달 지금 그대로와의 차이를 말한다.
+        assert "계획 시작 전 달을 고르지 마십시오" in prompt
+        assert "같은 달 지금 그대로보다" in prompt
+
+
+class TestPartialPeriodAndAreaComparison:
+    """기간 라벨과 상권 비교 기준 (Spec 2026-09-26-ai-answer-polish 1·2)."""
+
+    def test_day_labelled_sales_are_not_called_monthly(self):
+        # 0926 리허설: "어제" 하루치 546,000원을 "2026-09 매출(POS 기준)" 로 말했다.
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "어제 매출 왜 줄었어?",
+            "metrics": [{"code": "POS_SALES_2026_09", "label": "9월 25일 매출(POS 기준)",
+                         "value": 546_000, "unit": "KRW"}],
+            "today": "2026-09-26",
+        })
+        assert "9월 25일 매출(POS 기준): 546,000원" in prompt
+        assert "한 달 매출이라고 말하지 말고 이름에 적힌 기간을 그대로 밝히십시오" in prompt
+
+    def test_area_comparison_uses_only_the_ratio_month(self):
+        # 0926 리허설: 9월 1~26일 입금액을 동네 한 달 평균과 비교해 "낮습니다" 라고 했다.
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "우리 가게 매출이 우리 동네 한식당 평균보다 높아?",
+            "metrics": [
+                {"code": "STORE_VS_AREA_AVG_RATIO",
+                 "label": "2026년 8월 매출(POS 기준)의 상권 점포당 월평균 대비 비율",
+                 "value": 61.3, "unit": "PERCENT"},
+            ],
+            "today": "2026-09-26",
+        })
+        assert "2026년 8월 매출(POS 기준)의 상권 점포당 월평균 대비 비율: 61.3%" in prompt
+        assert "STORE_VS_AREA_AVG_RATIO 의 값과 그 이름에 적힌 달·기준으로만" in prompt
+        assert "그 지표가 없으면 높다·낮다를 판단하지 마십시오" in prompt
+        assert "상권 월평균과 견주지 마십시오" in prompt
+
+class TestExploreTools:
+    """최적 시작 달·한도 찾기 (Spec 2026-09-26-chat-explore-tools §A·§B)."""
+
+    BEST_START_METRICS = [
+        {"code": "BEST_START_BEST_MIN_BALANCE", "label": "가장 여유 있는 시작 달에 시작하면 (시작 달부터) 가장 낮은 월말 잔액",
+         "value": 8_000_000, "unit": "KRW"},
+        {"code": "BEST_START_RESERVE_BREACH_COUNT", "label": "최소 유지 잔액보다 낮아지는 시작 달 수",
+         "value": 3, "unit": "COUNT"},
+    ]
+    LIMIT_METRICS = [
+        {"code": "LIMIT_MAX_AMOUNT", "label": "최소 유지 잔액을 지키는 최대 한 달 금액",
+         "value": 1_040_000, "unit": "KRW"},
+        {"code": "LIMIT_STEP", "label": "찾은 금액의 단위", "value": 10_000, "unit": "KRW"},
+    ]
+
+    def test_planner_routes_start_month_and_limit_questions(self):
+        from app.llm.prompts import TOOL_PLAN_SYSTEM
+
+        assert "WHAT_IF_BEST_START" in TOOL_PLAN_SYSTEM
+        assert "언제 하는 게 제일 좋아/안전해?" in TOOL_PLAN_SYSTEM
+        assert "몇 월에(부터) 하는 게 나아?" in TOOL_PLAN_SYSTEM
+        assert "WHAT_IF_LIMIT" in TOOL_PLAN_SYSTEM
+        assert "얼마까지 늘려도 괜찮아?" in TOOL_PLAN_SYSTEM
+        assert "최대 얼마까지 써도 돼?" in TOOL_PLAN_SYSTEM
+        # 서버가 찾는 값은 AI 가 넣지 않는다.
+        assert "startMonth는 넣지 않습니다" in TOOL_PLAN_SYSTEM
+        assert "amount는 넣지 않습니다" in TOOL_PLAN_SYSTEM
+        # 둘 다 말한 "~하면?" 은 기존 가정 계산으로 남는다.
+        assert "시작 달과 금액을 다 말한 \"~하면?\"은 WHAT_IF_SIMULATE입니다" in TOOL_PLAN_SYSTEM
+
+    def test_best_start_guide_compares_without_commanding(self):
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "인테리어 500만원 언제 하는 게 제일 안전해?",
+            "metrics": self.BEST_START_METRICS,
+        })
+        assert "비교 결과로만 말하십시오" in prompt
+        assert "가장 여유가 있어요" in prompt
+        assert "8,000,000원" in prompt
+        assert "3건" in prompt
+        # 단건 가정 계산 지시·한도 지시는 붙지 않는다.
+        assert "'만약 ~하면?' 가정 계산" not in prompt
+        assert "한도 찾기" not in prompt
+
+    def test_limit_guide_only_with_limit_metrics(self):
+        prompt = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "월 인건비 얼마까지 늘려도 괜찮아?",
+            "metrics": self.LIMIT_METRICS,
+        })
+        assert "한도 찾기" in prompt
+        assert "0원 밑으로 내려가지 않는 기준" in prompt
+        assert "1,040,000원" in prompt
+        assert "시작 달마다 계산해" not in prompt
+
+        plain = narrative_user_message({
+            "purpose": "CHAT_ANSWER",
+            "question": "8월 매출은?",
+            "metrics": METRICS,
+        })
+        assert "한도 찾기" not in plain
+        assert "비교 결과로만" not in plain

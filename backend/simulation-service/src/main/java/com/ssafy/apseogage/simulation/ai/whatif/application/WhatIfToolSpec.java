@@ -41,6 +41,22 @@ public final class WhatIfToolSpec {
 			+ DURATION_MONTHS + ": 사장님이 말한 기간(개월)일 때만. "
 			+ "프리셋: " + presets();
 
+	/** {@code WHAT_IF_BEST_START} — 시작 달을 서버가 12가지로 바꿔 가며 계산한다 (Spec 2026-09-26-chat-explore-tools §A). */
+	public static final String BEST_START_DESCRIPTION = "시작 달 비교(저장하지 않음): 사장님이 말한 계획 하나를 "
+			+ "계산 기간 12개월의 각 달에 시작한다고 보고 서버가 각각 계산해, 어느 달에 시작할 때 월말 잔액이 가장 "
+			+ "여유 있고 가장 빠듯한지 비교한다. '언제 하는 게 제일 좋아/안전해?', '몇 월에(부터) 하는 게 나아?' 같은 "
+			+ "질문에 쓴다. 파라미터는 " + PRESET_ID + "·" + TITLE + "·" + FLOW + "·" + AMOUNT + "·" + DURATION_MONTHS
+			+ " 만 채운다(뜻은 WHAT_IF_SIMULATE 와 같다). " + START_MONTH + "는 서버가 찾는 값이라 넣지 않는다. "
+			+ AMOUNT + "는 사장님이 말했을 때만 넣는다.";
+
+	/** {@code WHAT_IF_LIMIT} — 월 금액을 서버가 1만원 단위로 찾는다 (Spec 2026-09-26-chat-explore-tools §B). */
+	public static final String LIMIT_DESCRIPTION = "한도 찾기(저장하지 않음): 매달 나가는 돈을 얼마까지 늘려도 "
+			+ "최소 유지 잔액(모르면 0원) 밑으로 내려가지 않는지 서버가 1만원 단위로 여러 번 계산해 찾는다. "
+			+ "'월 인건비 얼마까지 늘려도 괜찮아?', '매달 최대 얼마까지 더 써도 돼?' 같은 질문에 쓴다. "
+			+ "파라미터는 " + PRESET_ID + "·" + TITLE + "·" + FLOW + "·" + START_MONTH + "·" + DURATION_MONTHS
+			+ " 만 채운다(뜻은 WHAT_IF_SIMULATE 와 같다). " + AMOUNT + "는 서버가 찾는 값이라 넣지 않는다. "
+			+ "무엇에 쓰는 돈인지 특정되지 않으면 " + TITLE + "='매달 더 쓰는 돈', " + FLOW + "=MONTHLY_EXPENSE 로 둔다.";
+
 	private WhatIfToolSpec() {
 	}
 

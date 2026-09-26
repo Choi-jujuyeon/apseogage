@@ -65,6 +65,11 @@ class AiOpenApiContractTest {
 		assertThat(chart.path("additionalProperties").asBoolean(true)).isFalse();
 		assertThat(spec.at("/components/schemas/AiChatChartSeries/properties").toString())
 				.contains("key", "label", "values");
+		// 시작 달 비교·한도 찾기 (Spec 2026-09-26-chat-explore-tools).
+		assertThat(chart.at("/properties/kind").toString())
+				.contains("MONTHLY_BALANCE", "START_MONTH_COMPARISON", "AMOUNT_LIMIT");
+		assertThat(spec.at("/components/schemas/AiChatChartSeries/properties/key").toString())
+				.contains("BASELINE", "PLAN", "PLAN_MIN_BY_START", "PLAN_AT_LIMIT");
 		assertThat(spec.at("/components/schemas/AiChatAction/properties/type").toString())
 				.contains("OPEN_SIMULATION");
 		assertThat(spec.at("/components/schemas/AiChatActionPayload/properties").toString())

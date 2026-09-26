@@ -819,6 +819,92 @@ it('keeps the engine chart when the sentence was discarded', async () => {
   expect(screen.getByRole('img', { name: /지금 그대로와 이 계획 비교/ })).toBeInTheDocument()
 })
 
+// ── 수치 카드의 출처·기간을 되풀이하지 않는다 (Spec 2026-09-26-ai-answer-polish 4) ──
+
+const whatIfSource = '지금 가게 흐름에 이 계획을 더한 가정 계산 (저장 안 함)'
+const yearPeriod = { from: '2026-09-01', to: '2027-08-31' }
+const whatIfWithMetrics = {
+  ...whatIf,
+  answer: '이 계획대로면 2027년 3월이 가장 빠듯하고 월말 잔액은 29,700,000원이에요.',
+  metrics: [
+    {
+      code: 'WHAT_IF_PLAN_MIN_BALANCE',
+      label: '이 계획을 시작한 뒤 가장 빠듯한 달(2027년 3월) 월말 잔액',
+      value: 29_700_000,
+      unit: 'KRW',
+      period: { from: '2027-03-01', to: '2027-03-31' },
+      sourceIds: ['src_1'],
+      cited: true,
+    },
+    {
+      code: 'WHAT_IF_ENDING_GAP',
+      label: '1년 뒤 지금 그대로보다 적게 남는 돈',
+      value: 10_800_000,
+      unit: 'KRW',
+      period: yearPeriod,
+      sourceIds: ['src_1'],
+      cited: true,
+    },
+    {
+      code: 'WHAT_IF_RESERVE_MARGIN',
+      label: '가장 빠듯한 달에도 최소 유지 잔액보다 여유 있는 돈',
+      value: 24_700_000,
+      unit: 'KRW',
+      period: yearPeriod,
+      sourceIds: ['src_1'],
+      cited: true,
+    },
+  ],
+  sources: [
+    { sourceId: 'src_1', type: 'STORE', label: whatIfSource, reference: { resourceType: 'FINANCIAL_TWIN', version: 17 } },
+  ],
+}
+
+it('shows a single source once per answer and a shared period once, not on every figure', async () => {
+  setup((path) => Response.json(path.endsWith('/context') ? context : whatIfWithMetrics))
+  signIn()
+  await ask('12월부터 월 120만원으로 알바 한 명 뽑으면 어때?')
+
+  expect(await screen.findByText('1년 뒤 지금 그대로보다 적게 남는 돈')).toBeInTheDocument()
+  // 출처 칩 하나뿐 — 카드 세 장에 같은 긴 이름을 되풀이하지 않는다.
+  expect(screen.getAllByText(whatIfSource)).toHaveLength(1)
+  // 두 카드가 같은 1년 기간이다. 표 위에 한 번만 적는다.
+  expect(screen.getAllByText(/2026-09-01 ~ 2027-08-31/)).toHaveLength(1)
+  expect(screen.getByText('기간 2026-09-01 ~ 2027-08-31')).toBeInTheDocument()
+  // 다른 기간인 카드는 자기 기간을 그대로 보인다.
+  expect(screen.getByText('2027-03-01 ~ 2027-03-31')).toBeInTheDocument()
+})
+
+it('keeps per-figure sources when an answer mixes sources', async () => {
+  const mixed = {
+    ...answer,
+    answer: '8월 매출은 동네 평균의 61.3%예요.',
+    metrics: [
+      { ...answer.metrics[0], code: 'POS_SALES_2026_08', label: '2026-08 매출(POS 기준)', sourceIds: ['src_1'] },
+      {
+        code: 'AREA_AVG_MONTHLY_SALES',
+        label: '역삼1동 한식음식점 점포당 월평균 매출',
+        value: 33_121_634,
+        unit: 'KRW',
+        period: { from: '2026-04-01', to: '2026-06-30' },
+        sourceIds: ['src_2'],
+        cited: true,
+      },
+    ],
+    sources: [answer.sources[0], { ...areaSource, sourceId: 'src_2' }],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : mixed))
+  signIn()
+  await ask('우리 가게 매출이 우리 동네 한식당 평균보다 높아?')
+
+  expect(await screen.findByText('역삼1동 한식음식점 점포당 월평균 매출')).toBeInTheDocument()
+  // 칩 하나 + 그 출처의 카드 하나. 출처가 둘이면 어느 수치가 어디서 왔는지 카드에 적는다.
+  expect(screen.getAllByText('내 가게 금융 데이터')).toHaveLength(2)
+  expect(screen.getAllByText(areaSource.label)).toHaveLength(2)
+  // 기간이 서로 다르면 카드마다 적는다.
+  expect(screen.getByText('2026-08-01 ~ 2026-08-31')).toBeInTheDocument()
+})
+
 it('asks back without a chart and never draws a malformed one', async () => {
   const clarify = {
     ...answer,
@@ -836,4 +922,98 @@ it('asks back without a chart and never draws a malformed one', async () => {
   expect(screen.queryByRole('img', { name: /지금 그대로와 이 계획 비교/ })).toBeNull()
   expect(screen.getByText(/「알바 채용」 · 2026년 12월부터/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' })).toBeInTheDocument()
+})
+
+// ── 최적 시작 달·한도 찾기 (Spec 2026-09-26-chat-explore-tools) ─────────
+
+const startValues = [0, 1_000_000, 1_000_000, 1_000_000, 1_500_000, 2_000_000, 3_000_000, 4_000_000, 5_000_000,
+  6_000_000, 7_000_000, 8_000_000]
+const bestStart = {
+  ...answer,
+  answer: '계산해 보니 2027년 9월에 시작할 때 가장 여유가 있어요(가장 낮은 월말 잔액 8,000,000원).',
+  metrics: [],
+  chart: {
+    kind: 'START_MONTH_COMPARISON',
+    months,
+    series: [{ key: 'PLAN_MIN_BY_START', label: '시작 달별 가장 적은 월말 잔액', values: startValues }],
+    reserve: 500_000,
+  },
+  actions: [
+    {
+      type: 'OPEN_SIMULATION',
+      label: '이 계획으로 시뮬레이션 열기',
+      payload: { presetId: null, title: '인테리어', amount: 2_000_000, startMonth: months[11], durationMonths: 1 },
+    },
+  ],
+}
+
+it('draws one bar per start month, marks the roomiest and tightest, and only navigates', async () => {
+  const { fetcher } = setup((path) => Response.json(path.endsWith('/context') ? context : bestStart))
+  signIn()
+  window.location.hash = 'aichat'
+  await ask('인테리어 200만원, 언제 하는 게 제일 안전해?')
+
+  const chart = await screen.findByRole('img', { name: '시작 달별 가장 적은 월말 잔액 비교' })
+  expect(chart.querySelectorAll('rect')).toHaveLength(12)
+  expect(chart.querySelector('[data-rank="BEST"]')?.getAttribute('data-month')).toBe(months[11])
+  expect(chart.querySelector('[data-rank="WORST"]')?.getAttribute('data-month')).toBe(months[0])
+  expect(chart.querySelector('[data-series="RESERVE"]')).not.toBeNull()
+  // 범례는 서버 값을 만원으로 적을 뿐이다.
+  expect(screen.getByText(/가장 여유 있는 시작 달 9월 · 800만원/)).toBeInTheDocument()
+  expect(screen.getByText(/가장 빠듯한 시작 달 10월 · 0만원/)).toBeInTheDocument()
+  // 두 선 그래프는 그리지 않는다.
+  expect(screen.queryByRole('img', { name: /지금 그대로와/ })).toBeNull()
+  expect(screen.getByText(/「인테리어」 · 200만원 · 2027년 9월부터 · 1개월/)).toBeInTheDocument()
+
+  const calls = fetcher.mock.calls.length
+  fireEvent.click(screen.getByRole('button', { name: '이 계획으로 시뮬레이션 열기' }))
+  expect(window.location.hash).toBe('#sim-pick')
+  expect(fetcher.mock.calls.length).toBe(calls)
+})
+
+it('never draws a malformed start-month chart', async () => {
+  const broken = {
+    ...bestStart,
+    chart: { ...bestStart.chart, series: [{ ...bestStart.chart.series[0]!, values: startValues.slice(0, 5) }] },
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : broken))
+  signIn()
+  await ask('인테리어 200만원, 언제 하는 게 제일 안전해?')
+
+  expect(await screen.findByText(bestStart.answer)).toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: '시작 달별 가장 적은 월말 잔액 비교' })).toBeNull()
+})
+
+it('draws the amount limit with the existing two-line chart under its own label', async () => {
+  const limit = {
+    ...whatIf,
+    answer: '계산해 보니 매달 1,040,000원까지는 최소 유지 잔액을 지켜요.',
+    chart: {
+      kind: 'AMOUNT_LIMIT',
+      months,
+      series: [
+        { key: 'BASELINE', label: '지금 그대로', values: months.map((_, i) => 2_000_000 + i * 1_000_000) },
+        { key: 'PLAN_AT_LIMIT', label: '찾은 한도 금액으로', values: months.map((_, i) => 960_000 - i * 40_000) },
+      ],
+      reserve: 500_000,
+    },
+    actions: [
+      {
+        type: 'OPEN_SIMULATION',
+        label: '이 계획으로 시뮬레이션 열기',
+        payload: { presetId: null, title: '인건비', amount: 1_040_000, startMonth: months[0], durationMonths: 12 },
+      },
+    ],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? context : limit))
+  signIn()
+  await ask('월 인건비 얼마까지 늘려도 괜찮아?')
+
+  const chart = await screen.findByRole('img', { name: /지금 그대로와 찾은 한도 금액 비교/ })
+  expect(chart.querySelector('[data-series="BASELINE"]')).not.toBeNull()
+  expect(chart.querySelector('[data-series="PLAN_AT_LIMIT"]')).not.toBeNull()
+  expect(chart.querySelector('[data-series="RESERVE"]')).not.toBeNull()
+  expect(screen.getByText('찾은 한도 금액으로 쓸 때의 월말 잔액 (만원)')).toBeInTheDocument()
+  expect(screen.getByText(/한도 금액일 때 가장 낮은 달 9월/)).toBeInTheDocument()
+  expect(screen.getByText(/「인건비」 · 104만원 · 2026년 10월부터 · 12개월/)).toBeInTheDocument()
 })

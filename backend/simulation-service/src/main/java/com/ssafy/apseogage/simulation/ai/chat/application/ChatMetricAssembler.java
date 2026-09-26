@@ -1,7 +1,6 @@
 package com.ssafy.apseogage.simulation.ai.chat.application;
 
 import com.ssafy.apseogage.simulation.ai.chat.domain.AnswerSource;
-import com.ssafy.apseogage.simulation.ai.commercialarea.domain.YearQuarter;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryMetric;
 import com.ssafy.apseogage.simulation.ai.summary.domain.SummaryTimepoint;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.SourceType;
@@ -73,6 +72,11 @@ public class ChatMetricAssembler {
 	static final String QUARTER_MISMATCH =
 			"상권 평균은 매출과 점포수의 기준 분기가 서로 달라 계산한 값입니다.";
 
+	/** 상권 월평균과 견줄 끝난 달이 없을 때 (Spec 2026-09-26-ai-answer-polish 2). */
+	static final String NO_COMPLETE_MONTH =
+			"끝난 달의 내 가게 매출 자료가 없어 상권 월평균과 비교할 수 없습니다. "
+					+ "아직 끝나지 않은 달의 매출은 한 달 치가 아니라 비교에 쓰지 않습니다.";
+
 	/**
 	 * 항목별 금액을 낼 분류 근거가 없을 때 ({@code S15P21A308-447}).
 	 *
@@ -117,7 +121,7 @@ public class ChatMetricAssembler {
 
 			if (result.toolCode() == ToolCode.STORE_FINANCIAL_READ) {
 				storePayload = result.payload();
-				attribute(sourceIdsByMetric, storeMetrics(result.payload()), sourceId, metrics);
+				attribute(sourceIdsByMetric, storeMetrics(result.payload(), timepoints), sourceId, metrics);
 				if (itemsUnclassified(result.payload())) {
 					limitations.add(UNCLASSIFIED_ITEMS);
 				}
@@ -157,9 +161,9 @@ public class ChatMetricAssembler {
 				if (Boolean.TRUE.equals(result.payload().get("storeCountQuarterMismatch"))) {
 					limitations.add(QUARTER_MISMATCH);
 				}
-			} else if (result.toolCode() == ToolCode.WHAT_IF_SIMULATE) {
+			} else if (WhatIfAnswers.isWhatIf(result.toolCode())) {
 				// 가정 계산. 규칙은 WhatIfAnswers 에 있다 (Spec 2026-09-26 §E). 계산하지 않은 결과는 수치가 없다.
-				WhatIfAnswers.Assembly whatIf = WhatIfAnswers.assemble(result.payload(), sourceId);
+				WhatIfAnswers.Assembly whatIf = WhatIfAnswers.assemble(result.toolCode(), result.payload(), sourceId);
 				if (whatIf == null) {
 					sourceSeq--;
 					continue;
@@ -197,6 +201,11 @@ public class ChatMetricAssembler {
 				}
 			}
 			sourceIdsByMetric.put(ratio.code(), List.copyOf(both));
+		} else if (storePayload != null && areaPayload != null
+				&& number(areaPayload.get("averageMonthlySales")) != null) {
+			// 두 근거가 다 있는데 비교하지 못했다 — 끝난 달이 없다. 말하지 않으면 모델이
+			// 진행 중인 달 매출을 월평균과 견준다 (Spec 2026-09-26-ai-answer-polish 2).
+			limitations.add(NO_COMPLETE_MONTH);
 		}
 
 		return new Assembled(List.copyOf(metrics), List.copyOf(timepoints),
@@ -355,13 +364,18 @@ public class ChatMetricAssembler {
 	 * 나누게 두면 그 결과는 {@code ChatSafeContext.metrics} 에 없는 숫자이고,
 	 * {@code SummaryVerifier} 가 불일치로 잡아 재생성 1회 뒤 {@code DISCARDED} 가 된다.
 	 *
-	 * <p>비교 대상은 <b>상권 기준 분기와 겹치는 달</b>만이다. 겹치는 달이 없으면 만들지
-	 * 않는다 — 2026년 3분기 매출을 2025년 4분기 상권 평균과 나눈 값은 의미가 없다.
+	 * <p>비교 대상은 <b>가장 최근의 끝난 달 하나</b>다 (Spec 2026-09-26-ai-answer-polish 2).
+	 * 상권 값은 점포당 <b>한 달</b> 평균이라, 9월 1~26일처럼 진행 중인 달을 견주면 늘
+	 * "낮다" 가 나온다. 끝난 달은 조회 구간이 그 달 전체를 덮고, 그 달이 Twin 기준
+	 * 시점({@code asOf})보다 앞선 달이다. 기준 시점을 모르면 끝났는지 알 수 없으므로 만들지 않는다.
+	 *
+	 * <p>POS 매출이 있으면 그것을, 없으면 입금 기준 매출을 쓰고 라벨에 어느 달·어느 기준인지 적는다.
+	 * 상권 쪽 기준 기간은 {@code sources[].period} 로 따로 표시된다 (BR-045).
 	 *
 	 * <p>단위는 {@code PERCENT} 다. {@code 140.0} 이 "평균의 1.4배" 다.
 	 * {@code MetricUnit} 에 새 값을 만들지 않는다.
 	 *
-	 * @return 비교 지표. 어느 한쪽 근거가 없거나 겹치는 달이 없으면 {@code null}
+	 * @return 비교 지표. 어느 한쪽 근거가 없거나 끝난 달이 없으면 {@code null}
 	 */
 	private static SummaryMetric compareToArea(
 			Map<String, Object> storePayload, Map<String, Object> areaPayload) {
@@ -375,50 +389,52 @@ public class ChatMetricAssembler {
 			return null;
 		}
 
-		YearQuarter quarter = YearQuarter.parse(text(areaPayload.get("baseYearQuarter")));
-		if (quarter == null) {
+		LocalDate from = date(storePayload.get("from"));
+		LocalDate to = date(storePayload.get("to"));
+		LocalDate asOf = date(storePayload.get("asOf"));
+		if (from == null || to == null || asOf == null) {
 			return null;
 		}
 
-		long total = 0L;
-		int months = 0;
-		YearMonth earliest = null;
 		YearMonth latest = null;
+		long sales = 0L;
+		boolean pos = false;
 
 		for (Map<String, Object> row : rows(storePayload.get("monthly"))) {
-			String label = text(row.get("month"));
-			Long sales = number(row.get("sales"));
-			if (label == null || sales == null) {
+			YearMonth month = yearMonth(row.get("month"));
+			if (month == null || month.atDay(1).isBefore(from) || month.atEndOfMonth().isAfter(to)
+					|| !YearMonth.from(asOf).isAfter(month)) {
 				continue;
 			}
-			YearMonth month;
-			try {
-				month = YearMonth.parse(label);
-			} catch (DateTimeParseException e) {
-				continue;
-			}
-			if (!quarter.contains(month)) {
-				continue;
-			}
-			total += sales;
-			months++;
-			if (earliest == null || month.isBefore(earliest)) {
-				earliest = month;
-			}
-			if (latest == null || month.isAfter(latest)) {
+			Long posSales = number(row.get("posSales"));
+			Long value = posSales != null ? posSales : number(row.get("sales"));
+			if (value != null && (latest == null || month.isAfter(latest))) {
 				latest = month;
+				sales = value;
+				pos = posSales != null;
 			}
 		}
 
-		if (months == 0) {
+		if (latest == null) {
 			return null;
 		}
 
-		double ratio = (total / months) * 100.0 / areaAverage;
-
-		// 기간은 내 가게 쪽이다. 상권 쪽 기준 기간은 sources[].period 로 따로 표시된다 (BR-045).
 		return SummaryMetric.percent("STORE_VS_AREA_AVG_RATIO",
-				"상권 평균 대비 내 가게 매출", ratio, earliest.atDay(1), latest.atEndOfMonth());
+				latest.getYear() + "년 " + latest.getMonthValue() + "월 매출("
+						+ (pos ? "POS 기준" : "입금 기준") + ")의 상권 점포당 월평균 대비 비율",
+				sales * 100.0 / areaAverage, latest.atDay(1), latest.atEndOfMonth());
+	}
+
+	private static YearMonth yearMonth(Object value) {
+		String label = text(value);
+		if (label == null) {
+			return null;
+		}
+		try {
+			return YearMonth.parse(label);
+		} catch (DateTimeParseException e) {
+			return null;
+		}
 	}
 
 	/**
@@ -445,8 +461,11 @@ public class ChatMetricAssembler {
 	 *
 	 * <p>월별 항목은 <b>달마다 코드를 다르게</b> 만든다. 같은 코드가 여러 값을 가지면
 	 * 교차검증이 어느 달의 값과 대조해야 하는지 알 수 없고, 프런트도 표시할 수 없다.
+	 *
+	 * @param timesOut 달 일부만 조회했으면 그 구간의 첫날·마지막 날을 담는다
 	 */
-	private static List<SummaryMetric> storeMetrics(Map<String, Object> payload) {
+	private static List<SummaryMetric> storeMetrics(
+			Map<String, Object> payload, List<SummaryTimepoint> timesOut) {
 		List<SummaryMetric> out = new ArrayList<>();
 
 		LocalDate from = date(payload.get("from"));
@@ -473,29 +492,48 @@ public class ChatMetricAssembler {
 		}
 
 		for (Map<String, Object> month : rows(payload.get("monthly"))) {
-			out.addAll(monthlyMetrics(month));
+			out.addAll(monthlyMetrics(month, from, to, timesOut));
 		}
 
 		return out;
 	}
 
-	/** 한 달의 지표. 코드에 {@code YYYY_MM} 을 붙여 달을 구분한다. */
-	private static List<SummaryMetric> monthlyMetrics(Map<String, Object> month) {
-		String label = text(month.get("month"));
-		if (label == null) {
+	/**
+	 * 한 달의 지표. 코드에 {@code YYYY_MM} 을 붙여 달을 구분한다.
+	 *
+	 * <p><b>기간은 조회 구간과 그 달의 교집합이다</b> (Spec 2026-09-26-ai-answer-polish 1).
+	 * Financial 은 조회 구간 안의 거래만 모은다 — "어제" 를 물어 하루치 546,000원이 왔는데
+	 * 라벨이 "2026-09 매출" 이면 사장님도 모델도 한 달 매출로 읽는다. 달 전체를 덮었을 때만
+	 * "2026-09" 라벨을 쓰고, 일부면 라벨에 그 구간을 적는다.
+	 *
+	 * <p>일부 구간이면 그 첫날·마지막 날을 확정 시점으로도 싣는다. 문장이 라벨대로
+	 * "9월 25일 매출" 이라고 쓰면 일(日) 단위 날짜라 교차검증이 확정 시점하고만 대조한다.
+	 */
+	private static List<SummaryMetric> monthlyMetrics(Map<String, Object> month,
+			LocalDate rangeFrom, LocalDate rangeTo, List<SummaryTimepoint> timesOut) {
+
+		YearMonth ym = yearMonth(month.get("month"));
+		if (ym == null) {
 			return List.of();
 		}
+		String suffix = "_" + ym.toString().replace('-', '_');
 
-		YearMonth ym;
-		try {
-			ym = YearMonth.parse(label);
-		} catch (DateTimeParseException e) {
-			return List.of();
+		LocalDate from = rangeFrom.isAfter(ym.atDay(1)) ? rangeFrom : ym.atDay(1);
+		LocalDate to = rangeTo.isBefore(ym.atEndOfMonth()) ? rangeTo : ym.atEndOfMonth();
+		String label;
+		if (from.isAfter(to) || (from.equals(ym.atDay(1)) && to.equals(ym.atEndOfMonth()))) {
+			// 교집합이 비는 행은 Financial 이 만들지 않는다. 오더라도 달 전체로 둔다 — 예전 동작이다.
+			from = ym.atDay(1);
+			to = ym.atEndOfMonth();
+			label = ym.toString();
+		} else {
+			// "9월 1~26일" 로 쓰지 않는다. 날짜를 지운 뒤 남는 "26일" 을 추출기가 일수로 읽는다.
+			label = koreanDay(from) + (from.equals(to) ? "" : "~" + koreanDay(to));
+			timesOut.add(new SummaryTimepoint("STORE_PERIOD_START" + suffix, ym + " 조회 구간 첫날", from));
+			if (!from.equals(to)) {
+				timesOut.add(new SummaryTimepoint("STORE_PERIOD_END" + suffix, ym + " 조회 구간 마지막 날", to));
+			}
 		}
-
-		LocalDate from = ym.atDay(1);
-		LocalDate to = ym.atEndOfMonth();
-		String suffix = "_" + label.replace('-', '_');
 
 		List<SummaryMetric> out = new ArrayList<>();
 
@@ -519,6 +557,11 @@ public class ChatMetricAssembler {
 		}
 
 		return out;
+	}
+
+	/** {@code 2026-09-25} → {@code 9월 25일}. 연도는 지표 기간에 있다. */
+	private static String koreanDay(LocalDate day) {
+		return day.getMonthValue() + "월 " + day.getDayOfMonth() + "일";
 	}
 
 	private static void money(List<SummaryMetric> out, Map<String, Object> row, String key,

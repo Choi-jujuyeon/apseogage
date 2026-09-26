@@ -153,6 +153,46 @@ class ResultExplanationServiceTest {
 		}
 
 		@Test
+		@DisplayName("사장님 말투 문장 — '10월 12일' 표기와 한 줄짜리 '없음' 이 검증을 통과한다")
+		void plainKoreanSentencesPass() {
+			// 운영 리허설 결과 모양 그대로: 부족·미달 시점이 하나도 없다 (Spec 2026-09-26 3).
+			ResultFacts calm = new ResultFacts(
+					RESULT_ID, false, "SAFE",
+					24_287_552L, LocalDate.of(2026, 10, 12),
+					0L, 19_287_552L, 30_000_000L,
+					null, null, null, null,
+					LocalDate.of(2026, 9, 1), null, basis(), List.of(), null);
+
+			ResultExplanation out = service(calm, safe -> new GeneratedExplanation(
+					"가장 빠듯한 날은 10월 12일이에요. 기간 내내 최소 유지 잔액 아래로 내려가지 않아요.",
+					"가장 적을 때도 24,287,552원이 남아 최소 유지 잔액보다 19,287,552원 여유가 있어요.",
+					null, List.of()))
+					.explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
+			assertThat(out.verification().mismatchCount()).isZero();
+		}
+
+		@Test
+		@DisplayName("사장님 말투여도 날짜가 틀리면 폐기된다 — 표기만 바뀌고 검증은 그대로다")
+		void plainKoreanWrongDateIsDiscarded() {
+			ResultFacts calm = new ResultFacts(
+					RESULT_ID, false, "SAFE",
+					24_287_552L, LocalDate.of(2026, 10, 12),
+					0L, 19_287_552L, 30_000_000L,
+					null, null, null, null,
+					LocalDate.of(2026, 9, 1), null, basis(), List.of(), null);
+
+			ResultExplanation out = service(calm, safe -> new GeneratedExplanation(
+					"가장 빠듯한 날은 10월 13일이에요.",
+					"가장 적을 때도 24,287,552원이 남아요.",
+					null, List.of()))
+					.explain(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+			assertThat(out.status()).isEqualTo(SummaryStatus.DISCARDED);
+		}
+
+		@Test
 		@DisplayName("근거 버전과 기준 시각이 결과 값 그대로 나간다")
 		void basisPassesThrough() {
 			ResultExplanation out = explain(honest());
@@ -280,13 +320,14 @@ class ResultExplanationServiceTest {
 		}
 
 		@Test
-		@DisplayName("개선안이 없으면 whatIf 를 비우고 사유를 남긴다 — when·howMuch 는 정상")
+		@DisplayName("개선안이 없으면 whatIf 를 비운다 — 없다는 말은 화면 개선안 구획이 한 번만 한다")
 		void unavailable() {
 			ResultExplanation out = explain(honest());
 
 			assertThat(out.status()).isEqualTo(SummaryStatus.VERIFIED);
 			assertThat(out.whatIf()).isNull();
-			assertThat(out.notice()).contains("개선안은 아직 제공되지 않습니다");
+			// 같은 화면의 개선 방법 구획이 이미 알린다 (Spec 2026-09-26-ai-answer-polish 3).
+			assertThat(out.notice()).doesNotContain("개선안");
 			// 설명의 나머지는 그대로 나간다 (FR-AI-013).
 			assertThat(out.when()).contains("2026-11-14");
 			assertThat(out.howMuch()).contains("1,240,000원");
@@ -678,10 +719,9 @@ class ResultExplanationServiceTest {
 			assertThat(out.why()).containsExactly(cause);
 			// 채워지면 **원인** 미연동 안내가 사라져야 한다.
 			//
-			// notice 가 null 인지로 보지 않는다 — S15P21A308-420 이 개선안 미연동 안내를
-			// 같은 자리에 추가했고, 이 픽스처에는 개선안이 없어 그쪽 문구는 남는다.
-			// 두 구획은 서로 독립이므로 원인 쪽만 확인한다.
-			assertThat(out.notice()).doesNotContain("원인 분석은 아직 제공되지 않습니다");
+			// 개선안이 없다는 말은 notice 에 싣지 않으므로(화면 개선안 구획이 알린다 —
+			// Spec 2026-09-26-ai-answer-polish 3) 남는 안내가 없다.
+			assertThat(out.notice()).isNull();
 		}
 
 		@Test

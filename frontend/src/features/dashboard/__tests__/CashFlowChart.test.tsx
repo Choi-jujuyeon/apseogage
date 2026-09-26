@@ -7,7 +7,9 @@ import { demoDashboard } from '../sample'
 afterEach(cleanup)
 
 describe('순현금흐름 막대의 0원 경계', () => {
-  it('점과 막대의 만원 라벨도 1원 단위 금액을 보존한다', async () => {
+  // 소수 만원("177.3461")은 읽을 수 없어 만원 정수로 반올림한다 (2026-09-26 운영 화면 정리).
+  // 원 단위 정확값은 월 버튼 상세와 "월별 수치를 표로 보기" 에 그대로 있다.
+  it('점과 막대의 만원 라벨은 만원 정수로 반올림하고 정확한 금액은 표에 남긴다', async () => {
     const user = userEvent.setup()
     render(
       <CashFlowChart
@@ -26,9 +28,13 @@ describe('순현금흐름 막대의 0원 경계', () => {
     )
     const labels = () =>
       Array.from(screen.getByRole('img').querySelectorAll('text')).map((el) => el.textContent)
-    expect(labels()).toEqual(expect.arrayContaining(['1.5001', '0.0001', '-0.0001', '2.5001']))
+    expect(labels()).toEqual(expect.arrayContaining(['2', '0', '3']))
+    expect(labels().filter((text) => text?.includes('.'))).toEqual([])
     await user.click(screen.getByRole('button', { name: '전망 보기' }))
-    expect(labels()).toEqual(expect.arrayContaining(['1.5001', '0.0001', '-0.0001']))
+    expect(labels()).toEqual(expect.arrayContaining(['2', '0']))
+    expect(labels().filter((text) => text?.includes('.'))).toEqual([])
+    // 정확한 원 단위는 표에 남는다.
+    expect(screen.getByText('+15,001원')).toBeInTheDocument()
   })
 
   it('예상 순현금흐름 최저 월을 월 버튼의 접근 가능한 이름으로 전달한다', () => {

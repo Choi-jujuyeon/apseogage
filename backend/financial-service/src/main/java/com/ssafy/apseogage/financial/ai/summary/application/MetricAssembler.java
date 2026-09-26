@@ -44,14 +44,18 @@ public class MetricAssembler {
 		money(payload, "cashOut", "CASH_OUT", "현금 유출", from, to, metrics);
 		money(payload, "netCashFlow", "NET_CASH_FLOW", "순현금흐름", from, to, metrics);
 		money(payload, "currentCashBalance", "CURRENT_CASH_BALANCE", "현재 현금 잔액", from, to, metrics);
-		money(payload, "sales", "SALES", "매출", from, to, metrics);
+		// 통장에 매출로 분류돼 들어온 돈이다. POS 매출이 아니다 — "매출" 이라 부르면 사장님이
+		// POS 매출로 읽는다 (Spec 2026-09-26-ai-answer-polish 5). 코드는 그대로 둔다.
+		money(payload, "sales", "SALES", "가게 입금(통장 기준)", from, to, metrics);
 		money(payload, "materialCost", "MATERIAL_COST", "재료비", from, to, metrics);
 
 		Object ratio = payload.get("materialCostRatio");
 		if (ratio instanceof Number n) {
 			metrics.add(SummaryMetric.percent(
-					"MATERIAL_COST_RATIO", "재료비 비중", n.doubleValue(), from, to));
+					"MATERIAL_COST_RATIO", "가게 입금 대비 재료비 비중", n.doubleValue(), from, to));
 		}
+
+		yearAverageComparison(payload, month, metrics);
 
 		// 요약이 다루지 못한 범위도 지표다. AI 가 "미분류 거래 3건" 이라고 쓰면
 		// 그 숫자도 검증돼야 하므로 metrics 에 있어야 한다 (Spec 설계 5).
@@ -112,6 +116,37 @@ public class MetricAssembler {
 			metrics.add(SummaryMetric.days("DATA_COVERAGE_DAYS", "데이터 보유 일수", n.longValue(), from, to));
 		}
 		return List.copyOf(metrics);
+	}
+
+	/**
+	 * 이번 달과 최근 1년 월평균의 비교 (Spec 2026-09-26-ai-answer-polish 5).
+	 *
+	 * <p>차이는 {@code TwinReadTool} 이 이미 냈다. 여기서는 <b>부호를 라벨로 옮기고 값은
+	 * 크기만 싣는다.</b> 부호째 주면 모델이 "1,000,000원 적어요" 처럼 부호 없이 옮겨
+	 * 교차검증에서 폐기된다 — 문장이 말하는 방향과 값의 부호가 늘 같아지게 한다.
+	 * 차이가 0이면 싣지 않는다.
+	 */
+	private static void yearAverageComparison(
+			Map<String, Object> payload, YearMonth month, List<SummaryMetric> sink) {
+
+		if (!(payload.get("averageFromMonth") instanceof String a)
+				|| !(payload.get("averageToMonth") instanceof String b)) {
+			return;
+		}
+		LocalDate avgFrom = YearMonth.parse(a).atDay(1);
+		LocalDate avgTo = YearMonth.parse(b).atEndOfMonth();
+		money(payload, "monthlyAverageNetCashFlow", "MONTHLY_AVERAGE_NET_CASH_FLOW",
+				"최근 1년 월평균 순현금흐름", avgFrom, avgTo, sink);
+
+		if (payload.get("netCashFlowVsAverage") instanceof Number n && n.longValue() != 0) {
+			long gap = n.longValue();
+			String inProgress = Boolean.TRUE.equals(payload.get("monthInProgress"))
+					? "(이번 달은 아직 진행 중)" : "";
+			sink.add(SummaryMetric.money("NET_CASH_FLOW_VS_YEAR_AVERAGE",
+					"%d월 순현금흐름이 최근 1년 월평균보다 %s 남은 금액%s".formatted(
+							month.getMonthValue(), gap > 0 ? "더" : "덜", inProgress),
+					Math.absExact(gap), month.atDay(1), month.atEndOfMonth()));
+		}
 	}
 
 	/**

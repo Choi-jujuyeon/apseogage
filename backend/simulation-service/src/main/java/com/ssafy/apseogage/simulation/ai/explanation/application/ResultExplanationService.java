@@ -74,15 +74,6 @@ public class ResultExplanationService {
 	private static final String CAUSES_UNAVAILABLE_NOTICE =
 			"원인 분석은 아직 제공되지 않습니다.";
 
-	/**
-	 * 개선안 미연동 안내 ({@code S15P21A308-420}).
-	 *
-	 * <p>{@code FR-SIM-022} — 구획을 지우지 않고 비어 있는 이유를 남긴다. 개선안이 없는
-	 * 것은 정상인 경우가 여럿이다 (BASELINE·최적화 미실행·관점 불일치).
-	 */
-	private static final String SUGGESTION_UNAVAILABLE_NOTICE =
-			"개선안은 아직 제공되지 않습니다.";
-
 	private final ResultFactsPort facts;
 	private final ExplanationFacts assembler;
 	private final SummaryVerifier verifier;
@@ -263,14 +254,15 @@ public class ResultExplanationService {
 	 *
 	 * <p>설명이 정상이어도 원인이 비어 있으면 그 사실을 알려야 한다 —
 	 * 사용자가 "원인이 없는 결과" 로 오해하면 안 된다 ({@code FR-SIM-022}).
+	 *
+	 * <p><b>개선안이 없다는 말은 여기 싣지 않는다.</b> 결과 화면의 개선 방법 구획이 그
+	 * 자리에서 이미 알린다({@code FR-SIM-022} 의 "원래 위치"). 여기서도 말하면 같은 화면에
+	 * 두 번 나왔다 (Spec 2026-09-26-ai-answer-polish 3). {@code whatIf} 는 여전히 비운다.
 	 */
 	private static String noticeFor(ResultFacts found, String base) {
 		String notice = base;
 		if (found.causesUnavailable()) {
 			notice = append(notice, CAUSES_UNAVAILABLE_NOTICE);
-		}
-		if (found.suggestionUnavailable()) {
-			notice = append(notice, SUGGESTION_UNAVAILABLE_NOTICE);
 		}
 		return notice;
 	}

@@ -155,20 +155,56 @@ public class EphemeralPlanPreview {
 	 */
 	public Result compute(CardStorageService.Scope scope, long twinVersion, String presetId, String title,
 			Shape shape, long amount, YearMonth startMonth, Integer durationMonths, String requestId) {
+		return compute(snapshot(scope, twinVersion, requestId), presetId, title, shape, amount, startMonth,
+				durationMonths);
+	}
 
+	/**
+	 * 한 질문이 여러 번 계산할 때 공유하는 Twin 입력 (Spec 2026-09-26-chat-explore-tools §A·§B).
+	 * 한 번 읽어 두고 {@link #compute(Snapshot, String, String, Shape, long, YearMonth, Integer)} 에 넘긴다 —
+	 * 후보마다 Twin 을 다시 읽지 않는다 (CLAUDE.md §6).
+	 *
+	 * @param failure 읽지 못했으면 그 사유({@code TWIN_NOT_READY}/{@code NOT_COMPUTABLE}), 읽었으면 {@code null}
+	 */
+	public record Snapshot(Status failure, long twinVersion, Long reserve,
+			TwinSnapshotPort.ProjectionInputs projections) {
+
+		/** 계산 기간 첫 달. 읽지 못했으면 {@code null}. */
+		public YearMonth baseMonth() {
+			return projections == null ? null : YearMonth.from(projections.monthly().baseDate());
+		}
+	}
+
+	/**
+	 * Twin 입력과 최소 유지 잔액을 한 번 읽는다.
+	 *
+	 * @throws TwinSnapshotPort.TwinUnavailableException Financial 연결 불가 — 재시도 가능
+	 */
+	public Snapshot snapshot(CardStorageService.Scope scope, long twinVersion, String requestId) {
 		Long reserve = frozenReserve(scope, twinVersion);
-		TwinSnapshotPort.ProjectionInputs projections;
 		try {
-			projections = twins.fetchProjectionInputs(scope.businessId(), scope.storeId(), twinVersion,
-					Money.of(reserve == null ? 0L : reserve), requestId, scope.userId());
+			return new Snapshot(null, twinVersion, reserve, twins.fetchProjectionInputs(scope.businessId(),
+					scope.storeId(), twinVersion, Money.of(reserve == null ? 0L : reserve), requestId, scope.userId()));
 		} catch (TwinSnapshotPort.TwinNotFoundException notFound) {
-			return Result.of(Status.TWIN_NOT_READY, null, twinVersion);
+			return new Snapshot(Status.TWIN_NOT_READY, twinVersion, reserve, null);
 		} catch (IllegalArgumentException malformed) {
 			log.warn("Twin 입력을 가정 계산에 쓸 수 없다 twinVersion={} message={}", twinVersion, malformed.getMessage());
-			return Result.of(Status.NOT_COMPUTABLE, null, twinVersion);
+			return new Snapshot(Status.NOT_COMPUTABLE, twinVersion, reserve, null);
 		}
+	}
 
-		YearMonth baseMonth = YearMonth.from(projections.monthly().baseDate());
+	/** 이미 읽은 Snapshot 위에서 카드 한 장을 계산한다. Twin 을 읽지 않는다. */
+	public Result compute(Snapshot snapshot, String presetId, String title, Shape shape, long amount,
+			YearMonth startMonth, Integer durationMonths) {
+
+		long twinVersion = snapshot.twinVersion();
+		if (snapshot.failure() != null) {
+			return Result.of(snapshot.failure(), null, twinVersion);
+		}
+		Long reserve = snapshot.reserve();
+		TwinSnapshotPort.ProjectionInputs projections = snapshot.projections();
+
+		YearMonth baseMonth = snapshot.baseMonth();
 		YearMonth lastMonth = baseMonth.plusMonths(HORIZON_MONTHS - 1);
 		if (startMonth.isBefore(baseMonth) || startMonth.isAfter(lastMonth)) {
 			return Result.of(Status.OUT_OF_RANGE, baseMonth, twinVersion);

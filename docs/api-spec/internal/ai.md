@@ -136,6 +136,17 @@ POST /internal/ai/tool-plans
 > [!IMPORTANT]
 > **AI가 채운 금액·달·기간은 그대로 Engine 입력이 되지 않는다** (FR-SIM-014). Simulation의 `WhatIfDraftGuard`가 실행 전에 사장님 말(이번 질문 + 앞선 사용자 턴)에 그 값이 있는지 대조하고, 없으면 지운다. 지워진 값이 있으면 Tool은 계산하지 않고 `NEEDS_INPUT`을 돌려주고, 챗봇이 서버 문장으로 되묻는다. 빈 값·선언되지 않은 파라미터도 같은 자리에서 지운다 — 남기면 Validator가 질문 전체를 `400`으로 거절한다.
 
+#### `WHAT_IF_BEST_START` · `WHAT_IF_LIMIT` — 서버가 여러 번 계산해 찾는 가정 질문 (Spec `2026-09-26-chat-explore-tools`)
+
+파라미터 이름·뜻·가드는 `WHAT_IF_SIMULATE`와 같다(같은 6개를 선언한다). 다른 점은 **서버가 찾는 값 하나를 AI가 넣지 않는다**는 것뿐이다 — 넣어도 Tool이 쓰지 않는다. 프롬프트 규칙 7-1이 고르는 기준을 정한다.
+
+| code | 고르는 질문 | 넣지 않는 값 | 되묻는 경우 |
+|---|---|---|---|
+| `WHAT_IF_BEST_START` | "언제 하는 게 제일 좋아/안전해?", "몇 월에(부터) 하는 게 나아?" | `startMonth` | 금액을 말하지 않음 |
+| `WHAT_IF_LIMIT` | "얼마까지 늘려도 괜찮아?", "최대 얼마까지 써도 돼?" | `amount` | 무엇에 쓰는 돈인지 모름 (특정되지 않으면 `title`="매달 더 쓰는 돈", `flow`=`MONTHLY_EXPENSE`) |
+
+시작 달과 금액을 다 말한 "~하면?"은 `WHAT_IF_SIMULATE`다. 문장 생성(`AI-I02`)은 지표 접두어(`BEST_START_*` / `LIMIT_*`)를 보고 전용 지시를 붙인다 — 시작 달 비교는 **비교 결과로만** 말하고 권하지 않는다(FR-AI-009).
+
 ### 3. 오류
 
 | HTTP | code | 조건 |
@@ -286,12 +297,16 @@ Engine 근거가 없으면 만들 수 없다 (아래 §3 "예측값을 만들지
 > | 지표 코드 | 뜻 |
 > |---|---|
 > | `WHAT_IF_AMOUNT` | 사장님이 말한 카드 금액 |
-> | `WHAT_IF_PLAN_MIN_BALANCE` · `WHAT_IF_BASELINE_MIN_BALANCE` | 이 계획 / 지금 그대로의 가장 낮은 월말 잔액 |
+> | `WHAT_IF_PLAN_MIN_BALANCE` | 이 계획을 **시작한 뒤** 가장 빠듯한 달의 월말 잔액. 기간·라벨이 그 달이다 (Spec `2026-09-26-ai-answer-polish` 4) |
+> | `WHAT_IF_BASELINE_SAME_MONTH_BALANCE` · `WHAT_IF_TIGHTEST_MONTH_GAP` | 같은 달 지금 그대로의 월말 잔액과, 그 차이의 크기(방향은 `label`). 월별 값이 없으면 둘 다 없다 |
+> | `WHAT_IF_BASELINE_MIN_BALANCE` | 지금 그대로의 12개월 중 가장 낮은 월말 잔액 |
 > | `WHAT_IF_PLAN_ENDING_BALANCE` · `WHAT_IF_BASELINE_ENDING_BALANCE` | 1년 뒤(마지막 달) 월말 잔액 |
 > | `WHAT_IF_ENDING_GAP` | 1년 뒤 차이의 크기. 방향은 `label`에 있다 |
-> | `WHAT_IF_RESERVE` · `WHAT_IF_RESERVE_MARGIN` | 최소 유지 잔액과, 가장 낮은 달의 여유/부족 크기. 최소 유지 잔액을 모르면 둘 다 없다 |
+> | `WHAT_IF_RESERVE` · `WHAT_IF_RESERVE_MARGIN` | 최소 유지 잔액과, 계획 시작 뒤 가장 빠듯한 달의 여유/부족 크기. 최소 유지 잔액을 모르면 둘 다 없다 |
 >
-> 시점: `WHAT_IF_START_MONTH` · `WHAT_IF_PLAN_MIN_MONTH` · `WHAT_IF_BASELINE_MIN_MONTH` · `WHAT_IF_PLAN_FIRST_CASH_GAP` · `WHAT_IF_PLAN_FIRST_RESERVE_BREACH` (각 달의 1일).
+> 시점: `WHAT_IF_START_MONTH` · `WHAT_IF_PLAN_MIN_MONTH`(계획 시작 뒤) · `WHAT_IF_BASELINE_MIN_MONTH` · `WHAT_IF_PLAN_FIRST_CASH_GAP` · `WHAT_IF_PLAN_FIRST_RESERVE_BREACH` (각 달의 1일).
+>
+> 지시는 headline 을 **완결된 한 문장**(계획 시작 뒤 가장 빠듯한 달과 그 달 월말 잔액)으로, body 는 headline 을 되풀이하지 않게 한다 — 소비자는 둘을 이어 `answer` 하나로 내보낸다.
 
 ### 4. 소비자의 교차검증 (참고)
 

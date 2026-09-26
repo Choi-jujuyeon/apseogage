@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.ToLongFunction;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -34,6 +36,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class TwinReadTool implements ReadOnlyTool {
+
+	private static final Logger log = LoggerFactory.getLogger(TwinReadTool.class);
 
 	/** 전 구간 KST 다 (컬럼 TIMESTAMPTZ / PostgreSQL / JVM / 컨테이너가 일치). */
 	private static final ZoneId KST = ZoneId.of("Asia/Seoul");
@@ -335,7 +339,45 @@ public class TwinReadTool implements ReadOnlyTool {
 		// 요약이 다루지 못한 범위. 감추면 요약이 거짓이 된다 (Spec 설계 5).
 		payload.put("unclassifiedTransactionCount", version.unclassifiedCount());
 		payload.put("unmatchedSettlementCount", version.unmatchedCount());
+		compareWithYearAverage(payload, version, month, cashIn - cashOut);
 		return payload;
+	}
+
+	/**
+	 * 이번 달 순현금흐름을 최근 1년 월평균과 견준다 (Spec 2026-09-26-ai-answer-polish 5).
+	 *
+	 * <p><b>차이를 여기서 낸다.</b> 모델에게 두 값을 주고 빼라고 하면 AI 가 금융 숫자를
+	 * 계산하게 된다 (CLAUDE.md §7). 월평균은 요약 리포트 화면과 같은 동결 진단 값이다.
+	 *
+	 * <p>진행 중인 달이면 그렇다고 표시한다 — 완결 월 평균과 덜 끝난 달을 견주는 것이라
+	 * 사장님이 그 사실을 알아야 한다.
+	 *
+	 * <p>비교는 덧붙이는 정보다. 동결 진단을 읽지 못해도 월 요약 자체는 막지 않는다.
+	 */
+	private void compareWithYearAverage(
+			Map<String, Object> payload, VersionRow version, YearMonth month, long netCashFlow) {
+
+		Optional<BaselineProjection.Diagnostic> diagnostic;
+		try {
+			diagnostic = baselines.find(version.twinVersionId()).map(BaselineProjection::diagnostic);
+		} catch (RuntimeException e) {
+			log.warn("월 요약 1년 평균 비교 생략 — 동결 진단을 읽지 못했다. twinVersion={} cause={}",
+					version.versionNo(), e.getClass().getSimpleName());
+			return;
+		}
+		diagnostic
+				.filter(d -> d != null && d.monthlyAverageNetCashFlow() != null
+						&& !d.completedComparisonMonths().isEmpty())
+				.ifPresent(d -> {
+					List<BaselineProjection.ActualMonth> window = d.completedComparisonMonths();
+					payload.put("averageFromMonth", window.getFirst().month());
+					payload.put("averageToMonth", window.getLast().month());
+					payload.put("monthlyAverageNetCashFlow", d.monthlyAverageNetCashFlow());
+					payload.put("netCashFlowVsAverage",
+							Math.subtractExact(netCashFlow, d.monthlyAverageNetCashFlow()));
+					payload.put("monthInProgress",
+							month.equals(YearMonth.from(version.asOfAt().atZoneSameInstant(KST))));
+				});
 	}
 
 	/** 소수점 첫째 자리 백분율. 금액이 아니므로 정수 규칙에 걸리지 않는다. */

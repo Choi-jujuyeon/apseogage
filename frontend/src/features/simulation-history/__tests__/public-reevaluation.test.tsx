@@ -78,8 +78,25 @@ it('renders unknown completion and amount without calling a past scheduled month
   render(
     <HistoryScreen businessId={data.businessId} storeId={data.storeId} load={async () => data} />,
   )
-  expect((await screen.findAllByText('완료 여부 미확인')).length).toBeGreaterThan(0)
+  // 완료 사실이 없으면 일정 그대로(예정·반복) 부르고, 모르는 금액은 자리표시 없이 뺀다.
+  const bars = await screen.findAllByRole('button', { name: /년 \d+월 .+ · (예정|반복)$/ })
+  expect(bars.length).toBeGreaterThan(0)
+  for (const bar of bars) expect(bar.getAttribute('aria-label')).not.toContain('—')
+  expect(screen.queryByText('완료 여부 미확인')).not.toBeInTheDocument()
   expect(screen.queryByText('실행함')).not.toBeInTheDocument()
+})
+it('rounds live amounts to whole 만원 and keeps the exact won in the title', async () => {
+  const data = structuredClone(demoHistory)
+  data.isSample = false
+  data.plans = [data.plans.find((p) => p.saved && p.latest)!]
+  data.plans[0]!.saved!.minimumBalance = 30_819_966
+  data.plans[0]!.latest!.minimumBalance = 36_717_161
+  render(
+    <HistoryScreen businessId={data.businessId} storeId={data.storeId} load={async () => data} />,
+  )
+  expect((await screen.findAllByTitle('30,819,966원'))[0]).toHaveTextContent(/^3,082만원$/)
+  expect(screen.getAllByTitle('36,717,161원')[0]).toHaveTextContent(/^3,672만원$/)
+  expect(screen.queryByText(/\d\.\d+만원/)).not.toBeInTheDocument()
 })
 it('shows unavailable time instead of epoch when a latest evaluation has no timestamp', async () => {
   const data = structuredClone(demoHistory)

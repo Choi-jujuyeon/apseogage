@@ -189,6 +189,16 @@ it('reads SIM-02 independently of AI failures and renders stored cash metrics wi
   expect(call[0]).toBe(`/api/v1/businesses/biz_real/stores/str_real/simulation-results/${id}`)
   expect(new Headers(call[1]?.headers).get('Authorization')).toBe('Bearer result-token')
 })
+it('labels card impacts in plain words and says "no better placement" once (Spec 2026-09-26 3)', async () => {
+  stub(async () => Response.json({ ...report, improvementSuggestions: [] }))
+  show()
+  expect(await screen.findByText('카드마다 1년 동안 통장에 주는 영향이에요.')).toBeVisible()
+  expect(screen.getByText('이 카드로 달라지는 돈')).toBeVisible()
+  expect(screen.queryByText('저장된 결과의 기여 금액')).not.toBeInTheDocument()
+  expect(screen.queryByText('같은 저장 결과의 카드·요인별 기여 금액이에요.')).not.toBeInTheDocument()
+  expect(screen.getAllByText('지금은 더 나은 배치를 찾지 못했어요.')).toHaveLength(1)
+  expect(screen.queryByText(/개선안이 아직/)).not.toBeInTheDocument()
+})
 it.each([
   [{ monthStartBalance: 5_600_000, actualCashIn: 2_600_001, actualCashOut: 1_900_000 }, '6,300,001원'],
   [{ monthStartBalance: -100_000, actualCashIn: 10_001, actualCashOut: 20_000 }, '-109,999원'],

@@ -33,6 +33,16 @@ public class DiagnosticsSummaryCache {
 
 	private static final Logger log = LoggerFactory.getLogger(DiagnosticsSummaryCache.class);
 
+	/**
+	 * 요약 문장 형식 버전. <b>프롬프트·지표를 바꿔 문장 모양이 달라지면 올린다.</b>
+	 *
+	 * <p>키에 Twin 버전만 있으면 프롬프트를 고쳐도 같은 Twin 동안 옛 문장이 계속 나간다
+	 * (Spec 2026-09-26-ai-answer-polish 5). 표시를 {@code response_json} 안의 별도 키로 두고
+	 * 읽을 때 떼어 낸다 — 테이블·응답 계약을 바꾸지 않는다. 표시가 다른 행은 미스이고,
+	 * 새로 만든 요약이 같은 키로 덮는다.
+	 */
+	static final String SUMMARY_FORMAT = "2026-09-26";
+
 	private final JdbcClient jdbc;
 	private final ObjectMapper mapper;
 
@@ -46,13 +56,15 @@ public class DiagnosticsSummaryCache {
 			long businessId, long storeId, long twinVersion, SummaryPeriod period, YearMonth month) {
 		try {
 			return jdbc.sql("""
-							SELECT response_json::text FROM financial.diagnostics_summary_cache
+							SELECT (response_json - 'summaryFormat')::text FROM financial.diagnostics_summary_cache
 							 WHERE business_id = :business AND store_id = :store
 							   AND twin_version_no = :version AND period = :period
 							   AND summary_month IS NOT DISTINCT FROM CAST(:month AS VARCHAR)
+							   AND response_json ->> 'summaryFormat' = :format
 							""")
 					.param("business", businessId).param("store", storeId).param("version", twinVersion)
 					.param("period", period.name()).param("month", month == null ? null : month.toString())
+					.param("format", SUMMARY_FORMAT)
 					.query(String.class).optional()
 					.map(json -> mapper.readValue(json, DiagnosticsSummaryResponse.class));
 		} catch (RuntimeException e) {
@@ -83,13 +95,15 @@ public class DiagnosticsSummaryCache {
 			jdbc.sql("""
 							INSERT INTO financial.diagnostics_summary_cache
 							  (business_id, store_id, twin_version_no, period, summary_month, response_json)
-							VALUES (:business, :store, :version, :period, :month, CAST(:json AS JSONB))
+							VALUES (:business, :store, :version, :period, :month,
+							        CAST(:json AS JSONB) || jsonb_build_object('summaryFormat', CAST(:format AS TEXT)))
 							ON CONFLICT ON CONSTRAINT diagnostics_summary_cache_key
 							DO UPDATE SET response_json = EXCLUDED.response_json, created_at = CURRENT_TIMESTAMP
 							""")
 					.param("business", businessId).param("store", storeId).param("version", twinVersion)
 					.param("period", period.name()).param("month", month == null ? null : month.toString())
 					.param("json", mapper.writeValueAsString(response))
+					.param("format", SUMMARY_FORMAT)
 					.update();
 		} catch (RuntimeException e) {
 			log.warn("진단 요약 캐시 쓰기 실패. 다음 요청이 다시 만든다. cause={}", e.getClass().getSimpleName());

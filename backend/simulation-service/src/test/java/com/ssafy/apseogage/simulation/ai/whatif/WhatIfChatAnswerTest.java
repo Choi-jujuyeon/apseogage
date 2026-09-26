@@ -192,7 +192,14 @@ class WhatIfChatAnswerTest {
 		assertThat(answer.chart().reserve()).isEqualTo(500_000L);
 
 		// 지표도 Engine 값이다.
-		assertThat(metric(answer, "WHAT_IF_PLAN_MIN_BALANCE")).isEqualTo(direct.planRisk().minimumBalance());
+		// 가장 빠듯한 달은 계획 시작(2026-05) 뒤의 Engine 월말 잔액 중 최저다 (Spec 2026-09-26-ai-answer-polish 4).
+		long planMinAfterStart = Long.MAX_VALUE;
+		for (int i = 0; i < direct.months().size(); i++) {
+			if (!direct.months().get(i).isBefore(YearMonth.of(2026, 5))) {
+				planMinAfterStart = Math.min(planMinAfterStart, direct.plan().get(i));
+			}
+		}
+		assertThat(metric(answer, "WHAT_IF_PLAN_MIN_BALANCE")).isEqualTo(planMinAfterStart);
 		assertThat(metric(answer, "WHAT_IF_ENDING_GAP"))
 				.isEqualTo(direct.baselineRisk().endingBalance() - direct.planRisk().endingBalance());
 		assertThat(metric(answer, "WHAT_IF_RESERVE")).isEqualTo(500_000L);
