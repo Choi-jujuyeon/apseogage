@@ -859,10 +859,11 @@ const LFASSET = A;
     const SALES = live ? [] : prototypeWindow.SALES_M;
     const goalUnavailable = live && mode !== 'MAX_REVENUE' && live.goals?.length !== 12;
     const keepMode = mode !== 'MAX_REVENUE' && (!live || live.goals?.length === 12);
-    /* live 목표(V8)는 그 달 순현금흐름 × 비율이라 월말 잔액 막대와 축이 다르다 — 잔액과 비교하지 않고
-       엔진이 판정한 shortfall 로 미달 달을 센다. 결과 화면의 goalEvaluation 과 같은 판정이다 (BR-046).
-       live 의 TGT 는 0원선(마이너스만 막기)만 남긴다. */
-    const TGT = live ? live.monthly.map(() => 0) : SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
+    /* BR-046의 순현금흐름 목표를 월초 잔액에 더해 잔액 축에 표시한다.
+       미달 판정은 결과 화면과 동일하게 엔진 shortfall을 사용한다. */
+    const TGT = live ? live.monthly.map(row => keepMode
+      ? (row.endingBalance - row.netCashFlow + live.goals.find(goal => goal.month === row.month).targetBalance) / 10000
+      : 0) : SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
     const GOAL_SHORT = live && keepMode ? live.monthly.map(row => (live.goals.find(goal => goal.month === row.month)?.shortfall ?? 0) > 0) : null;
     const below = (v, m) => (GOAL_SHORT ? GOAL_SHORT[m] : v < TGT[m]);
     /* live 목표는 기본 예상(기준) 순현금흐름 × 비율 (BR-046). 오프라인 샘플은 매출 기준 그림을 그대로 쓴다. */
@@ -1094,8 +1095,8 @@ const LFASSET = A;
     const lowM = curve.indexOf(low);
     const breaks = curve.filter(below).length;
     /* 0을 기준으로 위아래로 그립니다 — 마이너스 달이 아래로 내려가게 */
-    const chTop = Math.max(...curve, FLOOR, 0) * 1.14;
-    const chBot = Math.min(...curve, 0) * 1.14;
+    const chTop = Math.max(...curve, ...TGT, FLOOR, 0) * 1.14;
+    const chBot = Math.min(...curve, ...TGT, 0) * 1.14;
     const chSpan = (chTop - chBot) || 1;
     const H_CH = 152;
     const zeroY = ((chTop - 0) / chSpan) * H_CH;
@@ -1486,7 +1487,7 @@ const LFASSET = A;
               <span className="preview-balance-heading" style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6 }}>
                 <span style={{ font: '700 17px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>달마다 통장에 남는 돈</span>
                 <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.' : keepMode ? (live ? '빨간 막대는 그 달 순현금흐름이 ' + GOAL_RULE + ' 목표에 못 미친 달이에요.' : '점선은 그 달에 남기려는 돈이에요.') : null}
+                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.' : keepMode ? (live ? '점선은 목표를 지켰을 때의 잔액이에요. 빨강은 목표 미달 또는 마이너스예요.' : '점선은 그 달에 남기려는 돈이에요.') : '마이너스가 되면 빨갛게 표시돼요.'}
                 </span>
                 <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>단위: 만원</span>
               </span>
@@ -1507,15 +1508,18 @@ const LFASSET = A;
                     const neg = v < 0;
                     const h = Math.max(3, (Math.abs(v) / chSpan) * H_CH);
                     const tgtY = ((chTop - TGT[k]) / chSpan) * H_CH;
+                    const shortfall = keepMode ? (live ? live.goals.find(goal => goal.month === WHEN_MONTHS[k])?.shortfall : Math.max(0, Math.round((TGT[k] - v) * 10000))) : 0;
+                    const meaning = neg ? '마이너스 잔액' : shortfall > 0 ? '목표보다 ' + shortfall.toLocaleString('ko-KR') + '원 부족' : keepMode ? '목표 달성' : '잔액 유지';
+                    const barLabel = monthText(WHEN_MONTHS[k], k) + ' · 예상 잔액 ' + Math.round(v * 10000).toLocaleString('ko-KR') + '원 · ' + meaning;
                     return (
                       <span key={k} style={{ position: 'relative', height: '100%', padding: '0 4px', boxSizing: 'border-box' }}>
-                        {keepMode && !live ? (
-                          <span aria-hidden="true" style={{
-                            position: 'absolute', left: 1, right: 1, top: tgtY,
+                        {keepMode ? (
+                          <span title={monthText(WHEN_MONTHS[k], k) + ' 목표 잔액 ' + Math.round(TGT[k] * 10000).toLocaleString('ko-KR') + '원'} style={{
+                            position: 'absolute', left: 1, right: 1, top: tgtY, zIndex: 1,
                             borderTop: '1px dashed ' + (bad ? '#D92D20' : 'var(--line-strong)')
                           }} />
                         ) : null}
-                        <span style={{
+                        <span role="img" aria-label={barLabel} title={barLabel} style={{
                           position: 'absolute', left: 4, right: 4,
                           top: neg ? zeroY : zeroY - h, height: h,
                           borderRadius: neg ? '0 0 8px 8px' : '8px 8px 0 0',
