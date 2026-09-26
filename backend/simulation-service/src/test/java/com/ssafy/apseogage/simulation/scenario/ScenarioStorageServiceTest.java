@@ -284,7 +284,7 @@ class ScenarioStorageServiceTest {
         assertThat(service.read(SCOPE,"scn_storage").evaluations()).hasSize(1);
         var client=JdbcClient.create(context.getBean(DataSource.class));
         var scenarioTool=new ScenarioReadTool(client);
-        var resultTool=new SimulationResultReadTool(client);
+        var resultTool=new SimulationResultReadTool(client,org.mockito.Mockito.mock(com.ssafy.apseogage.simulation.card.application.CurrentTwinPlanRecompute.class));
         var ai=new AiRequestContext(7,77,42,1L,new ToolBasis(140,1L),false,null);
         var explanation=new ResultExplanationReader(client,JsonMapper.builder().build(),new JdbcOptimizationRunRepository(context.getBean(DataSource.class)));
         var originalFacts=explanation.find(77,42,"res_storage");

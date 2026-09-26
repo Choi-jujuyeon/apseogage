@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityCode;
 import com.ssafy.apseogage.simulation.ai.toolgateway.domain.CapabilityStatus;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolBasis;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolCode;
+import com.ssafy.apseogage.simulation.ai.toolgateway.domain.ToolResult;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -53,5 +57,70 @@ class FollowUpFilterTest {
 				available(CapabilityCode.values()));
 
 		assertThat(kept).containsExactly("매출은 얼마야?", "재료비는 얼마야?", "인건비는 얼마야?");
+	}
+
+	// ── 서버 템플릿 (Spec 2026-09-26-chat-accuracy-and-tone 4) ───────────────
+
+	private static ToolResult ok(ToolCode code, Map<String, Object> payload) {
+		return ToolResult.succeeded(code, payload, new ToolBasis(4L, 2L), 5L);
+	}
+
+	@Test
+	@DisplayName("가게 현황 답변 뒤 — 가정 계산 템플릿이 먼저, 걸러 낸 LLM 제안이 뒤, 최대 세 개")
+	void storeTemplatesFirst() {
+		List<String> out = FollowUpFilter.withTemplates(
+				List.of(ok(ToolCode.STORE_FINANCIAL_READ, Map.of("from", "2026-09-01"))),
+				available(CapabilityCode.values()),
+				List.of("매출은 어때요?", "재료비는 얼마야?"));
+
+		assertThat(out).containsExactly(
+				"12월부터 월 120만원으로 알바 한 명 뽑으면?", "매달 얼마까지 더 써도 괜찮아?", "매출은 어때요?");
+	}
+
+	@Test
+	@DisplayName("가정 계산을 쓸 수 없으면 가게 템플릿을 붙이지 않는다")
+	void storeTemplatesNeedWhatIf() {
+		List<String> out = FollowUpFilter.withTemplates(
+				List.of(ok(ToolCode.STORE_FINANCIAL_READ, Map.of("from", "2026-09-01"))),
+				available(CapabilityCode.STORE_FINANCIAL_READ), List.of("재료비는 얼마야?"));
+
+		assertThat(out).containsExactly("재료비는 얼마야?");
+	}
+
+	@Test
+	@DisplayName("알림 답변 뒤·상권 답변 뒤 템플릿")
+	void alertAndAreaTemplates() {
+		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.ALERT_READ, Map.of("alerts", List.of()))),
+				available(CapabilityCode.STORE_FINANCIAL_READ, CapabilityCode.ALERT_READ), List.of()))
+				.containsExactly("이번 달 남는 돈은 평소보다 어때?");
+		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.COMMERCIAL_AREA_READ, Map.of("storeCount", 3))),
+				available(CapabilityCode.STORE_FINANCIAL_READ, CapabilityCode.COMMERCIAL_AREA_READ), List.of()))
+				.containsExactly("우리 가게 올해 제일 잘 된 달은?");
+	}
+
+	@Test
+	@DisplayName("계획 답변 뒤 — 카드 제목이 있을 때만 그 제목으로")
+	void planTemplateUsesCardTitle() {
+		Map<String, Object> withTitle = new LinkedHashMap<>();
+		withTitle.put("resultId", "res_1");
+		withTitle.put("cardTitle", "알바 채용");
+		Map<String, Object> withoutTitle = new LinkedHashMap<>();
+		withoutTitle.put("resultId", "res_1");
+		withoutTitle.put("cardTitle", null);
+
+		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.SIMULATION_RESULT_READ, withTitle)),
+				available(CapabilityCode.values()), List.of()))
+				.containsExactly("알바 채용은 언제 시작하는 게 제일 좋아?");
+		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.SIMULATION_RESULT_READ, withoutTitle)),
+				available(CapabilityCode.values()), List.of()))
+				.isEmpty();
+	}
+
+	@Test
+	@DisplayName("실패한 조회로는 템플릿을 고르지 않는다")
+	void failedResultPicksNothing() {
+		assertThat(FollowUpFilter.withTemplates(List.of(ok(ToolCode.STORE_FINANCIAL_READ, Map.of())),
+				available(CapabilityCode.values()), List.of()))
+				.isEmpty();
 	}
 }

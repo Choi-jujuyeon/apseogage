@@ -158,6 +158,55 @@ class ChatMetricAssemblerDemoUpgradeTest {
 
 			assertThat(verifier.verify(draft, a.metrics(), a.timepoints()).passed()).isFalse();
 		}
+
+		@Test
+		@DisplayName("이전 분석 결과면 출처·한계에 기준 날짜를 밝히고 숫자는 그대로 쓴다 (Spec 2026-09-26-chat-accuracy-and-tone 2)")
+		void earlierAnalysisIsLabelled() {
+			Map<String, Object> current = payload("SAFE", 12);
+			Map<String, Object> earlier = payload("SAFE", 12);
+			earlier.put("previousAnalysis", true);
+			// 09:00 이전 UTC 시각 — KST 로 읽어야 9월 20일이다.
+			earlier.put("analyzedAt", OffsetDateTime.of(2026, 9, 19, 16, 0, 0, 0, ZoneOffset.UTC));
+			earlier.put("scenarioVersion", 3L);
+
+			ChatMetricAssembler.Assembled a = assembler.assemble(List.of(ok(ToolCode.SIMULATION_RESULT_READ, earlier)));
+			ChatMetricAssembler.Assembled same = assembler.assemble(List.of(ok(ToolCode.SIMULATION_RESULT_READ, current)));
+
+			assertThat(a.sources()).singleElement().satisfies(s -> {
+				assertThat(s.label()).isEqualTo("이전 분석(9월 20일) 기준 계획 결과");
+				assertThat(s.version()).as("결과의 계획 버전").isEqualTo(3L);
+			});
+			assertThat(a.limitations())
+					.containsExactly("이전 분석(9월 20일) 기준 계획 결과예요. 최근 자료로 다시 계산하면 달라질 수 있어요.");
+			assertThat(metric(a, "PLAN_TIGHTEST_MONTH_END_BALANCE").value())
+					.isEqualByComparingTo(BigDecimal.valueOf(21_034_500L));
+			assertThat(a.metrics()).as("숫자는 현재 결과와 같은 방식으로 그대로 옮긴다")
+					.isEqualTo(same.metrics());
+
+			assertThat(same.sources().get(0).label()).isEqualTo("계획 계산 결과");
+			assertThat(same.limitations()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("현재 Twin 으로 다시 계산한 결과면 출처·한계에 기준 날짜와 저장 안 함을 밝히고 숫자는 그대로 쓴다")
+		void recomputedPlanIsLabelled() {
+			Map<String, Object> current = payload("SAFE", 12);
+			Map<String, Object> recomputed = payload("SAFE", 12);
+			recomputed.put("recomputed", true);
+			recomputed.put("resultId", null);
+			recomputed.put("analyzedAt", LocalDate.of(2026, 9, 24));
+
+			ChatMetricAssembler.Assembled a = assembler.assemble(List.of(ok(ToolCode.SIMULATION_RESULT_READ, recomputed)));
+			ChatMetricAssembler.Assembled same = assembler.assemble(List.of(ok(ToolCode.SIMULATION_RESULT_READ, current)));
+
+			assertThat(a.sources()).singleElement().satisfies(s -> {
+				assertThat(s.label()).isEqualTo("최근 분석(9월 24일) 기준으로 다시 계산한 계획 결과 (저장 안 함)");
+				assertThat(s.referenceId()).as("저장한 결과가 없다 — 결과 화면 링크를 만들지 않는다").isNull();
+			});
+			assertThat(a.limitations())
+					.containsExactly("목표 계획의 카드를 최근 분석 기준으로 다시 계산했어요. 저장된 결과는 바뀌지 않아요.");
+			assertThat(a.metrics()).as("숫자는 저장 결과와 같은 방식으로 그대로 옮긴다").isEqualTo(same.metrics());
+		}
 	}
 
 	// ────────────────────────────────────────────────────────────

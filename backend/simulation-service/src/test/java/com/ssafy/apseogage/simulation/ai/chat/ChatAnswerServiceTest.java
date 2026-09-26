@@ -300,6 +300,27 @@ class ChatAnswerServiceTest {
 		}
 
 		@Test
+		@DisplayName("가게 현황 답변 뒤에는 서버 템플릿이 먼저 온다 (Spec 2026-09-26-chat-accuracy-and-tone 4)")
+		void storeAnswerGetsTemplatesFirst() {
+			ScriptedNarrator narrator = new ScriptedNarrator(new GeneratedSummary(
+					"8월 순현금흐름은 1,240,000원이에요.", List.of(), List.of(),
+					List.of("가게 매출은 어때요?")));
+			AiRequestContext base = context();
+			Map<CapabilityCode, CapabilityStatus> capabilities = new EnumMap<>(base.capabilities());
+			capabilities.put(CapabilityCode.WHAT_IF_SIMULATION, CapabilityStatus.AVAILABLE);
+			AiRequestContext withWhatIf = new AiRequestContext(USER_ID, BUSINESS_ID, STORE_ID, null,
+					ToolBasis.ofTwin(TWIN_VERSION), false, capabilities);
+
+			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ), narrator,
+					executorReturning(List.of(storeResult())))
+					.answer(withWhatIf, question(), ResponseBudget.start());
+
+			assertThat(answer.status()).isEqualTo(AnswerStatus.VERIFIED);
+			assertThat(answer.followUpQuestions()).containsExactly(
+					"12월부터 월 120만원으로 알바 한 명 뽑으면?", "매달 얼마까지 더 써도 괜찮아?", "가게 매출은 어때요?");
+		}
+
+		@Test
 		@DisplayName("출처가 함께 온다")
 		void carriesSources() {
 			ChatAnswer answer = service(planner(ToolCode.STORE_FINANCIAL_READ),

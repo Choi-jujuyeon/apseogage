@@ -13,6 +13,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,6 +89,12 @@ public class ChatMetricAssembler {
 			"거래가 아직 분류되지 않아 매출·재료비 같은 항목별 금액은 계산할 수 없습니다. "
 					+ "현금 유입·유출과 잔액은 분류와 무관하게 정확합니다.";
 
+	/** 이전 분석 기준 계획 결과의 한계 꼬리. 앞에 "이전 분석(M월 D일) 기준 계획 결과" 가 붙는다. */
+	static final String EARLIER_PLAN_RESULT = "예요. 최근 자료로 다시 계산하면 달라질 수 있어요.";
+
+	/** 계획 카드를 현재 Twin 으로 저장 없이 다시 계산한 결과의 한계. */
+	static final String RECOMPUTED_PLAN_RESULT = "목표 계획의 카드를 최근 분석 기준으로 다시 계산했어요. 저장된 결과는 바뀌지 않아요.";
+
 	/**
 	 * 성공한 Tool 결과만 모아 확정 수치를 만든다.
 	 *
@@ -129,8 +136,23 @@ public class ChatMetricAssembler {
 			} else if (result.toolCode() == ToolCode.SIMULATION_RESULT_READ) {
 				attribute(sourceIdsByMetric, planMetrics(result.payload()), sourceId, metrics);
 				timepoints.addAll(planTimepoints(result.payload()));
-				sources.add(AnswerSource.plan(sourceId, "계획 계산 결과",
-						text(result.payload().get("resultId")), result.basis().scenarioVersion()));
+				String planLabel = "계획 계산 결과";
+				if (Boolean.TRUE.equals(result.payload().get("recomputed"))) {
+					// 저장 결과가 없어 계획 카드를 지금 Twin 으로 저장 없이 다시 계산했다 (Spec 2026-09-26-chat-accuracy-and-tone 2).
+					LocalDate basis = date(result.payload().get("analyzedAt"));
+					planLabel = "최근 분석" + (basis == null ? "" : "(" + koreanDay(basis) + ")")
+							+ " 기준으로 다시 계산한 계획 결과 (저장 안 함)";
+					limitations.add(RECOMPUTED_PLAN_RESULT);
+				} else if (Boolean.TRUE.equals(result.payload().get("previousAnalysis"))) {
+					// 현재 자료 기준 결과가 없어 이전 분석 결과를 읽었다. 숫자는 그대로 두고 기준 시점을 밝힌다
+					// (Spec 2026-09-26-chat-accuracy-and-tone 2, FR-AI-014).
+					LocalDate analyzed = date(result.payload().get("analyzedAt"));
+					planLabel = "이전 분석" + (analyzed == null ? "" : "(" + koreanDay(analyzed) + ")") + " 기준 계획 결과";
+					limitations.add(planLabel + EARLIER_PLAN_RESULT);
+				}
+				Long resultVersion = number(result.payload().get("scenarioVersion"));
+				sources.add(AnswerSource.plan(sourceId, planLabel, text(result.payload().get("resultId")),
+						resultVersion != null ? resultVersion : result.basis().scenarioVersion()));
 			} else if (result.toolCode() == ToolCode.SCENARIO_READ) {
 				// 계획 자체에는 인용할 숫자가 없다. 출처로만 남긴다 —
 				// 답변이 "겨울 확장 계획 기준" 이라고 말할 수 있게 한다.
@@ -495,6 +517,151 @@ public class ChatMetricAssembler {
 			out.addAll(monthlyMetrics(month, from, to, timesOut));
 		}
 
+		// 순위·평균 대비는 서버가 고른다 (Spec 2026-09-26-chat-accuracy-and-tone 1·3). 월별 목록만 주면 모델이
+		// 최대·최소 달을 스스로 골랐고, 틀린 달을 말해도 그 달의 숫자가 지표에 있어 검증을 통과했다.
+		// 끝난 달인지는 Twin 기준 시점으로만 알 수 있다 — 모르면 만들지 않는다.
+		LocalDate asOf = date(payload.get("asOf"));
+		if (asOf != null) {
+			List<MonthRow> months = monthRows(payload);
+			out.addAll(monthRankings(months, from, to, asOf));
+			out.addAll(netVsAverage(months, from, to, asOf));
+		}
+
+		return out;
+	}
+
+	/** 월별 행과 그 달. 달 순서로 정렬해 쓴다. */
+	private record MonthRow(YearMonth month, Map<String, Object> row) {
+
+		Long value(String key) {
+			return number(row.get(key));
+		}
+	}
+
+	private static List<MonthRow> monthRows(Map<String, Object> payload) {
+		List<MonthRow> out = new ArrayList<>();
+		for (Map<String, Object> row : rows(payload.get("monthly"))) {
+			YearMonth month = yearMonth(row.get("month"));
+			if (month != null) {
+				out.add(new MonthRow(month, row));
+			}
+		}
+		out.sort(Comparator.comparing(MonthRow::month));
+		return out;
+	}
+
+	/** 끝난 달 — 조회 구간이 그 달 전체를 덮고 Twin 기준 시점의 달보다 앞선다. 상권 비교와 같은 규칙이다. */
+	private static boolean complete(YearMonth month, LocalDate from, LocalDate to, LocalDate asOf) {
+		return !month.atDay(1).isBefore(from) && !month.atEndOfMonth().isAfter(to)
+				&& YearMonth.from(asOf).isAfter(month);
+	}
+
+	/**
+	 * 조회 구간의 끝난 달 중 매출·순현금흐름이 가장 많은/적은 달 (Spec 2026-09-26-chat-accuracy-and-tone 1).
+	 *
+	 * <p>끝난 달이 2개 미만이면 만들지 않는다 — 고를 것이 없다. 진행 중인 달은 한 달 치가 아니라 넣지 않는다.
+	 * 매출은 모든 끝난 달에 POS 매출이 있으면 POS 기준, 아니면 입금 기준이다 — 두 기준을 섞어 견주지 않는다.
+	 * 같은 값이면 이른 달이다. 기간을 그 달로 두어 문장이 달을 말하면 교차검증이 인정한다.
+	 */
+	private static List<SummaryMetric> monthRankings(
+			List<MonthRow> months, LocalDate from, LocalDate to, LocalDate asOf) {
+
+		List<MonthRow> complete = months.stream().filter(m -> complete(m.month(), from, to, asOf)).toList();
+		if (complete.size() < 2) {
+			return List.of();
+		}
+		boolean pos = complete.stream().allMatch(m -> m.value("posSales") != null);
+		List<SummaryMetric> out = new ArrayList<>();
+		rank(out, complete, pos ? "posSales" : "sales", "SALES", pos ? "매출(POS 기준)" : "매출(입금 기준)");
+		rank(out, complete, "netCashFlow", "NET_CASH_FLOW", "순현금흐름");
+		return out;
+	}
+
+	private static void rank(List<SummaryMetric> out, List<MonthRow> months, String key, String code, String name) {
+		if (months.stream().anyMatch(m -> m.value(key) == null)) {
+			return;
+		}
+		MonthRow best = months.get(0);
+		MonthRow worst = months.get(0);
+		for (MonthRow m : months) {
+			// 엄격 비교 — 같은 값이면 먼저 본(이른) 달이 남는다.
+			if (m.value(key) > best.value(key)) {
+				best = m;
+			}
+			if (m.value(key) < worst.value(key)) {
+				worst = m;
+			}
+		}
+		out.add(rankMetric(code + "_BEST_MONTH", name + "이 가장 많은 달", best, key));
+		out.add(rankMetric(code + "_WORST_MONTH", name + "이 가장 적은 달", worst, key));
+	}
+
+	private static SummaryMetric rankMetric(String code, String what, MonthRow m, String key) {
+		return SummaryMetric.money(code,
+				"조회 기간 중 " + what + "(" + m.month().getYear() + "년 " + m.month().getMonthValue() + "월)",
+				m.value(key), m.month().atDay(1), m.month().atEndOfMonth());
+	}
+
+	/** 평균을 낼 끝난 달의 최대·최소 개수 (Spec 2026-09-26-chat-accuracy-and-tone 3). */
+	private static final int AVERAGE_MONTHS = 12;
+	private static final int MIN_AVERAGE_MONTHS = 3;
+
+	/**
+	 * 조회한 마지막 달의 순현금흐름 vs 그 앞 끝난 달들(최대 12개)의 월평균 (Spec 2026-09-26-chat-accuracy-and-tone 3).
+	 *
+	 * <p>"요즘 어때?" 같은 판단 질문의 근거다. 평균과 차이 모두 <b>서버가 계산한다</b> — 모델이 빼면 지표에 없는
+	 * 숫자가 되어 폐기된다. 차이는 크기만 값에 두고 방향(더·덜)은 라벨에 둔다 — 진단 요약
+	 * ({@code NET_CASH_FLOW_VS_YEAR_AVERAGE})과 같은 규칙이다. 마지막 달이 끝나지 않았으면 라벨에 "진행 중" 을 적는다.
+	 * 끝난 달이 3개 미만이면 평균이 판단 근거가 되지 못해 만들지 않는다. 평균은 원 단위 반올림(HALF_UP)이다.
+	 * 조회 상한이 12개월이라 이번 달이 진행 중이면 끝난 달은 최대 11개다 — 라벨의 "최근 N개월" 이 실제 개수다.
+	 */
+	private static List<SummaryMetric> netVsAverage(
+			List<MonthRow> months, LocalDate from, LocalDate to, LocalDate asOf) {
+
+		MonthRow target = null;
+		for (MonthRow m : months) {
+			if (m.value("netCashFlow") != null) {
+				target = m;
+			}
+		}
+		if (target == null) {
+			return List.of();
+		}
+		YearMonth targetMonth = target.month();
+		List<MonthRow> window = months.stream()
+				.filter(m -> m.month().isBefore(targetMonth) && complete(m.month(), from, to, asOf)
+						&& m.value("netCashFlow") != null)
+				.toList();
+		if (window.size() > AVERAGE_MONTHS) {
+			window = window.subList(window.size() - AVERAGE_MONTHS, window.size());
+		}
+		if (window.size() < MIN_AVERAGE_MONTHS) {
+			return List.of();
+		}
+
+		long sum = 0L;
+		for (MonthRow m : window) {
+			sum = Math.addExact(sum, m.value("netCashFlow"));
+		}
+		long average = java.math.BigDecimal.valueOf(sum)
+				.divide(java.math.BigDecimal.valueOf(window.size()), 0, java.math.RoundingMode.HALF_UP)
+				.longValueExact();
+		String scope = window.size() == AVERAGE_MONTHS ? "최근 1년" : "최근 " + window.size() + "개월";
+
+		List<SummaryMetric> out = new ArrayList<>();
+		out.add(SummaryMetric.money("NET_CASH_FLOW_MONTHLY_AVERAGE", scope + " 월평균 순현금흐름", average,
+				window.get(0).month().atDay(1), window.get(window.size() - 1).month().atEndOfMonth()));
+
+		long gap = Math.subtractExact(target.value("netCashFlow"), average);
+		if (gap != 0) {
+			boolean inProgress = !complete(targetMonth, from, to, asOf);
+			LocalDate gapFrom = from.isAfter(targetMonth.atDay(1)) ? from : targetMonth.atDay(1);
+			LocalDate gapTo = to.isBefore(targetMonth.atEndOfMonth()) ? to : targetMonth.atEndOfMonth();
+			out.add(SummaryMetric.money("NET_CASH_FLOW_VS_MONTHLY_AVERAGE",
+					targetMonth.getMonthValue() + "월" + (inProgress ? "(진행 중)" : "") + " 순현금흐름이 "
+							+ scope + " 월평균보다 " + (gap > 0 ? "더" : "덜") + " 남은 금액",
+					Math.absExact(gap), gapFrom, gapTo));
+		}
 		return out;
 	}
 
