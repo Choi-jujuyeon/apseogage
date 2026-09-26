@@ -19,6 +19,7 @@ import { flowMonthHash, monthDetailHash, readMonthCursor } from '@/features/twin
 import { PrototypeTransactionReview } from '@/features/transaction-review/TransactionReview'
 import { PrototypeSettlementReview } from '@/features/settlement-review/SettlementReview'
 import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedCashFlows'
+import { ChatLauncher } from '@/features/ai-chat'
 
   const SCREENS = [
     ['intro', '인트로'],
@@ -55,7 +56,6 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     ['sim-result', '시뮬레이션 결과 · 새 흐름'],
     ['sim-empty', '결과 분석 · 아직 없음'],
     ['saved', '시뮬레이션 히스토리'],
-    ['aichat', 'AI에게 물어보기'],
     ['dash-plan', '시뮬레이션 대시보드 · 계획 있음'],
     ['mypage', '마이페이지']
   ];
@@ -126,7 +126,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       first: 'diagnose', 'first-flow': 'diagnose', 'first-anomaly': 'diagnose',
       'month-detail': 'diagnose', 'settlement-review': 'diagnose', anomaly: 'diagnose', planned: 'diagnose',
       'sim-intro': 'sim', 'sim-pick': 'sim', 'sim-when': 'sim', 'sim-type': 'sim', 'sim-place': 'sim', 'sim-result': 'sim',
-      saved: 'sim', 'dash-plan': 'sim', 'sim-empty': 'sim', aichat: 'ai'
+      saved: 'sim', 'dash-plan': 'sim', 'sim-empty': 'sim'
     };
     const SIM_SUB = {
       'dash-plan': 'run', 'sim-intro': 'run', 'sim-pick': 'run', 'sim-when': 'run', 'sim-type': 'run', 'sim-place': 'run', 'sim-result': 'result',
@@ -154,7 +154,7 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       onAlerts: () => setView('first-anomaly'),
       onMypage: () => setView('mypage'),
       nav: NAV_OF[view],
-      onNav: k => setView(k === 'diagnose' ? 'first' : k === 'sim' ? (live ? 'dash-plan' : SUB_HOME.run) : 'aichat'),
+      onNav: k => setView(k === 'diagnose' ? 'first' : live ? 'dash-plan' : SUB_HOME.run),
       subnav: isSim ? [['시뮬레이션 돌려보기', 'run'], ['결과 분석', 'result'], ['시뮬레이션 히스토리', 'saved']] : null,
       subValue: isSim ? SIM_SUB[view] : null,
       onSub: k => {
@@ -308,9 +308,6 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       },
       saved: {
         render: () => <PrototypeHistory live={live} onNew={requestNew} />
-      },
-      aichat: {
-        render: () => <prototypeWindow.AiChat />
       }
     };
     const liveEditor = editorLive && newPlanViews.includes(view) && readiness.scope &&
@@ -337,6 +334,13 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     return <prototypeWindow.Shell steps={false} {...nav}><prototypeWindow.FirstDashboard live={live} onDetail={openMonth} onPlanned={() => setView('planned?new')} /></prototypeWindow.Shell>;
   }
 
+  /* 떠다니는 챗봇이 뜨는 화면 — 로그인한 뒤의 앱 화면이다. 로그인·가입·본인인증·가게 등록·연결 안내·
+     연결·분석과 그 직후의 요약·거래 확인에는 띄우지 않는다 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 2). */
+  const CHAT_VIEWS = ['first', 'first-flow', 'first-anomaly', 'month-detail', 'planned', 'settlement-review',
+    'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan', 'mypage'];
+  /* 예전 "AI에게 물어보기" 화면 주소. 이제 화면이 아니라 패널을 연다 — 기존 링크(/ai/chat 포함) 호환 */
+  const CHAT_HASH = 'aichat';
+
   /* ── 실제 웹앱 — 한 화면씩 이동합니다 ─────────────────────── */
   export function PrototypeV7App({ editorLive = true } = {}) {
     /* 주소창 #해시로 화면을 기억해요 */
@@ -347,11 +351,22 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
       const h = (prototypeWindow.location.hash || '').replace('#', '');
       if (h.split('?')[0] === 'twin-review') return h.replace('twin-review', 'transaction-review');
       if (h === 'ai' || h === 'ask') return 'sim-intro';
+      if (h.split('?')[0] === CHAT_HASH) return 'first';
       return KEYS.includes(h.split('?')[0]) ? h : 'intro';
     };
     const [route, setView] = React.useState(fromHash);
+    const routeRef = React.useRef(route);
+    routeRef.current = route;
     const view = route.split('?')[0];
-    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan', 'aichat'].includes(view);
+    /* 패널 열림은 연 사람에게 묶는다. 로그아웃 뒤 다시 로그인했을 때 저절로 열리지 않는다 */
+    const chatUser = useSession(s => (s.accessToken && s.user?.userId) || null);
+    const [chatOpenFor, setChatOpenFor] = React.useState(null);
+    if (!chatUser && chatOpenFor !== null) setChatOpenFor(null);
+    const chatOpen = !!chatUser && chatOpenFor === chatUser;
+    const openChat = React.useCallback(() => setChatOpenFor(useSession.getState().user?.userId ?? null), []);
+    const closeChat = React.useCallback(() => setChatOpenFor(null), []);
+    const chatVisible = !!chatUser && CHAT_VIEWS.includes(view);
+    const responsive = ['twin', 'planned', 'first', 'first-flow', 'first-anomaly', 'month-detail', 'transaction-review', 'settlement-review', 'sim-intro', 'sim-pick', 'sim-when', 'sim-type', 'sim-place', 'sim-result', 'sim-empty', 'saved', 'dash-plan'].includes(view);
     /* 좁은 창에서는 화면 전체를 비례 축소해 잘리지 않게 해요 */
     const [scale, setScale] = React.useState(1);
     React.useEffect(() => {
@@ -371,6 +386,12 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
 
     React.useEffect(() => {
       const onHash = () => {
+        /* #aichat 은 보던 화면(처음 들어온 것이면 첫 대시보드) 위에 패널을 연다 */
+        if (prototypeWindow.location.hash.slice(1).split('?')[0] === CHAT_HASH) {
+          prototypeWindow.history.replaceState(null, '', '#' + routeRef.current);
+          openChat();
+          return;
+        }
         const next = fromHash();
         if (prototypeWindow.location.hash === '#ai' || prototypeWindow.location.hash === '#ask') {
           prototypeWindow.history.replaceState(null, '', '#sim-intro');
@@ -393,7 +414,11 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
     };
 
     return (
-      <div className={responsive ? 'prototype-responsive' : undefined} data-view={view} style={{ minHeight: '100vh', background: 'var(--bg-app)', display: 'flex', flexDirection: 'column' }}>
+      <div className={responsive ? 'prototype-responsive' : undefined} data-view={view} style={{
+        minHeight: '100vh', background: 'var(--bg-app)', display: 'flex', flexDirection: 'column',
+        /* 떠 있는 챗봇 버튼이 화면 맨 아래 버튼을 가리지 않게 바닥 여백을 늘린다 */
+        ...(chatVisible ? { '--footer-h': '96px' } : null)
+      }}>
         {/* 핵심 시뮬레이션 화면은 축소 없이 재배열합니다. */}
         <div style={{
           flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
@@ -401,7 +426,8 @@ import { PrototypePlannedCashFlows } from '@/features/planned-cashflows/PlannedC
         }}>
           <ScreenView view={view} onGo={go} live editorLive={editorLive} />
         </div>
-
+        {/* 화면 밖(축소 영향 없음)에 둔다. 화면을 옮겨도 내리지 않아 대화가 남는다. 사용자가 바뀌면 새로 연다 */}
+        {chatUser ? <ChatLauncher key={chatUser} visible={chatVisible} open={chatOpen} onOpen={openChat} onClose={closeChat} /> : null}
       </div>
     );
   }

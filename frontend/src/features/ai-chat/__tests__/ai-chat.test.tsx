@@ -10,6 +10,7 @@ import { takeChatHandoff } from '@/features/scenario-draft/chatHandoff'
 import { externalEvidence, sourceLink } from '../PrototypeAiChat'
 
 let client: QueryClient
+const retentionNotice = '대화는 저장하지 않아요. 새로고침하거나 로그아웃·가게를 바꾸면 사라져요.'
 const context = {
   retention: 'SESSION_ONLY',
   retentionNotice: '대화는 이 화면을 벗어나면 사라집니다.',
@@ -119,7 +120,9 @@ it('gets a real scoped basis then posts through the authenticated public client 
   await ask()
   expect(await screen.findByText(answer.answer)).toBeInTheDocument()
   expect(screen.queryByText(/근거: 내 가게 데이터/)).not.toBeInTheDocument()
-  expect(screen.getByText(context.retentionNotice)).toBeInTheDocument()
+  // 대화는 떠다니는 패널이 들고 있어 화면을 옮겨도 남는다. 서버의 "이 화면을 벗어나면" 안내 대신 실제 수명을 적는다.
+  expect(screen.getByText(retentionNotice)).toBeInTheDocument()
+  expect(screen.queryByText(context.retentionNotice)).not.toBeInTheDocument()
   expect(screen.getByText('1,234,567원')).toBeInTheDocument()
   expect(screen.getByText(answer.limitations[0]!)).toBeInTheDocument()
   expect(screen.getAllByText('내 가게 금융 데이터').length).toBeGreaterThan(0)
@@ -455,17 +458,39 @@ it('states the analysis time without a stale warning and keeps staleness in the 
   ).toBeInTheDocument()
 })
 
-it.each([
-  ['상권 진단', '우리 동네 같은 업종 상권은 어때?'],
-  ['동네 평균과 비교', '우리 가게 매출이 같은 동네 같은 업종 평균보다 높아?'],
-])('sends the supported %s topic and omits unsupported topics', async (title, question) => {
-  const { fetcher } = setup()
+// ── 추천 질문 한 화면 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 1) ──
+
+it('shows store, what-if and area suggestions together without tabs', async () => {
+  setup()
   await screen.findByText(context.suggestedQuestions[0]!)
-  fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권' }))
+  expect(screen.queryByRole('button', { name: /내 가게 데이터|우리 동네 상권/ })).toBeNull()
+  expect(screen.queryByRole('button', { pressed: true })).toBeNull()
+  const store = screen.getByRole('group', { name: '내 가게' })
+  for (const title of ['매출과 남는 돈', '지출 구조', '정산과 입금', '내가 세운 계획']) {
+    expect(within(store).getByRole('button', { name: new RegExp(title) })).toBeInTheDocument()
+  }
+  expect(within(screen.getByRole('group', { name: '미리 계산해 보기' })).getAllByRole('button')).toHaveLength(3)
+  // 서버 추천에 상권 질문이 없으면 순위·추세·2호점. 구·업종 이름을 모르므로 지어내지 않는다.
+  const area = screen.getByRole('group', { name: '우리 동네' })
+  expect(within(area).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    '같은 구에서 우리 동네는 몇 등이야?',
+    '동네 같은 업종 시장이랑 우리 가게 추세 비교해줘',
+    '2호점 내면 어디가 좋아?',
+  ])
+  expect(area).not.toHaveTextContent(/강남구|한식/)
+})
+
+it.each([
+  '같은 구에서 우리 동네는 몇 등이야?',
+  '동네 같은 업종 시장이랑 우리 가게 추세 비교해줘',
+  '2호점 내면 어디가 좋아?',
+])('sends the area question %s with external sources allowed', async (question) => {
+  const { fetcher } = setup()
+  const area = await screen.findByRole('group', { name: '우리 동네' })
   for (const unsupported of ['경쟁 현황', '배달과 온라인', '유동인구와 행사']) {
     expect(screen.queryByText(unsupported)).not.toBeInTheDocument()
   }
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }))
+  fireEvent.click(within(area).getByRole('button', { name: question }))
   await screen.findByText(answer.answer)
   const post = fetcher.mock.calls.find(([path]) => String(path).endsWith('/questions'))!
   expect(JSON.parse(String(post[1]?.body))).toMatchObject({
@@ -474,18 +499,27 @@ it.each([
   })
 })
 
-it.each(['상권 진단', '동네 평균과 비교'])(
-  'explains unavailable external data for %s without sending a question',
-  async (title) => {
-    const { fetcher } = setup(() => Response.json({ ...context, externalSourcesAvailable: false }))
-    await screen.findByText(context.suggestedQuestions[0]!)
-    // 쓸 수 없으면 탭에 "준비 중" 이 붙는다 (Spec 2026-09-26 D).
-    fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권 · 준비 중' }))
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(title) }))
-    expect(screen.getByRole('status')).toHaveTextContent(/상권/)
-    expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
-  },
-)
+it('uses the server area suggestions instead of the fixed ones when it gives any', async () => {
+  const withArea = {
+    ...context,
+    suggestedQuestions: [...context.suggestedQuestions, '우리 동네는 같은 구에서 몇 등이야?'],
+  }
+  setup((path) => Response.json(path.endsWith('/context') ? withArea : answer))
+  const area = await screen.findByRole('group', { name: '우리 동네' })
+  expect(within(area).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    '우리 동네는 같은 구에서 몇 등이야?',
+  ])
+})
+
+it('puts the unavailable notice in the area group instead of questions and sends nothing', async () => {
+  const { fetcher } = setup(() => Response.json({ ...context, externalSourcesAvailable: false }))
+  const area = await screen.findByRole('group', { name: '우리 동네' })
+  expect(within(area).queryAllByRole('button')).toHaveLength(0)
+  expect(area).toHaveTextContent('우리 동네 상권 자료를 지금은 쓸 수 없어 내 가게 자료로만 답합니다.')
+  // 다른 두 칸은 그대로다.
+  expect(within(screen.getByRole('group', { name: '미리 계산해 보기' })).getAllByRole('button')).toHaveLength(3)
+  expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
+})
 
 it('says the area data is being prepared when the server reports no stats for this business', async () => {
   const { fetcher } = setup((path) =>
@@ -508,18 +542,10 @@ it('says the area data is being prepared when the server reports no stats for th
         : answer,
     ),
   )
-  await screen.findByText(context.suggestedQuestions[0]!)
-  fireEvent.click(screen.getByRole('button', { name: '우리 동네 상권 · 준비 중' }))
-  expect(screen.getAllByText(/상권 자료 준비 중이에요/).length).toBeGreaterThan(0)
-  fireEvent.click(screen.getByRole('button', { name: /상권 진단/ }))
-  expect(screen.getByRole('status')).toHaveTextContent('상권 자료 준비 중이에요')
+  const area = await screen.findByRole('group', { name: '우리 동네' })
+  expect(area).toHaveTextContent('상권 자료 준비 중이에요')
+  expect(within(area).queryAllByRole('button')).toHaveLength(0)
   expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/questions'))).toBe(false)
-})
-
-it('keeps the area tab plain when external sources are available', async () => {
-  setup()
-  await screen.findByText(context.suggestedQuestions[0]!)
-  expect(screen.getByRole('button', { name: '우리 동네 상권' })).toBeInTheDocument()
 })
 
 it('links a plan-result answer to its result screen and shows the verdict as words', async () => {
@@ -584,7 +610,7 @@ it('keeps successive answers in a scrollable transcript above the composer with 
   expect(log.textContent).toMatch(/첫 질문[\s\S]*답변 1[\s\S]*다음 질문[\s\S]*답변 2/)
   expect(log.style.maxHeight).toBe('')
   expect(log.style.overflowY).toBe('auto')
-  expect(screen.getAllByText(context.retentionNotice)).toHaveLength(1)
+  expect(screen.getAllByText(retentionNotice)).toHaveLength(1)
   expect(screen.queryByText(/AI에게는 계좌번호 없이 요약만 전달해요/)).not.toBeInTheDocument()
   const question = screen.getByText('첫 질문').parentElement!.parentElement!
   expect(question).toHaveStyle({ justifyContent: 'flex-end', flexShrink: '0' })

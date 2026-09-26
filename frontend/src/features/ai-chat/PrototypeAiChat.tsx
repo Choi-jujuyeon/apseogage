@@ -38,16 +38,47 @@ const textButton: CSSProperties = {
 // 이제는 쓸 수 있으므로, 남은 것은 자료·계획이 실제로 없는 경우뿐이다.
 const externalNotice = '우리 동네 상권 자료를 지금은 쓸 수 없어 내 가게 자료로만 답합니다.'
 // 서버가 "이 사업장에는 상권 자료가 아직 없다" 고 알린 경우 (Spec 2026-09-26 D).
-// 허용해도 답할 자료가 없으므로 탭을 켜지 않고 준비 중이라고만 알린다.
+// 허용해도 답할 자료가 없으므로 질문을 권하지 않고 준비 중이라고만 알린다.
 const areaPreparingNotice =
   '상권 자료 준비 중이에요. 자료가 준비되면 우리 동네 같은 업종과 비교해 답해 드려요.'
 const planNotice = '저장한 계획이 아직 없습니다. 계획을 만들면 여기서 물어볼 수 있습니다.'
+// 대화는 떠다니는 패널이 들고 있다 — 패널을 닫거나 화면을 옮겨도 남고, 새로고침·로그아웃·가게 전환에
+// 사라진다 (FR-AI-021, Spec 2026-09-27-chat-launcher-and-sim-autopilot 2). 서버 안내("이 화면을 벗어나면
+// 사라집니다")는 대화를 들고 있는 화면의 수명을 알 수 없어 더는 맞지 않는다.
+const retentionNotice = '대화는 저장하지 않아요. 새로고침하거나 로그아웃·가게를 바꾸면 사라져요.'
 // 가정 계산·최적 시작 달·한도 찾기를 첫 화면에서 바로 물어볼 수 있게 한다 (Spec 2026-09-26-chat-demo-polish-2 6).
 const whatIfQuestions = [
   '12월부터 월 120만원으로 알바 한 명 뽑으면?',
   '인테리어 500만원, 언제 하는 게 제일 좋아?',
   '매달 얼마까지 더 써도 괜찮아?',
 ]
+// 상권 인사이트 순위·추세·2호점 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 1). 서버 추천에 상권 질문이
+// 없을 때만 쓴다. 문맥에 구·업종 이름이 없으므로 서버 이어서 물어보기와 같은 중립 문구다.
+const areaQuestions = [
+  '같은 구에서 우리 동네는 몇 등이야?',
+  '동네 같은 업종 시장이랑 우리 가게 추세 비교해줘',
+  '2호점 내면 어디가 좋아?',
+]
+const areaSuggestion = /동네|상권|2호점/
+// 주제 타일은 패널 폭(약 420~460px)에서 두 칸, 더 좁으면 한 칸으로 접힌다.
+const tileGrid: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+  gap: 8,
+}
+// 문장 질문은 좁은 패널에서 잘게 끊기지 않게 한 줄에 하나씩 둔다. 넓은 화면(모바일 가로 등)에서는 두 칸.
+const questionList: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))',
+  gap: 6,
+}
+const questionButton: CSSProperties = {
+  ...textButton,
+  textAlign: 'left',
+  padding: '10px 12px',
+  font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)',
+}
+const groupTitle: CSSProperties = { ...small, fontWeight: 700, color: 'var(--text-title)' }
 const warningMessages: Record<string, string> = {
   NO_DATA_AVAILABLE: '질문에 필요한 자료 일부가 없습니다.',
   DATA_SOURCE_DISCONNECTED: '자료 연결이 끊어져 일부 근거를 사용할 수 없습니다.',
@@ -204,6 +235,8 @@ function Bubble({
       <div
         style={{
           maxWidth: wide ? 620 : 520,
+          // 좁은 패널에서 그래프·긴 질문이 말풍선을 밀어 넘치지 않게 줄어들 수 있게 한다.
+          minWidth: 0,
           boxSizing: 'border-box',
           padding: mine ? '13px 16px' : '18px 20px',
           background: mine ? 'var(--ink-900)' : 'var(--ivory-100)',
@@ -356,12 +389,14 @@ function Answer({
   onAsk,
   disabled,
   previousCollect,
+  onOpenSimulation,
 }: {
   response: ChatAnswer
   context: ChatContext
   onAsk: (question: string) => void
   disabled: boolean
   previousCollect?: Collect | null
+  onOpenSimulation?: () => void
 }) {
   const sources = response.sources ?? []
   const simulate = (response.actions ?? []).filter((action) => action.type === 'OPEN_SIMULATION')
@@ -431,6 +466,8 @@ function Answer({
               onClick={() => {
                 setChatHandoff(action.payload)
                 window.location.hash = 'sim-pick'
+                // 패널은 닫고 대화는 남긴다 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 2).
+                onOpenSimulation?.()
               }}
               style={{
                 ...textButton,
@@ -533,11 +570,22 @@ function Answer({
   )
 }
 
-/** The original AiChat layout, with API data replacing prepared answers (FE-024). */
-export function PrototypeAiChat() {
+/**
+ * The original AiChat layout, with API data replacing prepared answers (FE-024).
+ *
+ * @param active           패널이 보이는가. 닫혀 있다가 다시 열리면 질문 기준을 새로 받는다 — 닫힌 사이에
+ *                         계획을 저장했으면 그 계획을 물어볼 수 있어야 한다. 대화는 그대로다.
+ * @param onOpenSimulation "이 조건 그대로 시뮬레이션 열기" 뒤 — 패널이 스스로 닫는다
+ */
+export function PrototypeAiChat({
+  active = true,
+  onOpenSimulation,
+}: {
+  active?: boolean
+  onOpenSimulation?: () => void
+} = {}) {
   const chat = useAiChat()
   const [text, setText] = useState('')
-  const [page, setPage] = useState(0)
   const [inputScope, setInputScope] = useState(chat.scopeId)
   const feedRef = useRef<HTMLDivElement>(null)
   const [categoryNotice, setCategoryNotice] = useState<string | null>(null)
@@ -545,9 +593,13 @@ export function PrototypeAiChat() {
   if (inputScope !== chat.scopeId) {
     setInputScope(chat.scopeId)
     setText('')
-    setPage(0)
     setCategoryNotice(null)
   }
+  const wasActive = useRef(active)
+  useEffect(() => {
+    if (active && !wasActive.current && !chat.pending && chat.canRetryContext) void chat.retryContext()
+    wasActive.current = active
+  }, [active, chat])
   useEffect(() => {
     // Answers never pull readers away from earlier turns in the page transcript.
     if (scrollToQuestion.current) {
@@ -575,59 +627,44 @@ export function PrototypeAiChat() {
     'NO_DATA_AVAILABLE'
       ? areaPreparingNotice
       : externalNotice
-  const categories =
-    page === 0
-      ? [
-          {
-            title: '매출과 남는 돈',
-            icon: 'money',
-            question:
-              suggestions.find(
-                (q) =>
-                  /매출|순현금흐름|남는 돈/.test(q) &&
-                  !/계획|「|재료비|지출|비용|정산|입금/.test(q),
-              ) ?? '최근 매출과 남는 돈은 얼마야?',
-            note: '현재 질의 범위에서 추천된 질문이 없습니다.',
-          },
-          {
-            title: '지출 구조',
-            icon: 'box',
-            question:
-              suggestions.find((q) => /재료비|지출|비용/.test(q)) ??
-              '최근 지출에서 가장 큰 비용은 뭐야?',
-            note: '현재 질의 범위에서 추천된 질문이 없습니다.',
-          },
-          {
-            title: '정산과 입금',
-            icon: 'store',
-            question:
-              suggestions.find((q) => /정산|입금/.test(q)) ??
-              '확인할 수 있는 정산과 입금 내역을 알려줘.',
-            note: '정산·입금에 대한 추천 질문이 아직 제공되지 않습니다.',
-          },
-          {
-            title: '내가 세운 계획',
-            icon: 'bolt',
-            // AI-14 가 기준 계획을 골라 주므로 이제 물어볼 수 있다 (S15P21A308-451).
-            // 계획이 하나도 없으면 scenario 가 null 이고, 그때는 예전처럼 비활성이다.
-            question: chat.context?.scenario ? '지금 저장해둔 계획대로 가면 안전해?' : undefined,
-            note: planNotice,
-          },
-        ]
-      : [
-          {
-            title: '상권 진단',
-            icon: 'store',
-            question: areaReady ? '우리 동네 같은 업종 상권은 어때?' : undefined,
-            note: areaNotice,
-          },
-          {
-            title: '동네 평균과 비교',
-            icon: 'money',
-            question: areaReady ? '우리 가게 매출이 같은 동네 같은 업종 평균보다 높아?' : undefined,
-            note: areaNotice,
-          },
-        ]
+  // 탭 없이 한 화면에 내 가게 · 미리 계산해 보기 · 우리 동네를 함께 둔다 — 탭은 추천 묶음만 바꿀 뿐
+  // 챗봇은 탭과 무관하게 답했다 (Spec 2026-09-27-chat-launcher-and-sim-autopilot 1).
+  const serverArea = suggestions.filter((q) => areaSuggestion.test(q))
+  const areaAsks = serverArea.length > 0 ? serverArea : areaQuestions
+  const categories = [
+    {
+      title: '매출과 남는 돈',
+      icon: 'money',
+      question:
+        suggestions.find(
+          (q) =>
+            /매출|순현금흐름|남는 돈/.test(q) && !/계획|「|재료비|지출|비용|정산|입금/.test(q),
+        ) ?? '최근 매출과 남는 돈은 얼마야?',
+      note: '현재 질의 범위에서 추천된 질문이 없습니다.',
+    },
+    {
+      title: '지출 구조',
+      icon: 'box',
+      question:
+        suggestions.find((q) => /재료비|지출|비용/.test(q)) ?? '최근 지출에서 가장 큰 비용은 뭐야?',
+      note: '현재 질의 범위에서 추천된 질문이 없습니다.',
+    },
+    {
+      title: '정산과 입금',
+      icon: 'store',
+      question:
+        suggestions.find((q) => /정산|입금/.test(q)) ?? '확인할 수 있는 정산과 입금 내역을 알려줘.',
+      note: '정산·입금에 대한 추천 질문이 아직 제공되지 않습니다.',
+    },
+    {
+      title: '내가 세운 계획',
+      icon: 'bolt',
+      // AI-14 가 기준 계획을 골라 주므로 이제 물어볼 수 있다 (S15P21A308-451).
+      // 계획이 하나도 없으면 scenario 가 null 이고, 그때는 예전처럼 비활성이다.
+      question: chat.context?.scenario ? '지금 저장해둔 계획대로 가면 안전해?' : undefined,
+      note: planNotice,
+    },
+  ]
   const disabled = !chat.ready || chat.pending
   return (
     <div
@@ -649,6 +686,8 @@ export function PrototypeAiChat() {
           flex: '1 1 0',
           minHeight: 0,
           overflowY: 'auto',
+          // 패널 안 스크롤이 끝에 닿아도 뒤 화면을 끌고 가지 않는다.
+          overscrollBehavior: 'contain',
           display: 'flex',
           flexDirection: 'column',
           gap: 16,
@@ -671,52 +710,10 @@ export function PrototypeAiChat() {
               물어보셔도 돼요.
             </span>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {['내 가게 데이터', '우리 동네 상권'].map((title, index) => (
-              <button
-                key={title}
-                type="button"
-                aria-pressed={page === index}
-                onClick={() => {
-                  setPage(index)
-                  setCategoryNotice(null)
-                }}
-                style={{
-                  all: 'unset',
-                  cursor: 'pointer',
-                  flex: 1,
-                  textAlign: 'center',
-                  padding: '10px 0',
-                  background: page === index ? 'var(--ink-900)' : 'var(--white)',
-                  border: `1px solid ${page === index ? 'var(--ink-900)' : 'var(--line)'}`,
-                  color: page === index ? 'var(--white)' : 'var(--text-muted)',
-                  font: 'var(--fw-bold) var(--fs-sm)/1 var(--font-ui)',
-                  transition: 'background .16s, color .16s',
-                }}
-              >
-                {title}
-                {index === 1 && chat.context && !areaReady ? ' · 준비 중' : ''}
-              </button>
-            ))}
-          </div>
-          <span style={small}>
-            {page === 0
-              ? '조회 가능한 가게 자료에 따라 추천 질문이 달라집니다.'
-              : areaReady
-                ? '서울 상권 자료로 우리 동네 같은 업종과 비교해 답합니다.'
-                : areaNotice}
-          </span>
-          <div
-            key={page}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-              gap: 8,
-              animation: 'lfRise .26s cubic-bezier(.22,.8,.2,1) both',
-            }}
-          >
-            {categories.map((category) => {
-              return (
+          <div role="group" aria-label="내 가게" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={groupTitle}>내 가게</span>
+            <div style={tileGrid}>
+              {categories.map((category) => (
                 <button
                   key={category.title}
                   type="button"
@@ -731,8 +728,8 @@ export function PrototypeAiChat() {
                     boxSizing: 'border-box',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 8,
-                    padding: '15px 14px 13px',
+                    gap: 6,
+                    padding: '12px 12px 11px',
                     background: 'var(--white)',
                     border: '1px solid var(--line)',
                   }}
@@ -757,33 +754,39 @@ export function PrototypeAiChat() {
                     {category.question ?? category.note}
                   </span>
                 </button>
-              )
-            })}
+              ))}
+            </div>
+            {categoryNotice && (
+              <p
+                role="status"
+                style={{
+                  ...body,
+                  margin: 0,
+                  padding: '12px 14px',
+                  background: 'var(--white)',
+                  borderLeft: '3px solid var(--brand)',
+                }}
+              >
+                {categoryNotice}
+              </p>
+            )}
           </div>
           {/* 가게 자료가 준비됐을 때만 보인다 — 자료 없이 계산 질문을 권하지 않는다. */}
-          {page === 0 && chat.context && (
+          {chat.context && (
             <div
               role="group"
               aria-label="미리 계산해 보기"
               style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
             >
-              <span style={{ ...small, fontWeight: 700, color: 'var(--text-title)' }}>
-                미리 계산해 보기
-              </span>
-              <div
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}
-              >
+              <span style={groupTitle}>미리 계산해 보기</span>
+              <div style={questionList}>
                 {whatIfQuestions.map((question) => (
                   <button
                     key={question}
                     type="button"
                     disabled={disabled}
                     onClick={() => ask(question)}
-                    style={{
-                      ...textButton,
-                      textAlign: 'left',
-                      font: 'var(--fw-regular) var(--fs-xs)/1.5 var(--font-ui)',
-                    }}
+                    style={questionButton}
                   >
                     {question}
                   </button>
@@ -791,19 +794,44 @@ export function PrototypeAiChat() {
               </div>
             </div>
           )}
-          {categoryNotice && (
-            <p
-              role="status"
-              style={{
-                ...body,
-                margin: 0,
-                padding: '12px 14px',
-                background: 'var(--white)',
-                borderLeft: '3px solid var(--brand)',
-              }}
+          {/* 상권 질문은 자료를 쓸 수 있을 때만 권한다. 아니면 그 칸에 까닭만 적는다 (Spec 2026-09-26 D). */}
+          {chat.context && (
+            <div
+              role="group"
+              aria-label="우리 동네"
+              style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
             >
-              {categoryNotice}
-            </p>
+              <span style={groupTitle}>우리 동네</span>
+              {areaReady ? (
+                <>
+                  <div style={questionList}>
+                    {areaAsks.map((question) => (
+                      <button
+                        key={question}
+                        type="button"
+                        disabled={disabled || question.length > 1000}
+                        onClick={() => ask(question)}
+                        style={questionButton}
+                      >
+                        {question}
+                      </button>
+                    ))}
+                  </div>
+                  <span style={small}>서울 상권 자료로 우리 동네 같은 업종과 비교해 답합니다.</span>
+                </>
+              ) : (
+                <span
+                  style={{
+                    ...small,
+                    padding: '10px 12px',
+                    background: 'var(--white)',
+                    border: '1px dashed var(--line-strong)',
+                  }}
+                >
+                  {areaNotice}
+                </span>
+              )}
+            </div>
           )}
           {chat.loading && (
             <span role="status" style={small}>
@@ -827,6 +855,7 @@ export function PrototypeAiChat() {
               onAsk={ask}
               disabled={disabled}
               previousCollect={previousCollect(chat.messages, index)}
+              onOpenSimulation={onOpenSimulation}
             />
           ),
         )}
@@ -857,9 +886,22 @@ export function PrototypeAiChat() {
         )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, marginTop: 'auto', gap: 8 }}>
-        <span style={small}>
-          {chat.context?.retentionNotice || '대화는 이 화면을 벗어나면 사라집니다.'}
-        </span>
+        {/* 대화 지우기는 안내 줄 오른쪽에 둔다 — 좁은 패널에서 입력 줄이 두 줄로 깨지지 않게. */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ ...small, flex: 1, minWidth: 0 }}>{retentionNotice}</span>
+          {chat.messages.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                chat.clear()
+                setText('')
+              }}
+              style={{ ...textButton, flexShrink: 0, padding: '5px 9px', font: 'var(--fw-bold) 11px/1.4 var(--font-ui)' }}
+            >
+              대화 지우기
+            </button>
+          )}
+        </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input
             aria-label="AI에게 질문"
@@ -909,18 +951,6 @@ export function PrototypeAiChat() {
           >
             물어보기
           </DS.Button>
-          {chat.messages.length > 0 && (
-            <DS.Button
-              variant="secondary"
-              size="lg"
-              onClick={() => {
-                chat.clear()
-                setText('')
-              }}
-            >
-              대화 지우기
-            </DS.Button>
-          )}
           {text.trim().length > 1000 && (
             <span role="alert" style={{ ...small, flexBasis: '100%' }}>
               질문은 1,000자까지 보낼 수 있습니다.
