@@ -1173,7 +1173,9 @@ describe('public partial Twin', () => {
       expect(requests.some((r) => r.init?.method === 'POST')).toBe(false)
     },
   )
-  it('shows the year AI summary in the report and the month AI summary in money flow, both pinned to the shown twin version', async () => {
+  // 요약 리포트·돈 흐름 문장은 Twin 숫자로 화면이 쓴다 — AI 요약 API 를 부르지 않는다
+  // (Spec 2026-09-28-demo-summary-and-anomaly-chart 1·2). 서버가 답을 줘도 그 문장을 붙이지 않는다.
+  it('does not call or show the AI summary in the report and money flow', async () => {
     const previous = route
     const summary = (month: string, headline: string) => ({
       month,
@@ -1201,7 +1203,7 @@ describe('public partial Twin', () => {
     window.history.replaceState(null, '', '/#first')
     mount(<PrototypeV7App />)
     expect(await screen.findByText('최근 1년 현금흐름 요약')).toBeVisible()
-    expect(await screen.findByText('최근 1년 동안 돈이 남았어요.')).toBeVisible()
+    expect(screen.queryByText('최근 1년 동안 돈이 남았어요.')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
     expect(screen.getByText('2025-09-01 ~ 2026-09-16')).toBeVisible()
     expect(screen.queryByText('분석 기간에 오간 돈')).not.toBeInTheDocument()
@@ -1209,14 +1211,14 @@ describe('public partial Twin', () => {
     expect(screen.getAllByText('10만원').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '돈 흐름' }))
     expect(await screen.findByText('앞으로 30일, 통장에 남는 돈')).toBeVisible()
-    // 선택한 달의 AI 요약을 붙인다 (S15P21A308-493). 정적 제목은 두지 않는다.
-    expect(await screen.findByText('9월은 들어온 돈이 확인됐어요.')).toBeVisible()
+    // 정적 제목은 두지 않는다.
+    expect(screen.queryByText('9월은 들어온 돈이 확인됐어요.')).not.toBeInTheDocument()
     expect(
       screen.queryByText(/9월 상세 거래 내역|9월 현금흐름 요약|2026년 9월 분석 요약/),
     ).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '한 줄 진단' })).not.toBeInTheDocument()
     expect(screen.queryByText('가게의 진단 요약을 불러오고 있어요.')).not.toBeInTheDocument()
-    expect(requests.filter((r) => r.url.includes('/diagnostics/summary?period=YEAR'))).toHaveLength(1)
+    expect(requests.filter((r) => r.url.includes('/diagnostics/summary'))).toHaveLength(0)
     expect(screen.queryByText('15,300,000원')).not.toBeInTheDocument()
     expect(screen.queryByText(/아래 돈 흐름·매출 차트는 화면 확인용 예시/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '평소와 다른 점' })).toBeEnabled()

@@ -6,11 +6,6 @@ import { TwinDiagnosticFlow, TwinDiagnosticSummary } from './TwinDiagnostics'
 import { TwinReport } from './TwinReport'
 import { DiagnosticCostChart } from './DiagnosticCostChart'
 vi.mock('./useTwin', () => ({ useTwin: vi.fn() }))
-vi.mock('@/features/diagnostic-summary/TwinAiSummary', () => ({
-  TwinAiSummary: ({ period, month }: { period: string; month?: string }) => (
-    <div>AI 요약 자리 {period} {month}</div>
-  ),
-}))
 afterEach(cleanup)
 it('does not claim completed months are absent when only legacy category evidence is missing', () => {
   render(<DiagnosticCostChart diagnostic={{ monthlyAverageCashOut: 500, monthlyAverageCashOutByCategory: null }} />)
@@ -52,19 +47,20 @@ it('uses the observed period total instead of the current month in the annual re
   expect(screen.getByText('600원')).toBeVisible()
   expect(screen.getByText('1,300원')).toBeVisible()
   expect(screen.queryByText(/가정 확인·수정|계산 상태·자료 범위/)).not.toBeInTheDocument()
-  // 요약 리포트에는 최근 1년 AI 요약을 붙인다 (OQ-065).
-  expect(screen.getByText('AI 요약 자리 YEAR')).toBeInTheDocument()
+  // 안내 문구 없이 한 문장만 둔다. 월평균이 없으면 문장도 없다 (Spec 2026-09-28-demo-summary-and-anomaly-chart 1).
+  expect(screen.queryByText('연결한 계좌 거래를 기준으로 계산했어요.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/최근 1년 동안 순현금흐름은/)).not.toBeInTheDocument()
 })
 it('titles the selected month detail without an AI or static summary heading and removes the forecast toolbar', () => {
   state()
   render(<QueryClientProvider client={new QueryClient()}><TwinDiagnosticFlow /></QueryClientProvider>)
-  // 돈 흐름 탭은 정적 "N월 현금흐름 요약" 제목을 두지 않고, 선택한 달의 AI 요약만 붙인다 (S15P21A308-493).
+  // 돈 흐름 탭은 정적 "N월 현금흐름 요약" 제목을 두지 않고, 선택한 달의 순현금흐름 문장만 붙인다.
   // 이번 달(9월)은 프로토타입처럼 관측 그래프·고정비 카드 없이 "앞으로 30일" 만 둔다.
   expect(screen.getByText('앞으로 30일, 통장에 남는 돈')).toBeVisible()
   expect(screen.queryByText(/상세 거래 내역|현금흐름 요약|분석 요약/)).not.toBeInTheDocument()
-  expect(screen.getByText('AI 요약 자리 MONTH 2026-09')).toBeInTheDocument()
+  expect(screen.getByText('9월 순현금흐름은 700원이에요.')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '2026-08 선택' }))
-  expect(screen.getByText('AI 요약 자리 MONTH 2026-08')).toBeInTheDocument()
+  expect(screen.getByText('8월 순현금흐름은 600원이에요.')).toBeVisible()
   expect(screen.getByText('8월 상세 거래 내역')).toBeVisible()
   expect(screen.queryByText('앞으로 30일, 통장에 남는 돈')).not.toBeInTheDocument()
   expect(screen.queryByText(/현금흐름 요약|분석 요약/)).not.toBeInTheDocument()
@@ -96,4 +92,37 @@ it('offers a retry without the removed error paragraph or fabricated totals', ()
   fireEvent.click(screen.getByRole('button', { name: '분석 다시 확인' }))
   expect(refresh).toHaveBeenCalledOnce()
   expect(screen.queryByText(/분석 자료를 불러오지 못했어요|자료 부족/)).not.toBeInTheDocument()
+})
+it('writes the one-line annual summary and the two month sentences from twin numbers (demo QA 2026-09-27)', () => {
+  vi.mocked(useTwin).mockReturnValue({
+    data: {
+      twin: {
+        baseDate: '2026-09-27',
+        diagnostic: {
+          analysisStart: '2025-10-01',
+          analysisEnd: '2026-09-27',
+          monthlyAverageNetCashFlow: 490408,
+          analyzedMonths: [
+            { month: '2025-12', cashIn: 27409696, cashOut: 23743000, netCashFlow: 3666696 },
+            { month: '2026-02', cashIn: 19093015, cashOut: 22903000, netCashFlow: -3809985 },
+          ],
+        },
+      },
+      baseline: {},
+    },
+  } as unknown as ReturnType<typeof useTwin>)
+  render(<TwinDiagnosticSummary onFlow={vi.fn()} />)
+  expect(screen.getByText('최근 1년 동안 순현금흐름은 -143,289원으로, 월평균 490,408원이 남았어요.')).toBeVisible()
+  expect(screen.queryByText(/가장 현금 유입이 많았던 달/)).not.toBeInTheDocument()
+  cleanup()
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <TwinDiagnosticFlow initialMonth="2025-12" />
+    </QueryClientProvider>,
+  )
+  expect(screen.getByText('12월 순현금흐름은 3,666,696원이에요.')).toBeVisible()
+  expect(screen.getByText('순현금흐름이 최근 1년 월평균보다 318만원 더 남았어요.')).toBeVisible()
+  expect(screen.queryByText(/현재 현금 잔액은/)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '2026-02 선택' }))
+  expect(screen.getByText('순현금흐름이 최근 1년 월평균보다 430만원 덜 남았어요.')).toBeVisible()
 })
