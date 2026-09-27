@@ -25,7 +25,7 @@ const bodyLine = {
 
 function yearSentence(net: number | null, average: number | null | undefined) {
   if (net == null || average == null) return null
-  return `최근 1년 동안 순현금흐름은 ${money(net)}으로, 월평균 ${money(Math.abs(average))}이 ${average < 0 ? '모자랐어요' : '남았어요'}.`
+  return `최근 1년 동안 순현금흐름은 ${manwon(net)}으로, 월평균 ${manwon(Math.abs(average))}이 ${average < 0 ? '모자랐어요' : '남았어요'}.`
 }
 
 function monthSentences(
@@ -35,7 +35,7 @@ function monthSentences(
 ) {
   const difference = averageDifference(net, average)
   return [
-    net == null ? null : `${monthLabel(month)} 순현금흐름은 ${money(net)}이에요.`,
+    net == null ? null : `${monthLabel(month)} 순현금흐름은 ${manwon(net)}이에요.`,
     difference == null
       ? null
       : difference === 0

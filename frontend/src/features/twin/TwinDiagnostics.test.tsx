@@ -93,6 +93,7 @@ it('offers a retry without the removed error paragraph or fabricated totals', ()
   expect(refresh).toHaveBeenCalledOnce()
   expect(screen.queryByText(/분석 자료를 불러오지 못했어요|자료 부족/)).not.toBeInTheDocument()
 })
+// 문장 속 금액은 아래 칸과 같은 만원 반올림으로 적는다 (시연 QA 2026-09-28).
 it('writes the one-line annual summary and the two month sentences from twin numbers (demo QA 2026-09-27)', () => {
   vi.mocked(useTwin).mockReturnValue({
     data: {
@@ -112,7 +113,7 @@ it('writes the one-line annual summary and the two month sentences from twin num
     },
   } as unknown as ReturnType<typeof useTwin>)
   render(<TwinDiagnosticSummary onFlow={vi.fn()} />)
-  expect(screen.getByText('최근 1년 동안 순현금흐름은 -143,289원으로, 월평균 490,408원이 남았어요.')).toBeVisible()
+  expect(screen.getByText('최근 1년 동안 순현금흐름은 -14만원으로, 월평균 49만원이 남았어요.')).toBeVisible()
   expect(screen.queryByText(/가장 현금 유입이 많았던 달/)).not.toBeInTheDocument()
   cleanup()
   render(
@@ -120,7 +121,7 @@ it('writes the one-line annual summary and the two month sentences from twin num
       <TwinDiagnosticFlow initialMonth="2025-12" />
     </QueryClientProvider>,
   )
-  expect(screen.getByText('12월 순현금흐름은 3,666,696원이에요.')).toBeVisible()
+  expect(screen.getByText('12월 순현금흐름은 367만원이에요.')).toBeVisible()
   expect(screen.getByText('순현금흐름이 최근 1년 월평균보다 318만원 더 남았어요.')).toBeVisible()
   expect(screen.queryByText(/현재 현금 잔액은/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '2026-02 선택' }))
