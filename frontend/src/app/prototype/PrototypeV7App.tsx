@@ -86,7 +86,7 @@ import { ChatLauncher } from '@/features/ai-chat'
     /* 초안이 드는 것은 계약 코드뿐이다. 한글 라벨은 화면이 표시할 때만 만든다 (FE-013). */
     const keepPct = reservePercent(policy);
     const [draftDialog, setDraftDialog] = React.useState(null);
-    const placementSource = Object.fromEntries((picked || ['직원 채용', '광고비 집행', '커피머신 구매']).map(n =>
+    const placementSource = Object.fromEntries((picked || ['직원 채용', '광고비 집행', '장비 구매']).map(n =>
       [n, JSON.stringify([spans?.[n] ?? null, plans?.[n] ?? null, autos?.[n] ?? false])]));
     const placementBasis = JSON.stringify(placementSource);
     const currentPlacement = placement;

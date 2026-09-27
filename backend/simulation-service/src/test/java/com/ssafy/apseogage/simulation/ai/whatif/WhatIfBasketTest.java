@@ -153,7 +153,7 @@ class WhatIfBasketTest {
 		assertThat(metric(answer, "WHAT_IF_ITEM_1_AMOUNT")).isEqualTo(1_200_000L);
 		assertThat(metric(answer, "WHAT_IF_ITEM_2_AMOUNT")).isEqualTo(5_000_000L);
 		assertThat(label(answer, "WHAT_IF_ITEM_1_AMOUNT")).isEqualTo("「알바 채용」 한 달 금액");
-		assertThat(label(answer, "WHAT_IF_ITEM_2_AMOUNT")).isEqualTo("「커피머신 구매」 금액");
+		assertThat(label(answer, "WHAT_IF_ITEM_2_AMOUNT")).isEqualTo("「장비 구매」 금액");
 		assertThat(answer.metrics()).noneMatch(m -> m.code().equals("WHAT_IF_AMOUNT"));
 		assertThat(metric(answer, "WHAT_IF_ENDING_GAP"))
 				.isEqualTo(direct.baselineRisk().endingBalance() - direct.planRisk().endingBalance());
@@ -175,15 +175,15 @@ class WhatIfBasketTest {
 			assertThat(action.payload().presetId()).isEqualTo("hire-part-timer");
 			assertThat(action.payload().items()).containsExactly(
 					new AnswerAction.Item("hire-part-timer", "알바 채용", 1_200_000L, "2026-05", 10),
-					new AnswerAction.Item("buy-coffee-machine", "커피머신 구매", 5_000_000L, "2026-06", 1));
+					new AnswerAction.Item("buy-coffee-machine", "장비 구매", 5_000_000L, "2026-06", 1));
 		});
 		// 모은 조건 — 최상위는 초점(빠진 게 없으니 마지막), 가정한 기간은 비운다.
 		assertThat(answer.collect()).isNotNull().satisfies(c -> {
-			assertThat(c.title()).isEqualTo("커피머신 구매");
+			assertThat(c.title()).isEqualTo("장비 구매");
 			assertThat(c.missing()).isEmpty();
 			assertThat(c.items()).containsExactly(
 					new CollectedPlan.Item("알바 채용", "hire-part-timer", 1_200_000L, "2026-05", null, List.of()),
-					new CollectedPlan.Item("커피머신 구매", "buy-coffee-machine", 5_000_000L, "2026-06", 1, List.of()));
+					new CollectedPlan.Item("장비 구매", "buy-coffee-machine", 5_000_000L, "2026-06", 1, List.of()));
 		});
 		// 1 질문 = 1 Twin Snapshot (위 direct 계산 1회 포함).
 		assertThat(twins.fetchCount()).isEqualTo(2);

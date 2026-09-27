@@ -12,7 +12,37 @@ import { DiagnosticCostChart } from './DiagnosticCostChart'
 import { ScheduledCards } from './ScheduledCards'
 import { MonthTransactionCards } from './MonthTransactionCards'
 import { TwinAssumptionsDialog } from './TwinAssumptionsDialog'
-import { TwinAiSummary } from '@/features/diagnostic-summary/TwinAiSummary'
+
+/* 요약 리포트·돈 흐름 위 문장 (Spec 2026-09-28-demo-summary-and-anomaly-chart 1·2).
+   예전에는 AI 요약이었는데 LLM 이 늦거나(20초 타임아웃) 검증에 떨어지면 빈칸이 됐다. 문장 모양을 사장님이
+   정해 준 뒤로는 Twin 숫자로 여기서 바로 쓴다 — 늘 같은 문장이고 기다리지 않는다. */
+const headline = { font: '700 17px/1.5 var(--font-ui)', color: 'var(--text-title)', margin: 0 } as const
+const bodyLine = {
+  margin: 0,
+  font: 'var(--fw-regular) var(--fs-sm)/1.7 var(--font-ui)',
+  color: 'var(--text-muted)',
+} as const
+
+function yearSentence(net: number | null, average: number | null | undefined) {
+  if (net == null || average == null) return null
+  return `최근 1년 동안 순현금흐름은 ${money(net)}으로, 월평균 ${money(Math.abs(average))}이 ${average < 0 ? '모자랐어요' : '남았어요'}.`
+}
+
+function monthSentences(
+  month: string,
+  net: number | null | undefined,
+  average: number | null | undefined,
+) {
+  const difference = averageDifference(net, average)
+  return [
+    net == null ? null : `${monthLabel(month)} 순현금흐름은 ${money(net)}이에요.`,
+    difference == null
+      ? null
+      : difference === 0
+        ? '순현금흐름이 최근 1년 월평균과 같아요.'
+        : `순현금흐름이 최근 1년 월평균보다 ${manwon(Math.abs(difference))} ${difference > 0 ? '더' : '덜'} 남았어요.`,
+  ].filter((line): line is string => line != null)
+}
 
 function DiagnosticReadState({ state }: { state: ReturnType<typeof useTwin> }) {
   if (state.error)
@@ -173,6 +203,7 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
       ? months.reduce((sum, month) => sum + month[key]!, 0)
       : null
   if (!state.data || state.error) return <DiagnosticReadState state={state} />
+  const sentence = yearSentence(total('netCashFlow'), d?.monthlyAverageNetCashFlow)
   return (
     <>
       <div className={styles.insight}>
@@ -181,10 +212,7 @@ export function TwinDiagnosticSummary({ onFlow }: { onFlow: (month?: string) => 
           {d?.analysisEnd?.slice(0, 10) ?? '확인 전'}
         </p>
         <h2>최근 1년 현금흐름 요약</h2>
-        <p className={styles.note}>
-          연결한 계좌 거래를 기준으로 계산했어요.
-        </p>
-        <TwinAiSummary scope={state.scope} twinVersion={twin?.twinVersion} period="YEAR" />
+        {sentence && <p style={headline}>{sentence}</p>}
       </div>
       <TwinSection right={<TwinMoreLink onClick={() => onFlow()}>돈 흐름 보기</TwinMoreLink>}>
         <CashRow
@@ -255,6 +283,7 @@ export function TwinDiagnosticFlow({
   const { twin, baseline } = state.data
   const isCurrent = month?.month === twin.baseDate?.slice(0, 7)
   const difference = averageDifference(month?.netCashFlow, d?.monthlyAverageNetCashFlow)
+  const summary = monthSentences(month.month, month.netCashFlow, d?.monthlyAverageNetCashFlow)
   const calculation = baseline.calculation
   const pending = calculation?.status === 'PENDING' || calculation?.status === 'RUNNING'
   const missing = [
@@ -303,15 +332,16 @@ export function TwinDiagnosticFlow({
           ))}
         </div>
       </TwinSection>
-      {/* 선택한 달의 AI 요약 (S15P21A308-493). 예전에는 달을 바꿀 때마다 LLM 요약을 새로 만들며 로딩 문구가
-          깜빡였다 (S15P21A308-492). 이제 서버가 Twin 버전·달 단위로 캐시하고, 달을 바꾸는 동안 앞 달 문장을
-          남기며, 검증되지 않은 결과는 아무것도 덧붙이지 않는다. */}
-      <TwinAiSummary
-        scope={state.scope}
-        twinVersion={twin.twinVersion}
-        period="MONTH"
-        month={month.month}
-      />
+      {/* 선택한 달의 순현금흐름과 최근 1년 월평균과의 차이. 잔액 문장은 아래 큰 숫자와 겹쳐 두지 않는다. */}
+      {summary.length > 0 && (
+        <section aria-label="선택한 달 요약" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {summary.map((line, index) => (
+            <p key={line} style={index === 0 ? headline : bodyLine}>
+              {line}
+            </p>
+          ))}
+        </section>
+      )}
       <div className={styles.insight}>
         <p className={styles.note}>
           {isCurrent

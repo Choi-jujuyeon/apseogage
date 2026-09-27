@@ -67,6 +67,16 @@ class AnomalyCaptureTest {
         String payload=jdbc.queryForObject("SELECT payload_snapshot::text FROM financial.anomaly_detection WHERE business_id=? AND alert_type='LARGE_EXPENSE'",String.class,business);
         assertThat(payload).contains("PREVIOUS_28D_MERCHANT","한우리마트","480000","35000",candidate);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM financial.cash_flow_event WHERE business_id=? AND user_confirmed",Long.class,business)).isZero();
+        // 판정 표본 12건을 날짜 오름차순으로, 이번 값을 마지막에 — 화면 꺾은선 (Spec 2026-09-28-demo-summary-and-anomaly-chart).
+        String evidence="SELECT payload_snapshot->'evidence' FROM financial.anomaly_detection WHERE business_id=? AND alert_type='LARGE_EXPENSE'";
+        assertThat(jdbc.queryForObject("SELECT jsonb_array_length(e) FROM ("+evidence+") t(e)",Integer.class,business)).isEqualTo(2+12+1);
+        assertThat(jdbc.queryForObject("SELECT e->0->>'label' FROM ("+evidence+") t(e)",String.class,business)).isEqualTo("비교 기준");
+        assertThat(jdbc.queryForObject("SELECT e->2->>'label' FROM ("+evidence+") t(e)",String.class,business)).isEqualTo("평소 "+yesterday.minusDays(12));
+        assertThat(jdbc.queryForObject("SELECT e->2->>'amount' FROM ("+evidence+") t(e)",String.class,business)).isEqualTo("35000");
+        assertThat(jdbc.queryForObject("SELECT e->14->>'label' FROM ("+evidence+") t(e)",String.class,business)).isEqualTo("이번 "+yesterday);
+        assertThat(jdbc.queryForObject("SELECT e->14->>'amount' FROM ("+evidence+") t(e)",String.class,business)).isEqualTo("480000");
+        assertThat(jdbc.queryForObject("SELECT payload::text FROM financial.outbox_event WHERE business_id=? AND event_type='ANOMALY_DETECTED'",String.class,business))
+            .contains("평소 "+yesterday.minusDays(1),"이번 "+yesterday);
     }
 
     @Test void merchantComparisonExcludesSharedOtherStoreExcludedAndInternalTransfers() {

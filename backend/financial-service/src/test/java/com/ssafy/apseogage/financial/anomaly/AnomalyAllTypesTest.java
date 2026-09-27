@@ -36,6 +36,20 @@ class AnomalyAllTypesTest {
             if(Set.of("SETTLEMENT_DELAY","MATERIAL_COST_RATIO_SPIKE").contains(p.get("alertType"))) {
                 assertThat(p.get("previousValue")).isNull(); assertThat(p.get("currentValue")).isNull();
             }
+            // 판정 표본을 날짜와 함께 싣는다 — 화면 꺾은선 (Spec 2026-09-28-demo-summary-and-anomaly-chart).
+            @SuppressWarnings("unchecked") var evidence=(List<Map<String,Object>>)p.get("evidence");
+            var labels=evidence.stream().map(e->e.get("label")).toList();
+            switch((String)p.get("alertType")) {
+                case "SALES_DROP" -> {
+                    assertThat(labels).containsExactly("비교 기준","현재 값","평소 2026-08-21","평소 2026-08-28","평소 2026-09-04","평소 2026-09-11","이번 2026-09-18");
+                    assertThat(evidence.subList(2,7)).extracting(e->e.get("amount")).containsExactly(100L,100L,100L,100L,85L);
+                }
+                case "LARGE_EXPENSE" -> {
+                    assertThat(labels).hasSize(2+10+1).startsWith("비교 기준","현재 값","평소 2026-09-08").endsWith("평소 2026-09-17","이번 2026-09-18");
+                    assertThat(evidence.getLast().get("amount")).isEqualTo(100000L);
+                }
+                default -> assertThat(labels).noneMatch(l->((String)l).matches("^(평소|이번) .*"));
+            }
         }
         clearInvocations(outbox); when(reader.read(scope,2,now)).thenReturn(facts(false)); service.capture(scope,2,2,now);
         verify(outbox,times(5)).append(anyString(),anyString(),anyString(),anyLong(),any(),any());

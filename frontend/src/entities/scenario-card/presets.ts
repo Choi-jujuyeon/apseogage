@@ -186,7 +186,7 @@ const PROTOTYPE: readonly CardPreset[] = [
   /* ── 매장 · 설비 ───────────────────────────────────────── */
   preset({
     id: 'buy-coffee-machine',
-    title: '커피머신 구매',
+    title: '장비 구매',
     icon: 'store',
     category: 'FACILITY',
     effectType: 'ONE_TIME_EXPENSE',

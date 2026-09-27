@@ -49,7 +49,7 @@ public final class StaticCardPresetCatalog implements PresetInputValidator.Canon
 							CardPreset.AmountMeaning.PER_EXECUTION, CardPreset.Direction.INCREASE, null),
 					"고정 인력 부담 없이 업무 대응", List.of(), List.of("hire-staff"), List.of()),
 
-			preset("buy-coffee-machine", "커피머신 구매", "store", CardPreset.Category.FACILITY,
+			preset("buy-coffee-machine", "장비 구매", "store", CardPreset.Category.FACILITY,
 					resolved(CardPreset.EffectMeaning.ONE_TIME_EXPENSE, CardPreset.ValueUnit.KRW,
 							CardPreset.AmountMeaning.TOTAL, CardPreset.Direction.INCREASE, null),
 					"운영 효율 개선", List.of("hire-staff"), List.of("rent-equipment"), List.of()),

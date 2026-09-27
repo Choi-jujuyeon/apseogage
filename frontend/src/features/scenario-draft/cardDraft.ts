@@ -68,6 +68,8 @@ export interface LegacyCardFields {
 }
 
 const presetByTitle = new Map<string, CardPreset>(CARD_PRESETS.map((p) => [p.title, p]))
+// 2026-09-27 '커피머신 구매' 를 '장비 구매' 로 바꿨다. 예전 이름으로 저장된 초안도 같은 카드로 읽는다.
+presetByTitle.set('커피머신 구매', presetByTitle.get('장비 구매')!)
 const categoryByLabel = new Map<string, CardCategoryCode>(
   CARD_CATEGORIES.map((c) => [c.label, c.code]),
 )

@@ -79,16 +79,17 @@ describe('cardsFromLegacy — 이름·만원 → presetId·정수 원', () => {
 describe('legacyFromCards — presetId·정수 원 → 이름·만원', () => {
   it('유출은 음수, 유입은 양수 만원으로 돌려주고 회차·자동 배치를 옮긴다', () => {
     const out = legacyFromCards(cardsFromLegacy(legacy()), { '정산 지연': 0 })
+    // 예전 이름 '커피머신 구매' 로 저장된 초안은 새 이름 '장비 구매' 로 돌아온다 (2026-09-27).
     expect(out.picked).toEqual([
       '직원 채용',
-      '커피머신 구매',
+      '장비 구매',
       '배달앱 입점',
       '정산 지연',
       '내 카드',
     ])
     expect(out.amounts).toEqual({
       '직원 채용': -280,
-      '커피머신 구매': -500,
+      '장비 구매': -500,
       '배달앱 입점': 180,
       '정산 지연': 0,
       '내 카드': -100,
@@ -96,7 +97,7 @@ describe('legacyFromCards — presetId·정수 원 → 이름·만원', () => {
     expect(out.plans).toEqual({ '직원 채용': { starts: [2, 5], len: 3 } })
     expect(out.autos).toEqual({
       '직원 채용': false,
-      '커피머신 구매': true,
+      '장비 구매': true,
       '배달앱 입점': false,
       '정산 지연': false,
       '내 카드': false,

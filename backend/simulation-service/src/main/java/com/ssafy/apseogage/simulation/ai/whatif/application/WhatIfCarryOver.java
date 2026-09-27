@@ -40,6 +40,7 @@ final class WhatIfCarryOver {
 		PRESET_WORDS.put("아르바이트", "hire-part-timer");
 		PRESET_WORDS.put("직원", "hire-staff");
 		PRESET_WORDS.put("커피머신", "buy-coffee-machine");
+		PRESET_WORDS.put("장비구매", "buy-coffee-machine");
 		PRESET_WORDS.put("인테리어", "interior-renovation");
 		PRESET_WORDS.put("광고", "run-ads");
 		PRESET_WORDS.put("렌탈", "rent-equipment");
