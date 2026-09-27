@@ -1101,3 +1101,10 @@
     order: 3;
   }
 }
+
+.rc-report-footer-save-only {
+  justify-content: flex-end;
+}
+.rc-report-footer-save-only > div:first-child {
+  flex: none;
+}

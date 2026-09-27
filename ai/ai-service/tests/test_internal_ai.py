@@ -1517,3 +1517,30 @@ class TestCardEffectRecommendations:
         assert "매출로 이어지는 변화는 매출 비율 변화로 고릅니다" in fake.last_system
         # 기존 숫자 금지 규칙이 그대로 남는다.
         assert "숫자를 쓰지 마십시오" in fake.last_system
+
+
+def test_part_time_recommendation_prompt_separates_two_hypotheses_from_direct_wages():
+    from app.llm import prompts
+    payload = {**RECOMMENDATION_REQUEST, "card": {**RECOMMENDATION_REQUEST["card"], "presetLabel": "알바 채용"}}
+    message = prompts.recommendation_user_message(payload)
+    assert "서로 다른 추천 두 개" in message
+    assert "피크 시간" in message
+    assert "대기" in message
+    assert "인건비를 다시" in message
+    assert "관찰된 사실로 단정하지" in message
+    assert "서로 다른 추천 두 개" not in prompts.recommendation_user_message(RECOMMENDATION_REQUEST)
+
+
+def test_hiring_recommendations_request_two_options_without_changing_other_cards():
+    from app.llm import prompts
+    payload = json.loads(json.dumps(RECOMMENDATION_REQUEST))
+    payload["card"]["presetLabel"] = "알바 채용"
+    reply = json.loads(json.dumps(RECOMMENDATION_OK))
+    reply["suggestions"].append({**reply["suggestions"][0], "title": "응대 여유로 재방문 매출이 늘 수 있어요"})
+    fake = use(FakeLlm(reply))
+    response = client.post("/internal/ai/recommendations", json=payload)
+    assert response.status_code == 200
+    assert len(response.json()["suggestions"]) == 2
+    options = fake.last_schema["properties"]["suggestions"]
+    assert options["minItems"] == options["maxItems"] == 2
+    assert "minItems" not in prompts.RECOMMENDATION_SCHEMA["properties"]["suggestions"]

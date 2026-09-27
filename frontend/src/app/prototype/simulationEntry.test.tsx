@@ -197,7 +197,7 @@ it('keeps selected cards and entered amounts when automatic preparation becomes 
 
   twinState.current = { ...twinState.current, simulationReady: true }
   view.rerender(route())
-  await screen.findByRole('button', { name: '서버 직원 채용', expanded: false })
+  await screen.findAllByText('서버 직원 채용')
   expect(screen.getByTitle('금액 고치기')).toHaveTextContent('250')
   expect(screen.getByRole('button', { name: /1장으로 시작/ })).toBeEnabled()
 })

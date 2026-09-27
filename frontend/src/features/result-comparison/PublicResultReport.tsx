@@ -1,13 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '@/shared/api'
 import { formatWon } from '@/shared/lib/money'
-import { displayTime } from '@/features/diagnostic-summary/api'
 import { useReadScope } from '@/features/diagnostic-summary/scope'
 import { isPublicResultId, loadResultExplanation } from './explanation-api'
 import { Chapter } from './ReportSections'
 import { loadSimulationReport } from './result-api'
 import { ResultFinancialSections, ResultSuggestions } from './PublicResultSections'
-import { readableLimitations } from './limitations'
 import styles from './ResultReport.module.css'
 import { ResultSaveAction } from './ResultSaveAction'
 import '../dashboard/dashboard.css'
@@ -213,36 +211,7 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
             ) : null}
           </section>
         </section>
-        <footer className="rc-report-footer">
-          <div>
-            <h3>이 결과는 무엇을 바탕으로 했나요?</h3>
-            {report && (
-              <details className="rc-evidence">
-                <summary>계산 결과의 기준과 한계 보기</summary>
-                <p>
-                  기준일 {report.basis.baseDate}
-                </p>
-                {readableLimitations(report.dataBasis.limitations).map((line, index) => (
-                  <p key={index}>{line}</p>
-                ))}
-              </details>
-            )}
-            {data && (
-              <details className="rc-evidence">
-                <summary>계산에 사용한 자료와 조건 보기</summary>
-                {data.basis.dataSyncedAt ? <p>자료 기준 {displayTime(data.basis.dataSyncedAt)}</p> : null}
-                {data.basis.assumptions.length ? (
-                  data.basis.assumptions.map((line, index) => <p key={index}>{line}</p>)
-                ) : (
-                  <p>가정의 상세 근거가 아직 제공되지 않았어요.</p>
-                )}
-                {readableLimitations(data.limitations).map((line, index) => (
-                  <p key={index}>{line}</p>
-                ))}
-              </details>
-            )}
-            <p id="report-action-note">계산에 사용한 입력과 결과를 함께 보존해요.</p>
-          </div>
+        <footer className="rc-report-footer rc-report-footer-save-only">
           {scope && report?.scenarioId && report.resultKind === 'FINAL' ? (
             <ResultSaveAction
               key={[...context.key, resultId].join(':')}

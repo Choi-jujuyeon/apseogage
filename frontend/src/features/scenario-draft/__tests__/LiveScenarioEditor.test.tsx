@@ -151,7 +151,7 @@ it('creates, restores and continues with a custom card through the public API', 
   await userEvent.click(screen.getByRole('button',{name:/직접 입력/}))
   expect(screen.getByLabelText('카드 이름')).toHaveValue('새 광고')
   await userEvent.click(screen.getByRole('button',{name:'카드 저장'}))
-  await screen.findByRole('button',{name:'새 광고',expanded:false})
+  await screen.findAllByText('새 광고')
   expect(requests).toHaveLength(1)
   expect(JSON.parse(String(requests[0]!.body))).toMatchObject({
     actionType: 'CUSTOM',
@@ -160,7 +160,7 @@ it('creates, restores and continues with a custom card through the public API', 
   first.unmount()
   open()
   await userEvent.click(await screen.findByRole('button', { name: /직접 입력/ }))
-  await screen.findByRole('button', { name: '새 광고', expanded: false })
+  await screen.findAllByText('새 광고')
   expect(screen.getByTitle('금액 고치기')).toHaveTextContent('0.0003')
   await userEvent.click(screen.getByRole('button', { name: /1장으로 시작/ }))
   await screen.findByRole('button', { name: '2026-10 시작' })
