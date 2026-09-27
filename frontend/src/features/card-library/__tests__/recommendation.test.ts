@@ -6,6 +6,7 @@ import {
   invalidateRecommendation,
   resolveRecommendation,
   sameKey,
+  suggestionTone,
 } from '../recommendation'
 import type {
   EffectSuggestion,
@@ -221,5 +222,25 @@ describe('추천을 고르면 값이 빈 효과 폼 초안이 된다', () => {
 
     expect(lump.rateBasis).toBeNull()
     expect(lump.amountWon).toBeNull()
+  })
+})
+
+describe('추천 칩 부호 — 두 모달이 같은 식을 쓴다', () => {
+  const tone = (effectType: string, direction: 'INCREASE' | 'DECREASE') =>
+    suggestionTone({ effectType, direction } as Pick<EffectSuggestion, 'effectType' | 'direction'>)
+
+  it('매출·수입이 늘면 좋은 쪽이다', () => {
+    expect(tone('REVENUE_RATE_CHANGE', 'INCREASE')).toBe('up')
+    expect(tone('RECURRING_INCOME', 'INCREASE')).toBe('up')
+  })
+
+  it('지출이 줄면 좋은 쪽이다 — 종류만 보면 주의로 잘못 보인다', () => {
+    expect(tone('EXPENSE_RATE_CHANGE', 'DECREASE')).toBe('up')
+  })
+
+  it('지출이 늘거나 수입이 줄면 주의할 쪽이다', () => {
+    expect(tone('RECURRING_EXPENSE', 'INCREASE')).toBe('down')
+    expect(tone('RECURRING_INCOME', 'DECREASE')).toBe('down')
+    expect(tone('REVENUE_RATE_CHANGE', 'DECREASE')).toBe('down')
   })
 })

@@ -138,6 +138,21 @@ export interface RecommendationResult {
   limitations: readonly string[]
 }
 
+/**
+ * 추천 칩이 좋은 쪽(`up`, +)인지 주의할 쪽(`down`, −)인지.
+ *
+ * <p>매출·수입이 늘거나 지출이 줄면 좋은 쪽이다. 문장이 아니라 종류와 방향으로 정한다.
+ * 저장 초안 모달과 미리보기 모달이 **같은 식**을 쓴다 — 두 벌이면 같은 추천이 화면마다
+ * 다른 부호로 보인다 (Spec 2026-09-27 butterfly-recommendation-stability).
+ */
+export const suggestionTone = (
+  suggestion: Pick<EffectSuggestion, 'effectType' | 'direction'>,
+): 'up' | 'down' =>
+  (suggestion.effectType === 'REVENUE_RATE_CHANGE' || suggestion.effectType.endsWith('_INCOME')) ===
+  (suggestion.direction === 'INCREASE')
+    ? 'up'
+    : 'down'
+
 export const sameKey = (a: RecommendationKey | null, b: RecommendationKey | null): boolean => {
   if (a === null || b === null) return a === b
   return (

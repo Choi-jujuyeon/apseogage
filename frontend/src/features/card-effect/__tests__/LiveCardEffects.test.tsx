@@ -279,6 +279,24 @@ it('does not call CARD-10 without a store context and still allows input', async
   expect(onSave).toHaveBeenCalled()
 })
 
+it('shows placeholder chips while CARD-10 is pending and removes them after', async () => {
+  let answer: (value: unknown) => void = () => {}
+  fetchSpy.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  open()
+  expect(await screen.findByText('추천을 확인하고 있어요.')).toBeInTheDocument()
+  expect(document.querySelectorAll('.recommendation-placeholder')).toHaveLength(2)
+
+  answer({
+    status: 'AVAILABLE',
+    context: { twinVersion: 1, dataAsOf: '2026-09-19' },
+    suggestions: [suggestion('s1', '매출이 올라요', 'REVENUE_RATE_CHANGE', 'INCREASE')],
+    limitations: [],
+  })
+  expect(await screen.findByText('매출이 올라요')).toBeInTheDocument()
+  expect(document.querySelectorAll('.recommendation-placeholder')).toHaveLength(0)
+  expect(screen.queryByText('추천을 확인하고 있어요.')).not.toBeInTheDocument()
+})
+
 it('offers a retry when the AI fails', async () => {
   fetchSpy.mockResolvedValue({
     status: 'UNAVAILABLE',

@@ -30,6 +30,7 @@ export {
   invalidateRecommendation,
   resolveRecommendation,
   sameKey,
+  suggestionTone,
 } from './recommendation'
 export type {
   EffectFormDraft,

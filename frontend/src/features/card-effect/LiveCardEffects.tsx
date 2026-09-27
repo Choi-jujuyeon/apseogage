@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import type { EditorCard, EditorEffect } from '@/features/scenario-draft/scenarioEditorApi'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { useRecommendation } from '@/features/card-library/useRecommendation'
+import { suggestionTone } from '@/features/card-library/recommendation'
 import './liveCardEffects.css'
 import { basisAmount, rippleAmount, type RippleBasis } from './rippleBasis'
 import { editableEffect } from './storedEffects'
@@ -58,6 +59,25 @@ const Wing = ({ size, color }: { size: number; color: string }) => (
       <path d="M12 9c2.4-4.4 8-5.4 8.8-1.6.8 3.8-3.4 5-4.4 5.6 2 .3 4 1.6 3.4 3.6-.7 2.2-5.8 1.6-7.8-3.6" />
     </g>
   </svg>
+)
+
+/**
+ * CARD-10 응답을 기다리는 동안 추천 칩이 올 자리. 누를 수 없고 읽지 않는다 — 상태는 옆의
+ * `role="status"` 문장이 알린다. 두 나비효과 모달이 같이 쓴다.
+ */
+export const RecommendationPlaceholder = () => (
+  <ul
+    aria-hidden="true"
+    style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}
+  >
+    {[132, 96].map((width) => (
+      <li
+        key={width}
+        className="recommendation-placeholder"
+        style={{ width, height: 30, borderRadius: 10, background: '#F4F5F7' }}
+      />
+    ))}
+  </ul>
 )
 
 /** 칸에 올릴 저장 효과. 같은 칸 효과가 여럿이면 첫 번째만 — 합치지 않는다 (BR-042). */
@@ -518,6 +538,8 @@ export function LiveCardEffects({
               추천을 확인하고 있어요.
             </span>
           )}
+          {/* 응답까지 몇 초 걸린다. 칩이 올 자리를 먼저 보여 기다리는 중임을 알린다. */}
+          {status === 'REQUESTING' && <RecommendationPlaceholder />}
           {status === 'UNAVAILABLE_AI' && (
             <span role="status" style={note}>
               지금은 추천을 만들지 못했어요. 직접 입력해도 되고,{' '}
@@ -539,10 +561,7 @@ export function LiveCardEffects({
           {advice.state.suggestions.length > 0 && (
             <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
               {advice.state.suggestions.map((suggestion) => {
-                const good =
-                  (suggestion.effectType === 'REVENUE_RATE_CHANGE' ||
-                    suggestion.effectType.endsWith('_INCOME')) ===
-                  (suggestion.direction === 'INCREASE')
+                const good = suggestionTone(suggestion) === 'up'
                 return (
                   <li
                     key={suggestion.suggestionId}

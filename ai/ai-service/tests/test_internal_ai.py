@@ -1465,3 +1465,55 @@ class TestCardEffectRecommendations:
         client.post("/internal/ai/recommendations", json=RECOMMENDATION_REQUEST)
 
         assert "metrics" not in fake.last_system
+
+    def test_schema_pairs_effect_type_with_rate_basis(self):
+        """효과 종류와 분모의 짝을 생성 스키마가 강제한다.
+
+        한 덩어리일 때 모델이 금액 효과에 분모를 붙여 소비자가 응답 전체를 버렸다
+        (Spec 2026-09-27 butterfly-recommendation-stability).
+        """
+        from app.llm import prompts
+
+        branches = prompts.RECOMMENDATION_SCHEMA["properties"]["suggestions"]["items"]["anyOf"]
+        pairs = {
+            tuple(b["properties"]["effectType"]["enum"]): b["properties"]["rateBasis"]
+            for b in branches
+        }
+
+        assert pairs[("REVENUE_RATE_CHANGE",)]["enum"] == ["BASELINE_REVENUE"]
+        # 운영비 비율에 매출 분모가 없다 (BR-034).
+        assert pairs[("EXPENSE_RATE_CHANGE",)]["enum"] == [
+            "BASELINE_OPERATING_EXPENSE",
+            "BASELINE_COST_ITEM",
+        ]
+        amount = next(v for k, v in pairs.items() if "RECURRING_EXPENSE" in k)
+        assert amount == {"type": "null", "description": "비율이 아니므로 null."}
+
+    def test_schema_branches_cover_exactly_the_supported_types(self):
+        """갈래를 나눠도 지원 유형을 늘리거나 줄이지 않는다."""
+        import typing
+
+        from app.api import schemas
+        from app.llm import prompts
+
+        branches = prompts.RECOMMENDATION_SCHEMA["properties"]["suggestions"]["items"]["anyOf"]
+        types = [t for b in branches for t in b["properties"]["effectType"]["enum"]]
+
+        assert sorted(types) == sorted(typing.get_args(schemas.SupportedEffectType))
+        assert len(types) == len(set(types))
+        for b in branches:
+            assert b["additionalProperties"] is False
+            assert set(b["required"]) == set(b["properties"])
+
+    def test_prompt_asks_title_to_follow_money_direction(self):
+        """제목이 고른 종류의 돈 방향을 말하게 한다 (FR-AI-004).
+
+        좋은 문장에 지출 종류를 붙이면 화면이 주의(−)로 표시한다.
+        """
+        fake = use(FakeLlm(RECOMMENDATION_OK))
+        client.post("/internal/ai/recommendations", json=RECOMMENDATION_REQUEST)
+
+        assert "돈의 방향" in fake.last_system
+        assert "매출로 이어지는 변화는 매출 비율 변화로 고릅니다" in fake.last_system
+        # 기존 숫자 금지 규칙이 그대로 남는다.
+        assert "숫자를 쓰지 마십시오" in fake.last_system
