@@ -155,6 +155,14 @@ class CardOpenApiContractTest {
         assertThat(spec.path("paths").has(BASE + "/search-policy")).isFalse();
     }
 
+    @Test void previewMonthsCarryOptionalRevenueAxis() {
+        var month = spec.at("/components/schemas/CardPreviewMonth");
+        assertThat(month.path("properties").path("baselineRevenue").toString()).contains("integer", "null");
+        assertThat(month.path("properties").path("plannedRevenue").toString()).contains("integer", "null");
+        // 분모가 없으면 응답에서 빠진다 — 필수가 아니다.
+        assertThat(month.path("required").toString()).doesNotContain("baselineRevenue", "plannedRevenue");
+    }
+
     private JsonNode operation(String path, String method) { return spec.path("paths").path(BASE + path).path(method); }
     private JsonNode request(String path, String method) {
         return resolve(operation(path, method).path("requestBody").path("content").path("application/json").path("schema"));

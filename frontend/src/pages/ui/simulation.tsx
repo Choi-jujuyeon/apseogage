@@ -22,6 +22,7 @@ import {
   usePublicCardCatalog, publicPresetDisplay, PublicPresetDetails, suggestionTone
 } from '@/features/card-library'
 import { RecommendationPlaceholder } from '@/features/card-effect/LiveCardEffects'
+import { PlacementTrendChart } from '@/features/scenario-draft/PlacementTrendChart'
 const LFASSET = A;
 (function () {
   const { Panel, Button, Badge, TipBox, StatCard, GameCard, LineChart, InsightItem, Input, IconButton, Tabs } = prototypeWindow.DS;
@@ -1245,6 +1246,23 @@ const LFASSET = A;
       setMode(RECS[i].key);
       if (onType) onType(RECS[i].key);
     };
+    /* 그래프 탭 — 통장 잔액 · 매출 · 현금 유보 (Spec 2026-09-27 placement-chart-tabs).
+       추천안을 적용하면 그 유형이 이긴 기준의 탭으로 한 번 옮긴다. 사장님이 탭을 고른 뒤에는 그대로 둔다. */
+    const [chartTab, setChartTab] = React.useState('balance');
+    const chartTabPicked = React.useRef(false);
+    React.useEffect(() => {
+      if (!live || recPick == null || chartTabPicked.current) return;
+      setChartTab(REC_DEFS[recPick]?.[0] === 'MAX_REVENUE' ? 'revenue' : 'reserve');
+    }, [recPick]);
+    const pickChartTab = tab => { chartTabPicked.current = true; setChartTab(tab); };
+    const liveRows = live?.monthly?.length === 12 ? live.monthly : null;
+    const revenueReady = !!liveRows && liveRows.every(r => typeof r.plannedRevenue === 'number' && typeof r.baselineRevenue === 'number');
+    const revenueTotal = revenueReady ? liveRows.reduce((s2, r) => s2 + r.plannedRevenue, 0) : 0;
+    const revenueLift = revenueReady ? revenueTotal - liveRows.reduce((s2, r) => s2 + r.baselineRevenue, 0) : 0;
+    const liveGoalsReady = !!liveRows && live.goals?.length === 12;
+    const goalOf = row => liveGoalsReady ? live.goals.find(goal => goal.month === row.month) : null;
+    const goalMetMonths = liveGoalsReady ? live.goals.filter(goal => goal.shortfall <= 0).length : 0;
+    const manText = won => Math.round(won / 10000).toLocaleString('ko-KR');
     React.useEffect(() => {
       if (!recLoad) return;
       setLoadStep(0);
@@ -1496,14 +1514,50 @@ const LFASSET = A;
           boxShadow: '0 1px 2px rgba(23,21,20,.06), 0 10px 28px rgba(23,21,20,.05)'
         }}>
               <span className="preview-balance-heading" style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6 }}>
-                <span style={{ font: '700 17px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>달마다 통장에 남는 돈</span>
-                <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
-                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.' : keepMode ? (live ? '점선은 목표를 지켰을 때의 잔액이에요. 빨강은 목표 미달 또는 마이너스예요.' : '점선은 그 달에 남기려는 돈이에요.') : '마이너스가 되면 빨갛게 표시돼요.'}
+                <span style={{ font: '700 17px/1.3 var(--font-ui)', color: 'var(--text-title)', letterSpacing: '-.01em' }}>
+                  {!live || chartTab === 'balance' ? '달마다 통장에 남는 돈' : chartTab === 'revenue' ? '달마다 매출' : '달마다 남긴 돈'}
                 </span>
+                <span style={{ flex: 1, font: 'var(--fw-regular) 11px/1.5 var(--font-ui)', color: 'var(--text-muted)' }}>
+                  {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.'
+                    : live && chartTab === 'revenue' ? (revenueReady ? '1년 매출 ' + manText(revenueTotal) + '만원 · 기본 예상보다 ' + (revenueLift >= 0 ? '+' : '−') + manText(Math.abs(revenueLift)) + '만원' : '')
+                    : live && chartTab === 'reserve' ? (liveGoalsReady ? '그 달 들어온 돈 − 나간 돈이에요 · 12달 중 ' + goalMetMonths + '달 목표 달성' : '그 달 들어온 돈 − 나간 돈이에요 · 유형을 고르면 목표선이 보여요')
+                    : keepMode ? (live ? '점선은 목표를 지켰을 때의 잔액이에요. 빨강은 목표 미달 또는 마이너스예요.' : '점선은 그 달에 남기려는 돈이에요.') : '마이너스가 되면 빨갛게 표시돼요.'}
+                </span>
+                {live && previewReady ? (
+                  <span role="tablist" aria-label="그래프 종류" className="preview-chart-tabs" style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 999, background: '#F4F5F7' }}>
+                    {[['balance', '통장 잔액'], ['revenue', '매출'], ['reserve', '현금 유보']].map(([key, name]) => (
+                      <button key={key} type="button" role="tab" aria-selected={chartTab === key} onClick={() => pickChartTab(key)} style={{
+                        all: 'unset', cursor: 'pointer', padding: '5px 11px', borderRadius: 999,
+                        background: chartTab === key ? 'var(--white)' : 'transparent',
+                        boxShadow: chartTab === key ? '0 1px 2px rgba(23,21,20,.12)' : 'none',
+                        font: 'var(--fw-' + (chartTab === key ? 'bold' : 'regular') + ') 11px/1 var(--font-ui)',
+                        color: chartTab === key ? 'var(--text-title)' : 'var(--text-muted)'
+                      }}>{name}</button>
+                    ))}
+                  </span>
+                ) : null}
                 <span style={{ font: 'var(--fw-regular) 10px/1 var(--font-ui)', color: 'var(--text-muted)' }}>단위: 만원</span>
               </span>
 
-              {previewReady ? <div className="preview-balance-scroll" role="region" aria-label="월별 예상 잔액 그래프 스크롤" aria-busy={!!live?.previewPending} tabIndex={0} style={{ opacity: live?.previewPending || live?.previewFailed ? 0.55 : 1, transition: 'opacity .2s' }}><div className="preview-balance-plot">
+              {previewReady && live && liveRows && chartTab === 'revenue' ? (
+                revenueReady ? (
+                  <PlacementTrendChart ariaLabel="월별 계획 매출 그래프" primaryLabel="이 배치의 매출" referenceLabel="기본 예상 매출"
+                    points={liveRows.map((row, k) => ({ label: monthText(row.month, k), value: row.plannedRevenue, reference: row.baselineRevenue }))} />
+                ) : (
+                  <div role="status" style={{ minHeight: 232, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', font: 'var(--fw-regular) var(--fs-xs)/1.6 var(--font-ui)', color: 'var(--text-muted)' }}>
+                    매출 기준이 없어 보여 드릴 수 없어요.
+                  </div>
+                )
+              ) : previewReady && live && liveRows && chartTab === 'reserve' ? (
+                <PlacementTrendChart ariaLabel="월별 현금 유보 그래프" primaryLabel="그 달 남긴 돈" referenceLabel="남기려는 목표" zeroLine
+                  points={liveRows.map((row, k) => {
+                    const goal = goalOf(row);
+                    return {
+                      label: monthText(row.month, k), value: row.netCashFlow, reference: goal ? goal.targetBalance : null,
+                      flag: goal && goal.shortfall > 0 ? '목표 −' + manText(goal.shortfall) + '만' : null
+                    };
+                  })} />
+              ) : previewReady ? <div className="preview-balance-scroll" role="region" aria-label="월별 예상 잔액 그래프 스크롤" aria-busy={!!live?.previewPending} tabIndex={0} style={{ opacity: live?.previewPending || live?.previewFailed ? 0.55 : 1, transition: 'opacity .2s' }}><div className="preview-balance-plot">
               <span style={{ position: 'relative', display: 'block', height: H_CH, marginTop: 44 }}>
                 {/* 0원 선 */}
                 <span aria-hidden="true" style={{

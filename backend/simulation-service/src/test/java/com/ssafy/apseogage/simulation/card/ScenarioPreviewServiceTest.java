@@ -19,6 +19,7 @@ import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.common.error.BusinessException;
 import com.ssafy.apseogage.simulation.common.error.ErrorCode;
+import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutor;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.run.support.StubTwinSnapshotPort;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
@@ -323,6 +324,68 @@ class ScenarioPreviewServiceTest {
 				.contains("미리보기는 월말 잔액 기준으로만 판정했습니다.");
 	}
 
+	// ── 매출 축 (Spec 2026-09-27 placement-chart-tabs) ─────────────────
+
+	@Test
+	@DisplayName("월별 계획 매출은 매출 나비효과가 걸린 달만 오르고, 합계가 최고 매출형 순위 계산과 같다")
+	void plannedRevenueFollowsSalesButterflyAndMatchesRanking() {
+		twins.completeBaseline();
+		CardSnapshot card = cardWith(salesButterfly("0.10", 2));
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(card));
+
+		Preview preview = preview(VERSION_NO);
+
+		for (ScenarioPreviewService.Month month : preview.monthly()) {
+			YearMonth ym = YearMonth.parse(month.month());
+			boolean lifted = !ym.isBefore(EXECUTION_MONTH) && ym.isBefore(EXECUTION_MONTH.plusMonths(2));
+			assertThat(month.baselineRevenue()).isEqualTo(2_000_000L);
+			assertThat(month.plannedRevenue()).as(month.month()).isEqualTo(lifted ? 2_200_000L : 2_000_000L);
+		}
+		long plannedTotal = preview.monthly().stream().mapToLong(ScenarioPreviewService.Month::plannedRevenue).sum();
+
+		// 같은 카드를 최고 매출형 순위 평가기에 넣으면 같은 합계가 나와야 한다.
+		var inputs = twins.fetchProjectionInputs(SCOPE.businessId(), SCOPE.storeId(), TWIN_VERSION,
+				com.ssafy.apseogage.simulation.engine.domain.Money.ZERO, "req-parity", 7L);
+		var base = inputs.monthly().baseMonth();
+		var ranked = com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.evaluate(
+				com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.ResolvedCard
+						.executableFrom(List.of(card)),
+				inputs.monthly(), base.plusMonths(11), maxRevenuePolicy(), inputs.baselineRevenue(),
+				OptimizationJobExecutor.computeBaselineNetCashflow(inputs.monthly()),
+				inputs.baselineOperatingExpense(), inputs.monthly().minimumReserve());
+		assertThat(ranked.plannedRevenueTotal().won()).isEqualTo(plannedTotal);
+		assertThat(plannedTotal).isEqualTo(24_000_000L + 400_000L);
+	}
+
+	@Test
+	@DisplayName("매출 분모가 없으면 월별 매출과 1년 합계를 비운다 — 0원으로 그리지 않는다")
+	void revenueIsEmptyWithoutDenominators() {
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWith(salesButterfly("0.10", 2))));
+		when(versions.operatingPolicyJson(VERSION_ID)).thenReturn(MAX_REVENUE_POLICY_JSON);
+
+		Preview preview = preview(VERSION_NO);
+
+		assertThat(preview.monthly()).allSatisfy(month -> {
+			assertThat(month.baselineRevenue()).isNull();
+			assertThat(month.plannedRevenue()).isNull();
+		});
+		assertThat(preview.goalEvaluation().get("totalRevenue")).isNull();
+	}
+
+	@Test
+	@DisplayName("운영 유형이 있으면 goalEvaluation 의 1년 매출·운영손익을 월별 매출과 같은 계산으로 채운다")
+	void goalEvaluationTotalsUsePlannedRevenue() {
+		twins.completeBaseline();
+		when(cards.findAll(VERSION_ID)).thenReturn(List.of(cardWith(salesButterfly("0.10", 2))));
+		when(versions.operatingPolicyJson(VERSION_ID)).thenReturn(MAX_REVENUE_POLICY_JSON);
+
+		Map<String, Object> goal = preview(VERSION_NO).goalEvaluation();
+
+		assertThat(goal.get("totalRevenue")).isEqualTo(24_400_000L);
+		// 운영비 나비효과가 없으니 운영손익 = 계획 매출 − 기본 운영비(월 40만 × 12).
+		assertThat(goal.get("totalOperatingResult")).isEqualTo(24_400_000L - 4_800_000L);
+	}
+
 	// ── 실패 흐름 ────────────────────────────────────────────
 
 	@Test
@@ -376,6 +439,41 @@ class ScenarioPreviewServiceTest {
 				.executionMonths(List.of(new CardSnapshot.ExecutionMonth(
 						EXECUTION_MONTH, "USER_SELECTED", true, at, null, 0, at)))
 				.allowedMonths(List.of())
+				.build();
+	}
+
+	private static final String MAX_REVENUE_POLICY_JSON = """
+			{"profileType":"MAX_REVENUE","reserveRatio":0.30,"basis":"BASELINE_NET_CASHFLOW",
+			 "targetMetric":"MONTH_NET_CASHFLOW","policyVersion":"V8_20260924"}
+			""";
+
+	private static com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy maxRevenuePolicy() {
+		return new com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy(
+				com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy.ProfileType.MAX_REVENUE,
+				new java.math.BigDecimal("0.30"), "BASELINE_NET_CASHFLOW", "MONTH_NET_CASHFLOW", "V8_20260924");
+	}
+
+	private static CardSnapshot cardWith(CardEffectSnapshot effect) {
+		return cardWithOneTimeExpense(100_000L).toBuilder()
+				.effects(List.of(oneTimeExpense(100_000L), effect))
+				.build();
+	}
+
+	/** 매출 나비효과 — 실행 월부터 {@code months} 달 동안 기본 예상 매출의 {@code rate}. */
+	private static CardEffectSnapshot salesButterfly(String rate, int months) {
+		return oneTimeExpense(0L).toBuilder()
+				.name("sales")
+				.valueType("RATE")
+				.effectRole("BUTTERFLY")
+				.changeCause("SALES_VOLUME")
+				.effectType("SALES_RATE")
+				.unit("RATE")
+				.direction("IN")
+				.amount(null)
+				.rate(new java.math.BigDecimal(rate))
+				.rateBasis("BASELINE_REVENUE")
+				.periodAnchor("FIRST_EXECUTION")
+				.durationMonths(months)
 				.build();
 	}
 

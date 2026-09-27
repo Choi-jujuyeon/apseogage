@@ -4556,6 +4556,10 @@ export interface components {
             endingBalance: number;
             /** Format: int64 */
             netCashFlow: number;
+            /** Format: int64 */
+            baselineRevenue?: number | null;
+            /** Format: int64 */
+            plannedRevenue?: number | null;
         };
         /** @description Monthly resolution; daily date fields are unavailable and omitted. */
         CardPreviewSummary: {
