@@ -24,7 +24,7 @@ it('opens schedules locally and filters examples without making any network requ
     expect(screen.getByRole('region', { name: '실행 일정' })).toBeInTheDocument()
     expect(
       screen.queryByRole('button', {
-        name: /이 계획을 목표로|저장 결과 자세히 보기|최근 결과 보기|새 계획 만들기/,
+        name: /이 계획을 목표로|리포트 상세보기|최근 결과 보기|새 계획 만들기/,
       }),
     ).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '2026 상반기' }))

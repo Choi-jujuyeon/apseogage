@@ -1445,6 +1445,22 @@ _TWIN_FACT_LABEL = {
 }
 
 
+def recommendation_schema(payload: dict[str, Any]) -> dict[str, Any]:
+    """채용은 서로 다른 두 정성 후보를 요청하되 공용 스키마는 변경하지 않는다."""
+    if (payload.get("card") or {}).get("presetLabel") not in {"알바 채용", "직원 채용"}:
+        return RECOMMENDATION_SCHEMA
+    options = RECOMMENDATION_SCHEMA["properties"]["suggestions"]
+    return {
+        **RECOMMENDATION_SCHEMA,
+        "properties": {"suggestions": {
+            **options,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "주문 이탈 완화와 재방문 가능성의 서로 다른 정성 가설 두 개. 수치는 만들지 않는다.",
+        }},
+    }
+
+
 def recommendation_boundary() -> str:
     """`AI-I05` 의 경계.
 
@@ -1470,8 +1486,9 @@ def recommendation_boundary() -> str:
 9. 사용자가 고르면 값·기간·분모가 빈 입력 폼이 열립니다. 그 값을 대신 정해 주지 마십시오.
 10. 제목은 고른 효과 종류와 방향이 뜻하는 **돈의 방향**을 말하십시오. 화면은 종류와 방향으로
    좋은 쪽·주의할 쪽을 표시합니다.
-   - 매출 비율 변화·늘어남이면 "매출이 늘 수 있어요", 운영비 비율 변화·늘어남이면
-     "운영비가 늘 수 있어요" 처럼 씁니다.
+   - 돈의 방향뿐 아니라 이 카드로 달라질 구체적인 이유를 짧게 담습니다.
+     예: "대기가 줄어 매출이 늘 수 있어요", "추가 주문으로 재료비가 늘 수 있어요".
+   - 직접 효과에 이미 반영된 인건비·구입비를 나비효과로 중복 추천하지 마십시오.
    - 손님·인지도·서비스 품질처럼 매출로 이어지는 변화는 매출 비율 변화로 고릅니다.
    - 좋은 변화를 말하면서 지출 종류를 고르지 마십시오.
    - "정산 흐름이 영향을 받을 수 있어요" 처럼 방향을 알 수 없는 제목을 쓰지 마십시오."""
@@ -1492,6 +1509,16 @@ def recommendation_user_message(payload: dict[str, Any]) -> str:
         lines.append(f"카드 이름: {title}")
     if card.get("presetLabel"):
         lines.append(f"고른 프리셋: {card['presetLabel']}")
+
+    if card.get("presetLabel") in {"알바 채용", "직원 채용"}:
+        lines.append(
+            "채용의 서로 다른 추천 두 개를 제안하세요. "
+            "피크 시간 대기 감소에 따른 주문 이탈 완화와 응대 여유에 따른 재방문 가능성을 각각 검토하세요. "
+            "두 후보는 서로 다른 경로로 매출에 영향을 줄 수 있다는 일반 가설입니다. "
+            "이 매장에서 관찰된 사실로 단정하지 마세요. "
+            "입력한 인건비를 다시 지출 증가로 추천하지 마세요. "
+            "제목은 구체적인 이유와 매출 방향을 짧게 표시하고, 수치·기간은 만들지 마세요."
+        )
 
     effects = card.get("directEffects") or []
     if effects:

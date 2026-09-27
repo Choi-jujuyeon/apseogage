@@ -305,10 +305,10 @@ it('hides internal limitation codes and refs, maps known backend sentences and s
   show()
   await screen.findByText('서버가 계산한 최소 유지 잔액 미달')
   // 코드뿐인 목록은 한 줄로만 알린다.
-  expect(screen.getAllByText('자동 예상이라 실제와 다를 수 있어요.')).toHaveLength(1)
-  expect(screen.getByText('대출 상환액은 원금과 이자를 나누지 않고 한 번에 반영했어요.')).toBeInTheDocument()
-  expect(screen.getByText('매달 반복되는 거래는 아직 따로 묶지 않았어요.')).toBeInTheDocument()
-  expect(screen.getByText('카드 정산 입금일은 과거 평균으로 잡았어요')).toBeInTheDocument()
+  expect(screen.queryAllByText('자동 예상이라 실제와 다를 수 있어요.')).toHaveLength(0)
+  expect(screen.queryByText('대출 상환액은 원금과 이자를 나누지 않고 한 번에 반영했어요.')).not.toBeInTheDocument()
+  expect(screen.queryByText('매달 반복되는 거래는 아직 따로 묶지 않았어요.')).not.toBeInTheDocument()
+  expect(screen.queryByText('카드 정산 입금일은 과거 평균으로 잡았어요')).not.toBeInTheDocument()
   for (const hidden of [
     /CURRENT_DAY_COVERAGE_UNKNOWN/,
     /HELD_CARD_RECONCILIATION_UNCONFIRMED/,
@@ -324,14 +324,14 @@ it('hides internal limitation codes and refs, maps known backend sentences and s
   expect(screen.getByText('2027년 8월 · 월말 잔액')).toBeInTheDocument()
   expect(screen.queryByText(/기준월 2026-09/)).not.toBeInTheDocument()
 })
-it('loads stored SIM-03 daily details only when opened', async () => {
+it('keeps the result summary without removed evidence sections or daily drilldown', async () => {
   const fetcher = stub()
   show()
   await screen.findByText('서버가 계산한 최소 유지 잔액 미달')
+  for (const label of ['월말 위험과 계산 기준 확인', '30일 일별 흐름 확인', '이 결과는 무엇을 바탕으로 했나요?', '계산 결과의 기준과 한계 보기', '계산에 사용한 자료와 조건 보기']) {
+    expect(screen.queryByText(label)).not.toBeInTheDocument()
+  }
   expect(fetcher.mock.calls.some(([u]) => String(u).endsWith('/daily'))).toBe(false)
-  await userEvent.click(screen.getByRole('button', { name: '30일 일별 흐름 확인' }))
-  expect(await screen.findByRole('table', { name: '30일 일별 현금흐름' })).toBeVisible()
-  expect(screen.getByText('22원')).toBeVisible()
 })
 it('failed revalidation hides prior financial facts and permits an explicit retry', async () => {
   let missing = false

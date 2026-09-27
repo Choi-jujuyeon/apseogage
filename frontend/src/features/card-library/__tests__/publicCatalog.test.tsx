@@ -1,4 +1,4 @@
-import { act, cleanup, screen, within } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { renderPrototype } from '@/app/prototype/renderPrototype'
@@ -113,63 +113,18 @@ it('서버 카드의 금액 편집과 담기는 별개이고 같은 이름도 pr
   expect(change).not.toHaveBeenCalled()
 })
 
-it('서버 프리셋 상세에 샘플 AI 근거·나비효과 수치를 섞지 않는다', async () => {
+it('카드 이름은 상세 화면을 열지 않고 금액 수정과 담기는 유지한다', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(page([preset('hire-staff', '직원 채용')]))))
   open()
-  await screen.findByText('직원 채용')
+  const title = await screen.findByText('직원 채용')
+  expect(screen.queryByRole('button', { name: /^직원 채용$/ })).not.toBeInTheDocument()
+  await userEvent.click(title)
+  expect(screen.queryByRole('region', { name: '직원 채용 입력 안내' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '추천 받기' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: /^담기$/ }))
-  await userEvent.click(screen.getAllByRole('button', { name: /^직원 채용$/ }).at(-1)!)
-  const detail = screen.getByRole('region', { name: '직원 채용 입력 안내' })
-  expect(within(detail).getByText('매월')).toBeInTheDocument()
-  expect(screen.queryByText('AI 예상')).not.toBeInTheDocument()
-  expect(screen.queryByText(/3,182건/)).not.toBeInTheDocument()
-  expect(screen.queryByText(/주문 \+14%/)).not.toBeInTheDocument()
-  expect(screen.getByRole('region', { name: '직원 채용 나비효과 추천' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '추천 받기' })).toBeDisabled()
-})
-
-it('서버 카드 추천은 예시 초안 대신 사용자가 확인한 직접 효과만 사용하고 로컬에 보관한다', async () => {
-  const user = userEvent.setup()
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(page([preset()]))))
-  const recommender = vi.fn(async () => ({
-    available: true, basis: { twinVersion: 14, dataAsOf: '2026-09-08T01:00:00Z' }, limitations: [],
-    suggestions: [{ suggestionId: 'suggestion_01', title: '주문 증가 가설', reason: '업무 여력이 늘 수 있어요',
-      effectType: 'REVENUE_RATE_CHANGE', direction: 'INCREASE', rateBasis: 'BASELINE_REVENUE',
-      sourceRefs: [], limitations: [] }],
-  }))
-  const change = vi.fn()
-  const draftKey = JSON.stringify(['b', 's', 14, 'server-hire'])
-  open({
-    recommendationContext: { businessId: 'b', storeId: 's', twinVersion: 14 }, recommender,
-    onDraftChange: change, picked: ['server-hire'], amounts: { 'server-hire': -280 },
-    draftState: {
-      confirmedDirectEffects: { 'server-hire': { effectType: 'ONE_TIME_INCOME', direction: 'INCREASE', rateBasis: null } },
-      recommendationDrafts: { [draftKey]: [{ suggestionId: 'preview-only', confirmedByUser: true }] },
-    },
-  })
-  await user.click(await screen.findByRole('button', { name: '서버 직원 채용' }))
-  expect(screen.getByTitle('금액 고치기')).toHaveTextContent('—')
-  expect(screen.queryByText('확인한 효과 초안 1개 · 서버 저장 전')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: '추천 받기' }))
-  expect(recommender.mock.lastCall).toEqual([expect.objectContaining({
-    presetId: 'server-hire', customTitle: null, directEffects: [],
-  })])
-  await user.click(screen.getByTitle('금액 고치기'))
-  await user.type(screen.getByRole('textbox', { name: '서버 직원 채용 금액 (만원)' }), '250{Enter}')
-  await user.click(screen.getByRole('button', { name: '추천 받기' }))
-  expect(recommender.mock.lastCall).toEqual([expect.objectContaining({
-    directEffects: [{ effectType: 'RECURRING_EXPENSE', direction: 'INCREASE', rateBasis: null }],
-  })])
-  await user.click(await screen.findByRole('button', { name: '주문 증가 가설 효과 입력' }))
-  const form = within(screen.getByRole('form', { name: '추천 효과 입력' }))
-  await user.type(form.getByLabelText('변화율 (%)'), '5')
-  await user.type(form.getByLabelText('실행 후 시작 (개월)'), '0')
-  await user.type(form.getByLabelText('적용 기간 (개월)'), '2')
-  await user.click(form.getByRole('checkbox'))
-  await user.click(form.getByRole('button', { name: '초안에 반영' }))
-  expect(screen.getByText('확인한 효과 초안 1개 · 서버 저장 전')).toBeInTheDocument()
-  expect(change).not.toHaveBeenCalled()
-  expect(screen.getByRole('button', { name: /계획 저장 연결 준비 중/ })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '✓ 담음' })).toBeInTheDocument()
+  await userEvent.click(screen.getByTitle('금액 고치기'))
+  expect(screen.getByRole('textbox', { name: '직원 채용 금액 (만원)' })).toBeVisible()
 })
 
 it('페이지를 누락하지 않고 서버 카테고리와 제목으로 필터링한다', async () => {

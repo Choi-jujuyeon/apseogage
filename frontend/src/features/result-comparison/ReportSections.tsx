@@ -38,7 +38,6 @@ export function EditButton({ onEdit }: { onEdit?: () => void }) {
       disabled={!onEdit}
       onClick={onEdit}
       title={onEdit ? undefined : pending}
-      aria-describedby={onEdit ? undefined : 'report-action-note'}
     >
       ‹ &nbsp; 배치 다시 하기
     </button>

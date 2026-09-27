@@ -6,7 +6,6 @@ import { SimulationGuide } from '@/features/simulation-guide/SimulationGuide'
 import { CustomCardForm } from '@/features/card-library/CustomCardForm'
 import { customAmountDisplay } from '@/features/scenario-draft/customCardInput'
 import { useSession } from '@/features/auth'
-import { CardRecommendationPanel } from './CardRecommendationPanel'
 import { PrototypeDialog, PrototypeDialogTitle } from '@/shared/ui/PrototypeDialog'
 import { A, DS, prototypeWindow } from '@/shared/lib/prototype-runtime'
 import { createLayoutHistory, layoutHistory } from '@/features/scenario-draft/layoutHistory'
@@ -19,7 +18,7 @@ import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
   IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, SOURCE_LABELS, beginAmountEdit, beginClassification, cancelAmountEdit,
   changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier, useRecommendation,
-  usePublicCardCatalog, publicPresetDisplay, PublicPresetDetails, suggestionTone
+  usePublicCardCatalog, publicPresetDisplay, suggestionTone
 } from '@/features/card-library'
 import { RecommendationPlaceholder } from '@/features/card-effect/LiveCardEffects'
 import { PlacementTrendChart } from '@/features/scenario-draft/PlacementTrendChart'
@@ -148,14 +147,12 @@ const LFASSET = A;
     React.useEffect(() => () => { if (classifyAbort.current) classifyAbort.current.abort(); }, []);
     const [cat, setCat] = React.useState('인력');
     const [q, setQ] = React.useState('');
-    const [focus, setFocus] = React.useState(null);
     const [mine, setMine] = React.useState(() => connected ? [] : structuredClone(draftState?.mine || []));
     const [draft, setDraft] = React.useState({ name: '' });
     const [making, setMaking] = React.useState(null);
     const [chainEdit] = React.useState(() => connected ? {} : structuredClone(draftState?.chainEdit || {}));
-    const [recommendationDrafts, setRecommendationDrafts] = React.useState(() => connected ? {} : structuredClone(draftState?.recommendationDrafts || {}));
+    const [recommendationDrafts] = React.useState(() => connected ? {} : structuredClone(draftState?.recommendationDrafts || {}));
     const [confirmedDirectEffects, setConfirmedDirectEffects] = React.useState(() => connected ? {} : structuredClone(draftState?.confirmedDirectEffects || {}));
-    const recommendationDraftKey = name => JSON.stringify([recommendationContext?.businessId, recommendationContext?.storeId, recommendationContext?.twinVersion, name]);
     React.useEffect(() => { if (!connected || persistenceEnabled) onDraftChange?.(sel, moneyValues, { mine, chainEdit, recommendationDrafts, confirmedDirectEffects }); }, [sel, moneyValues, mine, chainEdit, recommendationDrafts, confirmedDirectEffects, connected]);
     const MAX = Infinity;
 
@@ -251,9 +248,9 @@ const LFASSET = A;
               background: 'var(--ivory-100)', border: '1px solid var(--line)'
             }}>
               <span style={{ display: 'inline-flex', color: 'var(--text-muted)' }}>{prototypeWindow.lineIcon((meta[n] || {}).icon || 'box', 14)}</span>
-              <button type="button" onClick={() => { if (meta[n]) setCat(meta[n].g); setQ(''); setFocus(n); }} style={{
-                all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-title)'
-              }}>{displayName(n)}</button>
+              <span style={{
+                font: 'var(--fw-bold) var(--fs-xs)/1 var(--font-ui)', color: 'var(--text-title)'
+              }}>{displayName(n)}</span>
               <button type="button" onClick={() => toggle(n)} aria-label="빼기" style={{
                 all: 'unset', cursor: 'pointer', color: 'var(--text-muted)', font: 'var(--fw-regular) 13px/1 var(--font-ui)'
               }}>×</button>
@@ -388,15 +385,14 @@ const LFASSET = A;
               ) : items.map((it, k) => {
                 const [name, cost, eff, ic] = it;
                 const on = sel.includes(name);
-                const isFocus = focus === name;
                 const full = !on && sel.length >= MAX;
                 return (
                   <React.Fragment key={cardKeyOf(it)}>
                   <div style={{
                     display: 'flex', alignItems: 'center', gap: 10, padding: '13px 4px',
                     borderTop: '1px solid ' + (k > 1 ? 'var(--line-soft)' : 'var(--line)'),
-                    background: isFocus ? 'var(--ivory-100)' : 'transparent',
-                    boxShadow: isFocus ? 'inset 2px 0 0 var(--ink-900)' : 'none',
+                    background: 'transparent',
+                    boxShadow: 'none',
                     opacity: full ? 0.45 : 1, transition: 'background .16s'
                   }}>
                     <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -406,7 +402,7 @@ const LFASSET = A;
                       }}>{prototypeWindow.lineIcon(ic, 17)}</span>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
                         <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <button type="button" aria-expanded={isFocus} onClick={() => setFocus(isFocus ? null : name)} style={{ all: 'unset', cursor: 'pointer', font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{displayName(name)}</button>
+                          <span style={{ font: 'var(--fw-bold) var(--fs-sm)/1.3 var(--font-ui)', color: 'var(--text-title)' }}>{displayName(name)}</span>
                           {it[4] ? <span style={{
                             padding: '2px 6px', background: 'var(--ivory-100)',
                             font: 'var(--fw-bold) 9px/1.4 var(--font-ui)', color: 'var(--text-muted)'
@@ -523,18 +519,6 @@ const LFASSET = A;
                       }}>{on ? '✓ 담음' : '담기'}</button>
                     </span>
                   </div>
-                  {isFocus && connected && meta[name]?.preset && <PublicPresetDetails preset={meta[name].preset} />}
-                  {isFocus && <CardRecommendationPanel
-                    context={recommendationContext} recommender={recommender}
-                    title={displayName(name)} presetId={meta[name]?.preset?.presetId ?? null}
-                    directEffects={confirmedDirectEffects[name] ? [confirmedDirectEffects[name]] : []}
-                    onConfirm={effect => setRecommendationDrafts(previous => ({
-                      ...previous,
-                      [recommendationDraftKey(name)]: [...(previous[recommendationDraftKey(name)] || []).filter(item => item.suggestionId !== effect.suggestionId), effect],
-                    }))} />}
-                  {recommendationDrafts[recommendationDraftKey(name)]?.length > 0 && <span style={{ gridColumn: '1 / -1', fontSize: 12 }}>
-                    확인한 효과 초안 {recommendationDrafts[recommendationDraftKey(name)].length}개 · 서버 저장 전
-                  </span>}
                   </React.Fragment>
                 );
               })}
@@ -737,7 +721,7 @@ const LFASSET = A;
 
         {/* 카드별 시작 달과 기간 */}
         <div className="simulation-period-list" style={{
-          maxHeight: 320, overflowY: 'auto', scrollbarGutter: 'stable',
+          overflowY: 'visible',
           display: 'flex', flexDirection: 'column', paddingRight: 4
         }}>
           <span className="simulation-period-header" style={{

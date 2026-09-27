@@ -369,7 +369,7 @@ function HistoryContent({
                   disabled={!current.saved || (!loadResult && !onOpenResult)}
                   onClick={() => openReport(current.saved, '저장 당시 결과')}
                 >
-                  저장 결과 자세히 보기 ↗
+                  리포트 상세보기 ↗
                 </button>
               </div>
             )}

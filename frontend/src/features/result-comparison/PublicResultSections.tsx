@@ -1,12 +1,11 @@
 import { Fragment, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { formatWon } from '@/shared/lib/money'
 import { monthAt, monthLabel } from '@/features/dashboard/model'
 import { manwon } from '@/features/twin/model'
 import type { ReadScope } from '@/features/diagnostic-summary/api'
 import { Chapter, EditButton } from './ReportSections'
 import { ComparisonChart } from './ComparisonChart'
-import { loadSimulationDaily, type SimulationReport } from './result-api'
+import type { SimulationReport } from './result-api'
 import { readableLimitations } from './limitations'
 
 /** 결과 화면 금액은 만원 단위로 반올림해 적고, 정확한 원 단위는 title 로 남긴다 (사용자 승인). */
@@ -45,8 +44,6 @@ export function ResultFinancialSections({
   reason,
   retry,
   fetching,
-  scope,
-  scopeKey,
 }: {
   report?: SimulationReport
   reason: string | null
@@ -169,40 +166,6 @@ export function ResultFinancialSections({
             )}
           </section>
         </div>
-        {report && (
-          <details className="rc-evidence">
-            <summary>월말 위험과 계산 기준 확인</summary>
-            <p>
-              최저 월말 잔액 {formatWon(report.monthlyRisk.minimumMonthEndBalance)} ·{' '}
-              {monthLabel(report.monthlyRisk.minimumMonthEndBalanceMonth)}
-            </p>
-            <p>
-              월말 현금 부족{' '}
-              {report.monthlyRisk.firstCashGapMonth
-                ? monthLabel(report.monthlyRisk.firstCashGapMonth)
-                : '없음'}{' '}
-              · 최소 유지 잔액 미달 {report.monthlyRisk.reserveBreachMonthCount}개월
-            </p>
-            <p>
-              일별 평가 {dayLabel(report.dailyRisk.riskBasis.from)} ~{' '}
-              {dayLabel(report.dailyRisk.riskBasis.to)} · 월별 평가는 월중 위험을 판정하지 않아요.
-            </p>
-            {readableLimitations([
-              ...report.dailyRisk.riskBasis.limitations,
-              ...report.monthlyRisk.riskBasis.limitations,
-            ]).map((v, i) => (
-              <p key={i}>{v}</p>
-            ))}
-          </details>
-        )}
-        {report && scope && (
-          <ResultDaily
-            key={report.resultId + JSON.stringify(scopeKey)}
-            report={report}
-            scope={scope}
-            scopeKey={scopeKey}
-          />
-        )}
       </section>
       <section className="rc-comparison" aria-label="월별 비교">
         <Chapter
@@ -411,96 +374,6 @@ export function ResultFinancialSections({
         )}
       </section>
     </>
-  )
-}
-
-function ResultDaily({
-  report,
-  scope,
-  scopeKey,
-}: {
-  report: SimulationReport
-  scope: ReadScope
-  scopeKey: readonly unknown[]
-}) {
-  const [open, setOpen] = useState(false)
-  const query = useQuery({
-    queryKey: ['simulation-result-daily', ...scopeKey, report.resultId, report.basis],
-    queryFn: ({ signal }) => loadSimulationDaily(scope, report.resultId, report.basis, signal),
-    enabled: open,
-    retry: false,
-    refetchOnWindowFocus: false,
-  })
-  const data = !query.isError ? query.data : undefined
-  return (
-    <div className="rc-evidence">
-      <button className="rc-action" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {open ? '일별 흐름 접기' : '30일 일별 흐름 확인'}
-      </button>
-      {open && (
-        <>
-          {query.isError ? (
-            <p role="alert">
-              일별 흐름을 불러오지 못했어요.{' '}
-              <button
-                className="rc-action"
-                onClick={() => void query.refetch()}
-                disabled={query.isFetching}
-              >
-                일별 흐름 다시 불러오기
-              </button>
-            </p>
-          ) : !data ? (
-            <p role="status">일별 흐름을 불러오고 있어요.</p>
-          ) : data.days.length === 0 ? (
-            <p>저장된 일별 흐름이 없어요.</p>
-          ) : (
-            <div className="rc-chart-scroll">
-              <table aria-label="30일 일별 현금흐름">
-                <thead>
-                  <tr>
-                    <th>날짜</th>
-                    <th>시작 잔액</th>
-                    <th>유입</th>
-                    <th>유출</th>
-                    <th>종료 잔액</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.days.map((d) => (
-                    <Fragment key={d.date}>
-                      <tr>
-                        <th scope="row">{d.date}</th>
-                        <td>{formatWon(d.startingBalance)}</td>
-                        <td>{formatWon(d.cashIn)}</td>
-                        <td>{formatWon(d.cashOut)}</td>
-                        <td>{formatWon(d.endingBalance)}</td>
-                      </tr>
-                      {d.events.length > 0 && (
-                        <tr>
-                          <td colSpan={5}>
-                            <details>
-                              <summary>현금흐름 근거 {d.events.length}건</summary>
-                              {d.events.map((e) => (
-                                <p key={e.eventId}>
-                                  {e.label ?? '이벤트 이름 미제공'} ·{' '}
-                                  {e.direction === 'IN' ? '유입' : '유출'} {formatWon(e.amount)} ·{' '}
-                                  {e.status} · {e.sourceType}
-                                </p>
-                              ))}
-                            </details>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </>
-      )}
-    </div>
   )
 }
 

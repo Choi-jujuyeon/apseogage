@@ -138,7 +138,7 @@ public final class WhatIfAnswers {
 			case "OUT_OF_RANGE" -> "지금 계산할 수 있는 기간은 " + korean(payload.get("baseMonth")) + "부터 "
 					+ korean(payload.get("lastMonth")) + "까지예요. 그 안의 달로 다시 알려 주세요.";
 			case "TWIN_NOT_READY" -> "가게 분석이 아직 끝나지 않아 계산할 수 없어요. 분석을 먼저 완료해 주세요.";
-			default -> "이 계획은 지금 챗봇에서 계산하지 못했어요. 시뮬레이션에서 직접 넣어 보세요.";
+			default -> "이 계획은 아직 시뮬레이션을 실행하기 전이에요. 아래 버튼으로 조건을 넣고 직접 돌려보세요.";
 		};
 		ChatAnswer answer = ChatAnswer.conversational(text, basis, List.of());
 		// 되묻기 턴에도 지금까지 모은 조건을 싣는다 (Spec 2026-09-27-chat-agent-and-area-insights).

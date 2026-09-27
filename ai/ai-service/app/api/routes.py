@@ -434,7 +434,7 @@ async def recommendations(
         system=prompts.recommendation_boundary(),
         user=prompts.recommendation_user_message(payload),
         name="recommendation",
-        schema=prompts.RECOMMENDATION_SCHEMA,
+        schema=prompts.recommendation_schema(payload),
     )
     if error is not None:
         return error
