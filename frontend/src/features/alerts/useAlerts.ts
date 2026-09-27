@@ -140,6 +140,18 @@ export function useAlerts(filters: AlertFilters = {}) {
   }
 }
 
+/** 카드마다 그래프 근거를 읽는다. 펼친 알림 상세와 같은 캐시다. GET 은 읽음 처리를 하지 않는다. */
+export function useAlertDetail(alertId: string) {
+  const scope = useScope()
+  return useQuery({
+    queryKey: [...scope.key, 'detail', alertId],
+    queryFn: ({ signal }) => alertsApi.detail(scope.businessId!, alertId, signal),
+    enabled: scope.enabled,
+    retry: false,
+    staleTime: 15_000,
+  })
+}
+
 export function useAlertPreferences({ alwaysEnableInApp = false } = {}) {
   const scope = useScope()
   const client = useQueryClient()

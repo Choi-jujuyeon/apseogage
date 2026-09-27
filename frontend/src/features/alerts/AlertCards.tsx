@@ -1,14 +1,17 @@
-import { useEffect, useState, type CSSProperties } from 'react'
-import { useAlerts } from './useAlerts'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useAlertDetail, useAlerts } from './useAlerts'
 import { AlertPreviewCard } from './AlertPreviewCard'
 import type { Alert, AlertDetail } from './api'
 import {
   alertDate,
   amountLabel,
   baselineSentence,
+  isSeriesLabel,
   metricLabel,
   ratioRuleSentence,
   ruleValue,
+  seriesOf,
+  type SeriesPoint,
   percent,
   severityLabel,
   sourceValue,
@@ -61,7 +64,10 @@ function SourceDetail({ data }: { data: AlertDetail }) {
   const shown = new Set(
     data.changes.filter((c) => c.unit === 'KRW').flatMap((c) => [c.before, c.after]),
   )
-  const evidence = data.evidence.filter((item) => !shown.has(item.amount))
+  // 판정 표본(평소·이번 날짜)은 카드의 꺾은선이 보여 준다 — 목록에 다시 적지 않는다.
+  const evidence = data.evidence.filter(
+    (item) => !shown.has(item.amount) && !isSeriesLabel(item.label),
+  )
   const baseline = data.detector
     ? baselineSentence(data.detector.baselineWindow, data.detector.sampleCount)
     : '평소 값과 비교한 추가 정보는 없어요.'
@@ -122,6 +128,194 @@ function SourceDetail({ data }: { data: AlertDetail }) {
         </span>
       )}
     </div>
+  )
+}
+
+type Bar = { label: string; amount: number; color: string }
+
+/* 처음 보일 때 0 에서 자라나게 한다. requestAnimationFrame 은 숨은 탭에서 멈춰 그래프가 비어 보여 타이머를 쓴다. */
+function useGrown() {
+  const [grown, setGrown] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setGrown(true), 30)
+    return () => clearTimeout(timer)
+  }, [])
+  return grown
+}
+
+/* 평소와 이번을 막대로 나란히 둔다 (Spec 2026-09-28-demo-summary-and-anomaly-chart 3). 길이는 둘 중 큰 값이
+   기준이고, 처음 보일 때 0 에서 자라나 차이가 눈에 들어오게 한다. 숫자는 막대 옆에 그대로 적는다. */
+function CompareBars({ rows }: { rows: (Bar | null | undefined)[] }) {
+  const bars = rows.filter((row): row is Bar => !!row)
+  const grown = useGrown()
+  const max = Math.max(1, ...bars.map((bar) => Math.abs(bar.amount)))
+  return (
+    <span role="img" aria-label={bars.map((bar) => `${bar.label} ${won(bar.amount)}`).join(', ')}
+      style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {bars.map((bar) => (
+        <span key={bar.label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ ...muted, fontWeight: 700 }}>{bar.label}</span>
+            <span style={{ ...muted, color: 'var(--text-title)', fontVariantNumeric: 'tabular-nums' }}>
+              {won(bar.amount)}
+            </span>
+          </span>
+          <span style={{ height: 14, borderRadius: 7, background: 'var(--ivory-100)', overflow: 'hidden' }}>
+            <span
+              data-testid="compare-bar"
+              style={{
+                display: 'block',
+                height: '100%',
+                borderRadius: 7,
+                background: bar.color,
+                width: grown ? `${Math.max(2, (Math.abs(bar.amount) / max) * 100)}%` : 0,
+                transition: 'width .7s cubic-bezier(.2,.8,.2,1)',
+              }}
+            />
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+const CHART_W = 460
+const CHART_H = 150
+const CHART_TOP = 24
+const CHART_BOTTOM = 20
+/* 점·선 위에 놓인 글씨를 흰 테두리로 띄운다. */
+const halo = { stroke: 'var(--white)', strokeWidth: 4, paintOrder: 'stroke', strokeLinejoin: 'round' } as const
+const shortDate = (date: string) => `${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}`
+
+/* 판정에 쓴 평소 값들과 이번 값을 꺾은선으로 (Spec 2026-09-28-demo-summary-and-anomaly-chart 3).
+   세로축은 0 부터라 차이를 부풀리지 않는다. 평소(비교 기준)는 점선, 평소 점은 회색, 이번 점만 강조색과 금액을 적는다.
+   선은 왼쪽부터 그려지고 이번 점이 뒤따라 나타난다. */
+function SeriesChart({ points, usual, color }: { points: SeriesPoint[]; usual: number; color: string }) {
+  const grown = useGrown()
+  // 카드 폭 그대로 1px 단위로 그린다 — viewBox 를 줄여 맞추면 글씨까지 작아진다.
+  const ref = useRef<SVGSVGElement>(null)
+  const [width, setWidth] = useState(CHART_W)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.round(entry?.contentRect.width ?? 0)
+      if (next > 0) setWidth(next)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const high = Math.max(1, usual, ...points.map((p) => p.amount)) * 1.08
+  const plot = CHART_H - CHART_TOP - CHART_BOTTOM
+  const x = (i: number) => 8 + (i * (width - 16)) / Math.max(1, points.length - 1)
+  const y = (v: number) => CHART_TOP + plot - (Math.max(0, v) / high) * plot
+  const last = points.length - 1
+  const current = points[last]!
+  const past = points.slice(0, last).map((p, i) => `${x(i)},${y(p.amount)}`).join(' ')
+  const ticks =
+    points.length <= 6 ? points.map((_, i) => i) : [...new Set([0, Math.round(last / 2), last])]
+  const draw = (delay: number) => ({
+    strokeDasharray: 1,
+    strokeDashoffset: grown ? 0 : 1,
+    transition: `stroke-dashoffset .8s ease-out ${delay}s`,
+  })
+  return (
+    <svg
+      ref={ref}
+      viewBox={`0 0 ${width} ${CHART_H}`}
+      width="100%"
+      height={CHART_H}
+      role="img"
+      aria-label={`평소 ${won(usual)}, 이번 ${won(current.amount)} (${points.length - 1}번의 평소 값과 비교)`}
+      style={{ display: 'block', overflow: 'visible', font: '600 12px/1 var(--font-ui)' }}
+    >
+      <line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke="var(--line)" />
+      <line
+        data-testid="series-usual"
+        x1={0}
+        x2={width}
+        y1={y(usual)}
+        y2={y(usual)}
+        stroke="var(--ink-300)"
+        strokeDasharray="4 4"
+      />
+      <text x={0} y={y(usual) - 7} fill="var(--text-muted)" {...halo}>
+        평소 {won(usual)}
+      </text>
+      {last > 0 && (
+        <polyline
+          points={past}
+          pathLength={1}
+          fill="none"
+          stroke="var(--ink-300)"
+          strokeWidth={2}
+          strokeLinejoin="round"
+          style={draw(0)}
+        />
+      )}
+      <line
+        x1={x(last - 1)}
+        y1={y(points[last - 1]!.amount)}
+        x2={x(last)}
+        y2={y(current.amount)}
+        pathLength={1}
+        stroke={color}
+        strokeWidth={2.5}
+        style={draw(0.6)}
+      />
+      {points.map((p, i) => (
+        <circle
+          key={`${p.date}-${i}`}
+          data-testid={p.current ? 'series-current' : 'series-point'}
+          cx={x(i)}
+          cy={y(p.amount)}
+          r={p.current ? 5.5 : 3}
+          fill={p.current ? color : 'var(--white)'}
+          stroke={p.current ? 'var(--white)' : 'var(--ink-300)'}
+          strokeWidth={p.current ? 2 : 1.6}
+          style={
+            p.current ? { opacity: grown ? 1 : 0, transition: 'opacity .3s ease 1.2s' } : undefined
+          }
+        >
+          <title>
+            {p.date} · {won(p.amount)}
+          </title>
+        </circle>
+      ))}
+      <text
+        x={x(last) - 10}
+        y={y(current.amount) + 4}
+        textAnchor="end"
+        fill={color}
+        {...halo}
+        style={{ font: '700 14px/1 var(--font-num)' }}
+      >
+        이번 {won(current.amount)}
+      </text>
+      {ticks.map((i) => (
+        <text
+          key={i}
+          x={x(i)}
+          y={CHART_H - 4}
+          textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'}
+          fill="var(--text-muted)"
+          style={{ fontWeight: 400 }}
+        >
+          {shortDate(points[i]!.date)}
+        </text>
+      ))}
+    </svg>
+  )
+}
+
+/* 표본이 실린 알림(매출 감소·큰 출금, 2026-09-28 이후 분석)은 꺾은선, 그 밖에는 평소·이번 막대. */
+function AlertTrend({ alert, bars, color }: { alert: Alert; bars: (Bar | null | undefined)[]; color: string }) {
+  const detail = useAlertDetail(alert.alertId)
+  const points = seriesOf(detail.isError ? undefined : detail.data?.evidence)
+  return points.length && alert.previousValue ? (
+    <SeriesChart points={points} usual={alert.previousValue.amount} color={color} />
+  ) : (
+    <CompareBars rows={bars} />
   )
 }
 
@@ -243,16 +437,22 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
               gap: 10,
             }}
           >
-            {alert.previousValue && (
-              <span style={muted}>
-                {`${amountLabel(alert.previousValue.label, '이전')}: ${won(alert.previousValue.amount)}`}
-              </span>
-            )}
-            {alert.currentValue && (
-              <span style={muted}>
-                {`${amountLabel(alert.currentValue.label, '현재')}: ${won(alert.currentValue.amount)}`}
-              </span>
-            )}
+            <AlertTrend
+              alert={alert}
+              color={diff === null ? color : signColor(diff)}
+              bars={[
+                alert.previousValue && {
+                  label: amountLabel(alert.previousValue.label, '이전'),
+                  amount: alert.previousValue.amount,
+                  color: 'var(--ink-300)',
+                },
+                alert.currentValue && {
+                  label: amountLabel(alert.currentValue.label, '현재'),
+                  amount: alert.currentValue.amount,
+                  color: diff === null ? color : signColor(diff),
+                },
+              ]}
+            />
           </span>
         </span>
       )}

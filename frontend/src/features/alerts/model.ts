@@ -82,3 +82,16 @@ export function ruleValue(metric: string, value: string | number, unit: string) 
   if (unit === 'RATIO' && metric === 'EXPENSE_AMOUNT') return `${value}배`
   return sourceValue(value, unit)
 }
+
+/** 판정 표본 한 점. Financial 이 근거 뒤에 "평소 YYYY-MM-DD"·"이번 YYYY-MM-DD" 로 싣는다 (Spec 2026-09-28-demo-summary-and-anomaly-chart). */
+export type SeriesPoint = { current: boolean; date: string; amount: number }
+const SERIES_LABEL = /^(평소|이번) (\d{4}-\d{2}-\d{2})$/
+export const isSeriesLabel = (label: string) => SERIES_LABEL.test(label)
+/** 근거에서 표본만 날짜 순서대로 꺼낸다. 이번 점이 없거나 평소 점이 하나도 없으면 빈 배열(옛 알림·다른 유형). */
+export function seriesOf(evidence: { label: string; amount: number }[] | undefined): SeriesPoint[] {
+  const points = (evidence ?? []).flatMap((item) => {
+    const match = SERIES_LABEL.exec(item.label)
+    return match ? [{ current: match[1] === '이번', date: match[2]!, amount: item.amount }] : []
+  })
+  return points.some((p) => p.current) && points.some((p) => !p.current) ? points : []
+}

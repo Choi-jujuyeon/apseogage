@@ -829,8 +829,13 @@ it('explains a sales-drop anomaly in plain words without detector codes, ids or 
   expect(await screen.findByText('새로 확인할 알림이 1건 있어요.')).toBeInTheDocument()
   // 값을 주는 API 가 없는 요약 카드는 "미제공" 으로 두지 않고 숨긴다.
   expect(screen.queryByText(/이어지는 변화|한 번뿐인 일|이번 달 현금 영향/)).not.toBeInTheDocument()
-  expect(screen.getByText('평소: 956,750원')).toBeInTheDocument()
-  expect(screen.getByText('이번: 546,000원')).toBeInTheDocument()
+  // 평소와 이번을 막대로 나란히 둔다 — 큰 값이 기준 길이, 줄어든 이번 값은 파란색 (Spec 2026-09-28-demo-summary-and-anomaly-chart 3).
+  expect(screen.getByRole('img', { name: '평소 956,750원, 이번 546,000원' })).toBeInTheDocument()
+  await waitFor(() => expect(screen.getAllByTestId('compare-bar')[0]).toHaveStyle({ width: '100%' }))
+  const [usual, now] = screen.getAllByTestId('compare-bar')
+  expect(usual).toHaveStyle({ background: 'var(--ink-300)' })
+  expect(now!.style.width).toBe(`${(546000 / 956750) * 100}%`)
+  expect(now).toHaveStyle({ background: '#1B62D4' })
   const open = screen.getByRole('button', { name: sales.title })
   await act(async () => {
     open.click()
@@ -941,4 +946,57 @@ it('opening an alert from the bell panel navigates without marking it read', asy
   })
   expect(opened).toEqual(['alt_real'])
   expect(writes).toEqual([])
+})
+
+it('draws the judged samples as a line — usual level dashed, only this time highlighted (demo 2026-09-28)', async () => {
+  const merchant = {
+    ...detail,
+    alertId: 'alt_line',
+    type: 'LARGE_EXPENSE',
+    title: '한우리마트 출금이 평소보다 컸어요',
+    body: '2026-09-26 · 계좌 출금 · 같은 거래처의 직전 28일 출금 중앙값과 비교했어요.',
+    previousValue: { label: '비교 기준', amount: 35000 },
+    currentValue: { label: '현재 값', amount: 480000 },
+    changeRate: 12.714,
+    causeEventIds: [],
+    relatedRef: null,
+    twinVersion: 3,
+    evidence: [
+      { label: '비교 기준', amount: 35000 },
+      { label: '현재 값', amount: 480000 },
+      { label: '평소 2026-09-20', amount: 35000 },
+      { label: '평소 2026-09-21', amount: 30000 },
+      { label: '평소 2026-09-23', amount: 40000 },
+      { label: '이번 2026-09-26', amount: 480000 },
+    ],
+    changes: [{ metric: 'EXPENSE_AMOUNT', before: 35000, after: 480000, unit: 'KRW' }],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string) =>
+      Promise.resolve(
+        Response.json(
+          path.includes('/alerts/alt_line') ? merchant : page([merchant as unknown as typeof alert]),
+        ),
+      ),
+    ),
+  )
+  const Dashboard = prototypeWindow.FirstDashboard
+  render(<Dashboard tab="평소와 다른 점" />, { wrapper })
+  expect(
+    await screen.findByRole('img', { name: '평소 35,000원, 이번 480,000원 (3번의 평소 값과 비교)' }),
+  ).toBeInTheDocument()
+  expect(screen.getAllByTestId('series-point')).toHaveLength(3)
+  expect(screen.getByTestId('series-current')).toHaveAttribute('fill', '#D92D20')
+  expect(screen.getByTestId('series-usual')).toHaveAttribute('stroke-dasharray', '4 4')
+  expect(screen.getByText('이번 480,000원')).toBeInTheDocument()
+  expect(screen.getByText('평소 35,000원')).toBeInTheDocument()
+  expect(screen.getByText('9.26')).toBeInTheDocument()
+  expect(screen.queryAllByTestId('compare-bar')).toHaveLength(0)
+  // 펼친 근거 목록에는 표본 줄을 다시 적지 않는다 — 그래프가 보여 준다.
+  await act(async () => {
+    screen.getByRole('button', { name: merchant.title }).click()
+  })
+  expect(await screen.findByText('알림 기준')).toBeInTheDocument()
+  expect(screen.queryByText(/(평소|이번) 2026-09-2\d: /)).not.toBeInTheDocument()
 })
