@@ -1331,6 +1331,56 @@ def search_reduction_user_message(payload: dict[str, Any]) -> str:
 #:
 #: `suggestionId`·출처 메타데이터도 없다 — 식별자와 근거를 모델이 만들면 없는 자료를
 #: 지어낸다. 모델은 `sourceKey` 를 **고르기만** 한다 (`BR-042`).
+#:
+#: **효과 종류와 분모의 짝을 스키마가 강제한다** (Spec 2026-09-27 butterfly-recommendation-stability).
+#: 한 덩어리 스키마일 때 모델이 `RECURRING_EXPENSE` 에 분모를 붙였고, 소비자의 짝 검사가
+#: 응답 전체를 버렸다(실측 12회 중 10회). 갈래를 나누면 틀린 짝을 만들 수 없다. 소비자 검사는
+#: 마지막 그물로 그대로 둔다. 세 갈래 `effectType` 의 합집합은 `SupportedEffectType` 과 같다.
+def _recommendation_item(effect_types: list[str], rate_basis: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": [
+            "title",
+            "reason",
+            "effectType",
+            "direction",
+            "rateBasis",
+            "sourceKey",
+            "limitations",
+        ],
+        "properties": {
+            "title": {
+                "type": "string",
+                "description": (
+                    "무엇이 달라질 수 있는지. 숫자를 쓰지 않는다. "
+                    "고른 effectType·direction 이 뜻하는 돈의 방향을 말한다."
+                ),
+            },
+            "reason": {
+                "type": "string",
+                "description": "왜 그럴 수 있는지. 숫자·기간·확률을 쓰지 않는다.",
+            },
+            "effectType": {
+                "type": "string",
+                "enum": effect_types,
+                "description": "사용자가 고르면 열릴 효과 입력 폼의 종류.",
+            },
+            "direction": {"type": "string", "enum": ["INCREASE", "DECREASE"]},
+            "rateBasis": rate_basis,
+            "sourceKey": {
+                "type": "string",
+                "description": "주어진 '고를 수 있는 출처' 중 하나를 그대로 쓴다.",
+            },
+            "limitations": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "이 추천의 한계. 숫자를 쓰지 않는다.",
+            },
+        },
+    }
+
+
 RECOMMENDATION_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -1340,60 +1390,37 @@ RECOMMENDATION_SCHEMA: dict[str, Any] = {
             "type": "array",
             "description": "서로 다른 근거가 있으면 2~3개. 억지로 개수를 채우지 않는다.",
             "items": {
-                "type": "object",
-                "additionalProperties": False,
-                "required": [
-                    "title",
-                    "reason",
-                    "effectType",
-                    "direction",
-                    "rateBasis",
-                    "sourceKey",
-                    "limitations",
-                ],
-                "properties": {
-                    "title": {
-                        "type": "string",
-                        "description": "무엇이 달라질 수 있는지. 숫자를 쓰지 않는다.",
-                    },
-                    "reason": {
-                        "type": "string",
-                        "description": "왜 그럴 수 있는지. 숫자·기간·확률을 쓰지 않는다.",
-                    },
-                    "effectType": {
-                        "type": "string",
-                        "enum": [
+                "anyOf": [
+                    # 매출 비율 — 분모는 기본 예상 매출뿐이다 (card-effect.md 매출 효과 조합).
+                    _recommendation_item(
+                        ["REVENUE_RATE_CHANGE"],
+                        {
+                            "type": "string",
+                            "enum": ["BASELINE_REVENUE"],
+                            "description": "비율 효과의 분모.",
+                        },
+                    ),
+                    # 운영비 비율 — 매출을 분모로 쓰지 않는다 (BR-034).
+                    _recommendation_item(
+                        ["EXPENSE_RATE_CHANGE"],
+                        {
+                            "type": "string",
+                            "enum": ["BASELINE_OPERATING_EXPENSE", "BASELINE_COST_ITEM"],
+                            "description": "비율 효과의 분모.",
+                        },
+                    ),
+                    # 금액·기타 — 비율이 아니라 분모가 없다.
+                    _recommendation_item(
+                        [
                             "ONE_TIME_EXPENSE",
                             "RECURRING_EXPENSE",
                             "ONE_TIME_INCOME",
                             "RECURRING_INCOME",
-                            "REVENUE_RATE_CHANGE",
-                            "EXPENSE_RATE_CHANGE",
                             "SETTLEMENT_DELAY",
                         ],
-                        "description": "사용자가 고르면 열릴 효과 입력 폼의 종류.",
-                    },
-                    "direction": {"type": "string", "enum": ["INCREASE", "DECREASE"]},
-                    "rateBasis": {
-                        "type": ["string", "null"],
-                        "enum": [
-                            "BASELINE_REVENUE",
-                            "BASELINE_OPERATING_EXPENSE",
-                            "BASELINE_COST_ITEM",
-                            None,
-                        ],
-                        "description": "비율 효과의 분모. 비율이 아니면 null.",
-                    },
-                    "sourceKey": {
-                        "type": "string",
-                        "description": "주어진 '고를 수 있는 출처' 중 하나를 그대로 쓴다.",
-                    },
-                    "limitations": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "이 추천의 한계. 숫자를 쓰지 않는다.",
-                    },
-                },
+                        {"type": "null", "description": "비율이 아니므로 null."},
+                    ),
+                ]
             },
         }
     },
@@ -1440,7 +1467,14 @@ def recommendation_boundary() -> str:
 7. 금융상품을 권유하지 마십시오. 상품명·금리·한도를 말하거나 대출·적금·보험 가입을
    권하지 마십시오.
 8. 억지로 개수를 채우지 마십시오. 근거가 다른 추천이 없으면 적게 내놓습니다.
-9. 사용자가 고르면 값·기간·분모가 빈 입력 폼이 열립니다. 그 값을 대신 정해 주지 마십시오."""
+9. 사용자가 고르면 값·기간·분모가 빈 입력 폼이 열립니다. 그 값을 대신 정해 주지 마십시오.
+10. 제목은 고른 효과 종류와 방향이 뜻하는 **돈의 방향**을 말하십시오. 화면은 종류와 방향으로
+   좋은 쪽·주의할 쪽을 표시합니다.
+   - 매출 비율 변화·늘어남이면 "매출이 늘 수 있어요", 운영비 비율 변화·늘어남이면
+     "운영비가 늘 수 있어요" 처럼 씁니다.
+   - 손님·인지도·서비스 품질처럼 매출로 이어지는 변화는 매출 비율 변화로 고릅니다.
+   - 좋은 변화를 말하면서 지출 종류를 고르지 마십시오.
+   - "정산 흐름이 영향을 받을 수 있어요" 처럼 방향을 알 수 없는 제목을 쓰지 마십시오."""
 
 
 def recommendation_user_message(payload: dict[str, Any]) -> str:

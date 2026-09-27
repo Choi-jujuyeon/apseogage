@@ -19,8 +19,9 @@ import { WON_PER_MAN, formatManWon, wonToManWon } from '@/shared/lib/money'
 import {
   IDLE_AMOUNT_EDIT, IDLE_CLASSIFICATION, SOURCE_LABELS, beginAmountEdit, beginClassification, cancelAmountEdit,
   changeAmountText, commitAmountEdit, resolveClassification, unavailableClassifier, useRecommendation,
-  usePublicCardCatalog, publicPresetDisplay, PublicPresetDetails
+  usePublicCardCatalog, publicPresetDisplay, PublicPresetDetails, suggestionTone
 } from '@/features/card-library'
+import { RecommendationPlaceholder } from '@/features/card-effect/LiveCardEffects'
 const LFASSET = A;
 (function () {
   const { Panel, Button, Badge, TipBox, StatCard, GameCard, LineChart, InsightItem, Input, IconButton, Tabs } = prototypeWindow.DS;
@@ -1033,17 +1034,27 @@ const LFASSET = A;
        직접 효과는 아직 확정 입력이 없어 빈 목록이다 — CARD-10 은 입력 전 안내다. */
     const noDirectEffects = React.useMemo(() => [], []);
     const ripCard = ripModal && CARDS.includes(ripModal) ? ripModal : '';
+    /* CARD-10 에 보낼 카드. 카드 키는 한글 제목·프리셋 ID·`custom:이름`·저장 카드 ID 중 하나다.
+       풀 수 없는 키(저장 카드 ID 등)는 부르지 않는다 — ID 를 카드 이름으로 LLM 에 보내지 않는다 (NFR-034). */
+    const ripTarget = React.useMemo(() => {
+      if (!ripCard) return null;
+      if (presetIdOf[ripCard]) return { presetId: presetIdOf[ripCard], title: ripCard };
+      const preset = findCardPreset(ripCard);
+      if (preset) return { presetId: preset.presetId, title: preset.title };
+      if (ripCard.startsWith(customCardId(''))) return { presetId: null, title: ripCard.slice(customCardId('').length) };
+      return null;
+    }, [ripCard, presetIdOf]);
     const ripAdvice = useRecommendation({
       context: recommendationContext,
-      presetId: ripCard ? (presetIdOf[ripCard] || null) : null,
-      title: ripCard,
+      presetId: ripTarget ? ripTarget.presetId : null,
+      title: ripTarget ? ripTarget.title : '',
       directEffects: noDirectEffects
     });
     const askRipAdvice = ripAdvice.request;
     React.useEffect(() => {
       /* 카드를 열 때 한 번만 묻는다. 같은 카드가 열려 있는 동안 request 동일성이 유지된다. */
-      if (ripCard && !ripAdvice.unavailable) void askRipAdvice();
-    }, [ripCard, ripAdvice.unavailable, askRipAdvice]);
+      if (ripTarget && !ripAdvice.unavailable) void askRipAdvice();
+    }, [ripTarget, ripAdvice.unavailable, askRipAdvice]);
 
     /* CARD-09 요약에 보낼 확정 입력.
        직접 효과는 **확정 기록이 있을 때만** 싣는다. amounts 는 SIM_MONEY 예시값으로 차 있어
@@ -2315,8 +2326,14 @@ const LFASSET = A;
                       ) : null}
                     </span>
 
+                    {/* 카드를 풀지 못해 묻지 않았다. 매장 연결 문제가 아니므로 그 안내를 내지 않는다 */}
+                    {!ripTarget ? (
+                      <span role="status" style={adviceNote}>
+                        이 카드는 추천을 준비하지 못했어요. 비율은 직접 입력할 수 있어요.
+                      </span>
+                    ) : null}
                     {/* 기준 미확인과 AI 실패는 사장님이 할 일이 다르다 — 같게 다루지 않는다 */}
-                    {ripAdvice.unavailable || ripAdvice.state.status === 'UNAVAILABLE_BASIS' ? (
+                    {ripTarget && (ripAdvice.unavailable || ripAdvice.state.status === 'UNAVAILABLE_BASIS') ? (
                       <span role="status" style={adviceNote}>
                         매장 기준 정보를 확인할 수 없어요. 매장 연결을 확인해 주세요. 비율은 계속 직접 입력할 수 있어요.
                       </span>
@@ -2333,6 +2350,7 @@ const LFASSET = A;
                     {ripAdvice.state.status === 'REQUESTING' ? (
                       <span role="status" style={adviceNote}>추천을 확인하고 있어요.</span>
                     ) : null}
+                    {ripAdvice.state.status === 'REQUESTING' ? <RecommendationPlaceholder /> : null}
                     {ripAdvice.state.status === 'STALE' ? (
                       <span role="status" style={adviceNote}>기준이 바뀌었어요. 아래는 이전 기준으로 받은 추천이에요.</span>
                     ) : null}
@@ -2342,7 +2360,7 @@ const LFASSET = A;
                       opacity: ripAdvice.state.status === 'STALE' ? .5 : 1
                     }}>
                       {ripAdvice.state.suggestions.map(s => {
-                        const sd = s.effectType === 'REVENUE_RATE_CHANGE' || /_INCOME$/.test(s.effectType) ? 'up' : 'down';
+                        const sd = suggestionTone(s);
                         const refs = s.sourceRefs.length ? s.sourceRefs : [{ type: 'GENERAL', label: null }];
                         return (
                           <span key={s.suggestionId} title={s.reason} style={{
