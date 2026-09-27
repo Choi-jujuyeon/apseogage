@@ -168,10 +168,8 @@ function AlertCard({ alert, alerts }: { alert: Alert; alerts: ReturnType<typeof 
           <button
             type="button"
             aria-expanded={selected}
-            onClick={() => {
-              alerts.selectAlert(selected ? null : alert.alertId)
-              if (!selected && !alert.read) alerts.markRead.mutate(alert.alertId)
-            }}
+            // 펼치기는 이동일 뿐 확인이 아니다. 읽음은 "읽음으로 표시"·"모두 읽음으로 표시" 버튼으로만 한다.
+            onClick={() => alerts.selectAlert(selected ? null : alert.alertId)}
             style={{
               all: 'unset',
               cursor: 'pointer',

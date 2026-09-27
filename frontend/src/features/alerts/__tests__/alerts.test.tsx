@@ -883,3 +883,62 @@ it('평소와 다른 점: "중요" 필터 없이 전체만, 줄어든 값은 파
   screen.getByRole('button', { name: /요약 리포트로 돌아가기/ }).click()
   await waitFor(() => expect(screen.queryByRole('button', { name: /요약 리포트로 돌아가기/ })).not.toBeInTheDocument())
 })
+
+it('expanding an alert card does not mark it read — only the explicit button does', async () => {
+  const writes: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        writes.push(path)
+        return Promise.resolve(Response.json({ alertId: 'alt_real', read: true, unreadCount: 0 }))
+      }
+      if (/\/alerts\/alt_real(\?|$)/.test(path)) return Promise.resolve(Response.json(detail))
+      return Promise.resolve(Response.json(page()))
+    }),
+  )
+  const Dashboard = prototypeWindow.FirstDashboard
+  render(<Dashboard tab="평소와 다른 점" />, { wrapper })
+  const open = await screen.findByRole('button', { name: alert.title })
+  await act(async () => {
+    open.click()
+  })
+  expect(await screen.findByText('안전 → 목표 잔액 미달')).toBeInTheDocument()
+  expect(writes).toEqual([])
+  expect(screen.getByText(/안 읽음/)).toBeInTheDocument()
+  await act(async () => {
+    screen.getByRole('button', { name: '읽음으로 표시' }).click()
+  })
+  await waitFor(() => expect(writes).toEqual(['/api/v1/businesses/biz_a/alerts/alt_real']))
+})
+
+it('opening an alert from the bell panel navigates without marking it read', async () => {
+  const business = { businessId: 'biz_a', primaryStoreId: 'str_a', name: '싸피식당', role: 'OWNER' }
+  const writes: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        writes.push(path)
+        return Promise.resolve(Response.json({ alertId: 'alt_real', read: true, unreadCount: 0 }))
+      }
+      if (/\/businesses(\?|$)/.test(path))
+        return Promise.resolve(Response.json({ content: [business] }))
+      if (/\/businesses\/biz_a(\?|$)/.test(path)) return Promise.resolve(Response.json(business))
+      return Promise.resolve(Response.json(page()))
+    }),
+  )
+  const opened: string[] = []
+  const Shell = prototypeWindow.Shell
+  render(<Shell onAlerts={(id: string) => opened.push(id)} />, { wrapper })
+  const bell = await screen.findByRole('button', { name: /알림/ })
+  await act(async () => {
+    bell.click()
+  })
+  const open = await screen.findByRole('button', { name: new RegExp(alert.title) })
+  await act(async () => {
+    open.click()
+  })
+  expect(opened).toEqual(['alt_real'])
+  expect(writes).toEqual([])
+})
