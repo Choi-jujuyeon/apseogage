@@ -326,7 +326,7 @@ Job 완료 직전 장애로 다시 실행되더라도 버전을 새로 만들지
 | causeEventIds | 실제 `cfe_` 공개 ID의 중복 없는 배열. 원천 연결이 없으면 `[]` |
 | relatedRef | 이번 이상 탐지 원천은 null. 가짜 거래/시나리오 ID를 만들지 않음 |
 | detector | `{detectorVersion:"anomaly-1.0",baselineWindow,minimumSamples,sampleCount,exceptionRule:[]}`. 표본 수는 0 이상 정수이며 sampleCount >= minimumSamples |
-| evidence | `{label,amount}` 배열, amount는 KRW 정수. 금액 근거가 없으면 `[]` |
+| evidence | `{label,amount}` 배열, amount는 KRW 정수. 금액 근거가 없으면 `[]`. 앞의 두 원소는 `비교 기준`·`현재 값`이다. 2026-09-28부터 SALES_DROP·LARGE_EXPENSE는 그 뒤에 판정 표본을 `평소 YYYY-MM-DD`(날짜 오름차순, 같은 날 여러 건이면 여러 번)와 마지막 `이번 YYYY-MM-DD`로 덧붙인다 — 화면 꺾은선용. 원소 수 상한은 없고 Consumer는 라벨로 재계산하지 않는다 ([Spec](specs/2026-09-28-demo-summary-and-anomaly-chart.md)) |
 | changes | `{metric,unit,before,after}`의 비어 있지 않은 배열. 아래 유형별 숫자·단위 보존 |
 | appliedRule | `{version:"anomaly-1.0",conditions:[{metric,operator,value,unit}]}`. 비어 있지 않은 실제 적용 조건 |
 
