@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -269,13 +270,32 @@ public class SimulationResultQuery {
 		if (candidates.isEmpty()) {
 			return List.of();
 		}
+		List<CardSnapshot> cards = cardSnapshots.findAll(row.scenarioVersionId());
+		// 2026-09-28 — 추천을 적용하면 결과가 탐색보다 뒤 버전이다. 카드가 실행 월만 달라졌을 때만
+		// 그 탐색의 후보를 쓴다. 금액·효과·허용 월이 바뀌었으면 옛 후보는 지금 계획의 대안이 아니다(BR-014).
+		long searchVersionId = candidates.get(0).searchScenarioVersionId();
+		if (searchVersionId != row.scenarioVersionId()
+				&& !placementOnlyDiffers(cardSnapshots.findAll(searchVersionId), cards)) {
+			return List.of();
+		}
 		Map<String, String> cardTitlesById = new LinkedHashMap<>();
-		for (CardSnapshot card : cardSnapshots.findAll(row.scenarioVersionId())) {
+		Map<String, String> appliedStartById = new LinkedHashMap<>();
+		for (CardSnapshot card : cards) {
 			cardTitlesById.put(card.cardId(), card.title());
+			List<YearMonth> months = card.distinctExecutionMonths();
+			if (!months.isEmpty()) {
+				appliedStartById.put(card.cardId(), months.get(0).toString());
+			}
 		}
 
 		List<Map<String, Object>> suggestions = new ArrayList<>();
 		for (SuggestionCandidate c : candidates) {
+			// 이 결과가 이미 쓰고 있는 배치다 — "다른 후보"가 아니다.
+			if (!c.modifiedConditions().isEmpty()
+					&& c.modifiedConditions().entrySet().stream()
+							.allMatch(e -> e.getValue().equals(appliedStartById.get(e.getKey())))) {
+				continue;
+			}
 			Map<String, Object> s = new LinkedHashMap<>();
 			s.put("suggestionId", c.candidatePublicId());
 			s.put("change", CandidateChangeSummary.of(c.modifiedConditions(), cardTitlesById));
@@ -306,9 +326,42 @@ public class SimulationResultQuery {
 			s.put("evidence", List.of(c.selectionReason()));
 			s.put("limitations", List.of());
 			s.put("rank", c.rankNo());
+			// 후보 결과에 저장된 월말 잔액 그대로다 — 없으면 null (0원으로 채우지 않는다).
+			s.put("monthlyEndingBalances", c.monthlyEndingBalances());
 			suggestions.add(s);
 		}
 		return suggestions;
+	}
+
+	/**
+	 * 두 버전의 카드가 배치(실행 월·고정)만 다른가. 배치 저장(CARD PATCH)은 {@code executionMonths}와
+	 * {@code locked}만 바꾸고, 버전 복사는 카드·효과 ID와 생성 시각을 그대로 옮긴다
+	 * ({@code JdbcCardSnapshotRepository.insert}).
+	 */
+	private static boolean placementOnlyDiffers(List<CardSnapshot> searched, List<CardSnapshot> current) {
+		if (searched.size() != current.size()) {
+			return false;
+		}
+		Map<String, CardSnapshot> byId = new LinkedHashMap<>();
+		for (CardSnapshot card : searched) {
+			byId.put(card.cardId(), card);
+		}
+		for (CardSnapshot now : current) {
+			CardSnapshot then = byId.get(now.cardId());
+			if (then == null
+					|| then.enabled() != now.enabled()
+					|| !Objects.equals(then.scheduleMode(), now.scheduleMode())
+					|| !Objects.equals(then.runDurationMonths(), now.runDurationMonths())
+					|| !allowedMonths(then).equals(allowedMonths(now))
+					|| !then.effects().equals(now.effects())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static List<YearMonth> allowedMonths(CardSnapshot card) {
+		return card.allowedMonths().stream().map(CardSnapshot.AllowedMonth::month).distinct().sorted().toList();
 	}
 
 	/**

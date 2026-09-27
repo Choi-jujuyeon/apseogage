@@ -263,10 +263,14 @@ public class JdbcOptimizationRunRepository {
 	}
 
 	/**
-	 * SIM-02 {@code improvementSuggestions}(BE-035 §구현범위 7). 같은 {@code (scenarioVersionId,
-	 * twinVersionId)}로 가장 최근에 성공한 탐색 1건에서, 주어진 관점(사용자가 고른 운영 유형)의
-	 * {@code is_duplicate=false} 후보를 순위 오름차순으로 최대 {@code limit}개 돌려준다. 조회
-	 * 시점에 Engine 을 다시 돌리지 않는다 — 저장된 후보를 꺼낼 뿐이다(FR-SIM-023).
+	 * SIM-02 {@code improvementSuggestions}(BE-035 §구현범위 7). 같은 시나리오·같은
+	 * {@code twinVersionId}에서 {@code scenarioVersionId} 이하 버전 중 가장 최근에 성공한 탐색 1건에서,
+	 * 주어진 관점(사용자가 고른 운영 유형)의 {@code is_duplicate=false} 후보를 순위 오름차순으로 최대
+	 * {@code limit}개 돌려준다. 조회 시점에 Engine 을 다시 돌리지 않는다 — 저장된 후보를 꺼낼 뿐이다(FR-SIM-023).
+	 *
+	 * <p>이전 버전까지 보는 이유 — 추천 배치를 적용하면 카드 저장마다 새 버전이 생겨, 최종 결과는
+	 * 탐색보다 뒤 버전이다(2026-09-28 Spec). 그 탐색을 써도 되는지(카드가 실행 월만 달라졌는지)는
+	 * 호출자가 {@link SuggestionCandidate#searchScenarioVersionId()}로 판정한다.
 	 *
 	 * @return 대응하는 탐색이 없으면 빈 리스트 — 추정하지 않는다
 	 */
@@ -276,16 +280,21 @@ public class JdbcOptimizationRunRepository {
 				"""
 				SELECT oc.public_id AS candidate_public_id, oc.rank_no, oc.selection_reason,
 				       oc.modified_conditions::text AS modified_conditions, oc.trade_off,
-				       sr.public_id AS result_public_id, sr.minimum_balance
+				       sr.public_id AS result_public_id, sr.minimum_balance,
+				       r.scenario_version_id AS search_scenario_version_id,
+				       sr.profile_evaluation::text AS profile_evaluation
 				FROM simulation.optimization_candidate oc
 				JOIN simulation.optimization_run r ON r.optimization_run_id = oc.optimization_run_id
 				JOIN simulation.simulation_result sr ON sr.simulation_result_id = oc.simulation_result_id
 				WHERE r.optimization_run_id = (
 				    SELECT r2.optimization_run_id
 				    FROM simulation.optimization_run r2
-				    WHERE r2.scenario_version_id = :scenarioVersionId AND r2.twin_version_id = :twinVersionId
+				    JOIN simulation.scenario_version sv2 ON sv2.scenario_version_id = r2.scenario_version_id
+				    JOIN simulation.scenario_version target ON target.scenario_version_id = :scenarioVersionId
+				    WHERE sv2.scenario_id = target.scenario_id AND sv2.version_no <= target.version_no
+				      AND r2.twin_version_id = :twinVersionId
 				      AND r2.status = 'SUCCEEDED'
-				    ORDER BY r2.completed_at DESC
+				    ORDER BY sv2.version_no DESC, r2.completed_at DESC
 				    LIMIT 1
 				)
 				AND oc.perspective = :perspective AND oc.is_duplicate = false
@@ -301,7 +310,8 @@ public class JdbcOptimizationRunRepository {
 						rs.getString("candidate_public_id"), rs.getInt("rank_no"),
 						rs.getString("selection_reason"), readModifiedConditions(rs.getString("modified_conditions")),
 						rs.getString("result_public_id"), rs.getLong("minimum_balance"),
-						rs.getString("trade_off")));
+						rs.getString("trade_off"), rs.getLong("search_scenario_version_id"),
+						readMonthlyEndingBalances(rs.getString("profile_evaluation"))));
 	}
 
 	/**
@@ -311,11 +321,14 @@ public class JdbcOptimizationRunRepository {
 	 * SIM-02 응답의 {@code suggestionId}로 나가는 공개 식별자다.
 	 * {@link AutoPlacementSearch.PersistableCandidate}의 {@code candidateId}(배정 정규화 키, 내부
 	 * 전용이며 컬럼으로 저장되지 않는다)와 <b>다른 값</b>이라 이름을 구분한다.
+	 *
+	 * <p>{@code searchScenarioVersionId}는 후보를 만든 탐색의 버전이고, {@code monthlyEndingBalances}는
+	 * 후보 결과 {@code profile_evaluation.monthly}의 {@code month}·{@code endingBalance}다(없으면 {@code null}).
 	 */
 	public record SuggestionCandidate(
 			String candidatePublicId, int rankNo, String selectionReason,
 			Map<String, String> modifiedConditions, String resultPublicId, long minimumBalance,
-			String tradeOff) {
+			String tradeOff, long searchScenarioVersionId, List<Map<String, Object>> monthlyEndingBalances) {
 	}
 
 	private static Map<String, String> readModifiedConditions(String json) {
@@ -323,6 +336,27 @@ public class JdbcOptimizationRunRepository {
 			return Map.of();
 		}
 		return JSON.readValue(json, Map.class);
+	}
+
+	/** 저장값을 옮기기만 한다 — {@code monthly}가 없거나 비면 0원으로 채우지 않고 {@code null}. */
+	@SuppressWarnings("unchecked")
+	private static List<Map<String, Object>> readMonthlyEndingBalances(String profileEvaluationJson) {
+		if (profileEvaluationJson == null) {
+			return null;
+		}
+		Object monthly = JSON.readValue(profileEvaluationJson, Map.class).get("monthly");
+		if (!(monthly instanceof List<?> rows) || rows.isEmpty()) {
+			return null;
+		}
+		List<Map<String, Object>> out = new ArrayList<>(rows.size());
+		for (Object row : rows) {
+			Map<String, Object> m = (Map<String, Object>) row;
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("month", m.get("month"));
+			item.put("endingBalance", ((Number) m.get("endingBalance")).longValue());
+			out.add(item);
+		}
+		return out;
 	}
 
 	/** {@code actions} — {@code V21} 이전 행은 {@code NULL} 이다. 그때는 빈 목록이다. */

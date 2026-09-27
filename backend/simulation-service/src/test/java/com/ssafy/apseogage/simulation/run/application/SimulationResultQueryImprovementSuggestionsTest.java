@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.ssafy.apseogage.simulation.card.domain.CardEffectSnapshot;
 import com.ssafy.apseogage.simulation.card.domain.CardSnapshot;
 import com.ssafy.apseogage.simulation.card.infrastructure.JdbcCardSnapshotRepository;
 import com.ssafy.apseogage.simulation.optimization.infrastructure.JdbcOptimizationRunRepository;
@@ -13,6 +14,7 @@ import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultDetailR
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationResultDetailRepository.ResultRow;
 import com.ssafy.apseogage.simulation.run.infrastructure.SimulationTimelineRepository;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -104,7 +106,7 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				.thenReturn(List.of(
 						new SuggestionCandidate("cnd_1", 1, "현금 부족 없이 월말 목표 미달이 가장 작음",
 								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L,
-								"광고 실행이 2026-12로 미뤄집니다.")));
+								"광고 실행이 2026-12로 미뤄집니다.", SCENARIO_VERSION_ID, null)));
 		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
 				CardSnapshot.builder().cardId("card_a").title("광고").build()));
 
@@ -127,6 +129,67 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				.isEqualTo(List.of("광고 실행이 2026-12로 미뤄집니다."));
 	}
 
+	private static final long SEARCH_VERSION_ID = 9L;
+	private static final String KEEP_RESERVE_SNAPSHOT = """
+			{"operatingPolicy":{"profileType":"KEEP_RESERVE"}}""";
+
+	private static CardSnapshot card(int startMonth, long amount, boolean locked) {
+		return CardSnapshot.builder().cardId("card_a").title("광고").enabled(true).locked(locked)
+				.scheduleMode("AUTO_PLACED").runDurationMonths(1)
+				.effects(List.of(CardEffectSnapshot.builder().effectId("eff_a").amount(amount).build()))
+				.executionMonths(List.of(new CardSnapshot.ExecutionMonth(
+						YearMonth.of(2026, startMonth), "USER", true, null, null, 0, null)))
+				.build();
+	}
+
+	@Test
+	@DisplayName("2026-09-28 — 추천 적용으로 버전이 올라가도 실행 월만 달라졌으면 이전 탐색 후보를 싣고, "
+			+ "이미 적용한 배치는 뺀다")
+	void usesEarlierSearchWhenOnlyPlacementDiffersAndSkipsAppliedPlacement() {
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID))
+				.thenReturn(Optional.of(baseRow(KEEP_RESERVE_SNAPSHOT)));
+		List<Map<String, Object>> monthly = List.of(
+				Map.of("month", "2026-10", "endingBalance", 3_100_000L),
+				Map.of("month", "2026-11", "endingBalance", 2_400_000L));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of(
+						new SuggestionCandidate("cnd_1", 1, "1순위", Map.of("card_a", "2026-12"),
+								"res_c1", 2_000_000L, null, SEARCH_VERSION_ID, null),
+						new SuggestionCandidate("cnd_2", 2, "2순위", Map.of("card_a", "2026-11"),
+								"res_c2", 2_400_000L, null, SEARCH_VERSION_ID, monthly)));
+		// 탐색 당시(v9)는 10월, 적용 후(v10)는 1등 배치인 12월 + 고정. 금액·효과는 같다.
+		when(cardSnapshots.findAll(SEARCH_VERSION_ID)).thenReturn(List.of(card(10, 1_000_000L, false)));
+		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(card(12, 1_000_000L, true)));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		@SuppressWarnings("unchecked")
+		List<Map<String, Object>> suggestions = (List<Map<String, Object>>) body.get("improvementSuggestions");
+		assertThat(suggestions).as("12월(적용한 1등)은 빠지고 2등만 남는다")
+				.extracting(s -> s.get("suggestionId")).containsExactly("cnd_2");
+		assertThat(suggestions.get(0).get("rank")).as("순위는 저장값 그대로 — 다시 매기지 않는다").isEqualTo(2);
+		assertThat(suggestions.get(0).get("monthlyEndingBalances")).isEqualTo(monthly);
+		assertThat(suggestions.get(0).get("minimumBalanceDelta")).isEqualTo(400_000L);
+	}
+
+	@Test
+	@DisplayName("2026-09-28 — 탐색 뒤 카드 금액이 바뀌었으면 이전 탐색 후보를 쓰지 않는다 (BR-014)")
+	void emptyWhenCardsChangedAfterEarlierSearch() {
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID))
+				.thenReturn(Optional.of(baseRow(KEEP_RESERVE_SNAPSHOT)));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of(new SuggestionCandidate("cnd_2", 2, "2순위", Map.of("card_a", "2026-11"),
+						"res_c2", 2_400_000L, null, SEARCH_VERSION_ID, null)));
+		when(cardSnapshots.findAll(SEARCH_VERSION_ID)).thenReturn(List.of(card(10, 1_000_000L, false)));
+		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(card(12, 1_500_000L, false)));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		assertThat((List<?>) body.get("improvementSuggestions")).isEmpty();
+	}
+
 	@Test
 	@DisplayName("AI-005 — 설명이 없는 후보의 tradeoffs 는 null 이다. 빈 배열로 채우지 않는다")
 	void tradeoffsIsNullWhenNoNarrationWasStored() {
@@ -139,7 +202,7 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
 				.thenReturn(List.of(
 						new SuggestionCandidate("cnd_1", 1, "reason",
-								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L, null)));
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L, null, SCENARIO_VERSION_ID, null)));
 		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
 				CardSnapshot.builder().cardId("card_a").title("광고").build()));
 
@@ -162,7 +225,7 @@ class SimulationResultQueryImprovementSuggestionsTest {
 				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
 				.thenReturn(List.of(
 						new SuggestionCandidate("cnd_1", 1, "reason",
-								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L, null)));
+								Map.of("card_a", "2026-12"), "res_candidate", 2_900_000L, null, SCENARIO_VERSION_ID, null)));
 		when(cardSnapshots.findAll(SCENARIO_VERSION_ID)).thenReturn(List.of(
 				CardSnapshot.builder().cardId("card_a").title("광고").build()));
 

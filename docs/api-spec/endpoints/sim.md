@@ -314,6 +314,7 @@ WHEN·HOW MUCH·WHY·WHAT IF 결과와 12개월 리포트에 필요한 모든 �
 | improvementSuggestions[].evidence | 선정 근거(`optimization_candidate.selection_reason` 유래) | array |
 | improvementSuggestions[].limitations | 이 후보의 한계 | array |
 | improvementSuggestions[].rank | 순위(1부터). 프론트의 "다음 안 보여주기" 순서 | number |
+| improvementSuggestions[].monthlyEndingBalances | 이 후보의 **저장된** 월말 잔액 `[{month, endingBalance}]` (후보 결과 `profile_evaluation.monthly`). 없으면 `null` — 0원으로 채우지 않는다 (2026-09-28) | array/null |
 | dataBasis | 출처·수집 기간·신뢰 수준·한계 | object |
 
 ```json

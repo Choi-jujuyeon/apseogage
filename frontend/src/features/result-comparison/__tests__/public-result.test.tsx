@@ -199,6 +199,30 @@ it('labels card impacts in plain words and says "no better placement" once (Spec
   expect(screen.getAllByText('지금은 더 나은 배치를 찾지 못했어요.')).toHaveLength(1)
   expect(screen.queryByText(/개선안이 아직/)).not.toBeInTheDocument()
 })
+it('titles the panel "다른 후보 배치" and draws stored month-end bars per candidate (Spec 2026-09-28)', async () => {
+  const candidateMonthly = (balances: number[]) =>
+    monthly.map((m, i) => ({ month: m.month, endingBalance: balances[i] ?? 500000 }))
+  const suggestion = report.improvementSuggestions[0]!
+  stub(async () =>
+    Response.json({
+      ...report,
+      improvementSuggestions: [
+        { ...suggestion, monthlyEndingBalances: candidateMonthly([-10000, 300000]) },
+        { ...suggestion, suggestionId: 'opt_2', change: '두 번째 후보', rank: 2, monthlyEndingBalances: null },
+      ],
+    }),
+  )
+  show()
+  expect(await screen.findByRole('heading', { name: '다른 후보 배치' })).toBeVisible()
+  const chart = await screen.findByRole('img', { name: '지금 배치와 이 후보의 월말 잔액 비교' })
+  const fills = [...chart.querySelectorAll('rect')].map((r) => r.getAttribute('fill'))
+  expect(fills).toHaveLength(24)
+  // 0원 미만은 빨강, 최소 유지 잔액(400,000원) 미만은 주황, 나머지는 초록 — 지금 배치는 회색
+  expect(fills.slice(0, 6)).toEqual(['#c9c4bc', '#e8442c', '#c9c4bc', '#e0903a', '#c9c4bc', '#0e7a50'])
+  await userEvent.click(screen.getByRole('button', { name: '다음 안 보여주기' }))
+  expect(screen.getByText('두 번째 후보')).toBeVisible()
+  expect(screen.queryByRole('img', { name: '지금 배치와 이 후보의 월말 잔액 비교' })).not.toBeInTheDocument()
+})
 it.each([
   [{ monthStartBalance: 5_600_000, actualCashIn: 2_600_001, actualCashOut: 1_900_000 }, '6,300,001원'],
   [{ monthStartBalance: -100_000, actualCashIn: 10_001, actualCashOut: 20_000 }, '-109,999원'],

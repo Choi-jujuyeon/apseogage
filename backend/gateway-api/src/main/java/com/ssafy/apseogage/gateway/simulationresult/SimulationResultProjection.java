@@ -24,6 +24,12 @@ final class SimulationResultProjection {
         object(out,raw,"comparisonMetrics","additionalFinanceCost newDebt scheduleDelayDays changedCardCount",mapper);
         array(out,raw,"causeContributions","cardId label impactAmount share",mapper);
         array(out,raw,"improvementSuggestions","suggestionId change candidateResultId minimumBalance minimumBalanceDelta tradeoffs evidence limitations rank",mapper);
+        // 2026-09-28 — 후보 월말 잔액은 객체 배열이라 leaf 규칙 밖이다. month·endingBalance 만 따로 투영한다.
+        if(out.path("improvementSuggestions").isArray())for(int i=0;i<out.get("improvementSuggestions").size();i++) {
+            JsonNode item=raw.get("improvementSuggestions").get(i);ObjectNode target=(ObjectNode)out.get("improvementSuggestions").get(i);
+            if(item.path("monthlyEndingBalances").isNull())target.putNull("monthlyEndingBalances");
+            else array(target,item,"monthlyEndingBalances","month endingBalance",mapper);
+        }
         object(out,raw,"dataBasis","confidence limitations",mapper);
         if(out.path("dataBasis").isObject())object((ObjectNode)out.get("dataBasis"),raw.get("dataBasis"),"actualRange","from to",mapper);
         return out;

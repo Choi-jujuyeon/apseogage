@@ -203,8 +203,10 @@ public class ResultExplanationReader implements ResultFactsPort {
 		}
 
 		try {
+			// 같은 버전 탐색만 인용한다 — 이전 버전 탐색의 1등은 이미 적용한 배치일 수 있다(2026-09-28 Spec).
 			var candidates = optimizationRuns.findImprovementSuggestions(
-					scenarioVersionId, twinVersionId, perspective, SUGGESTION_LIMIT);
+					scenarioVersionId, twinVersionId, perspective, SUGGESTION_LIMIT).stream()
+					.filter(c -> c.searchScenarioVersionId() == scenarioVersionId).toList();
 			if (candidates.isEmpty()) {
 				return null;
 			}

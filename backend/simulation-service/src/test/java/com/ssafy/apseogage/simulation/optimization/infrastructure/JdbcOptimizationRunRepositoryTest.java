@@ -472,6 +472,43 @@ class JdbcOptimizationRunRepositoryTest {
 				.isEmpty();
 	}
 
+	/** 2026-09-28 — 추천 적용으로 결과가 v2 여도 같은 시나리오 v1 탐색을 찾는다. v2 이후 탐색은 v1 결과에 쓰지 않는다. */
+	@Test
+	void findImprovementSuggestionsFallsBackToEarlierVersionOfSameScenario() {
+		jdbc.update("""
+				INSERT INTO simulation.scenario_version
+				  (scenario_version_id, scenario_id, base_twin_version_id, version_no, created_at, created_by_user_id)
+				VALUES (2, 1, 14, 2, now(), 7)
+				""");
+		var goal = new GoalEvaluation(
+				List.of(new GoalEvaluation.MonthlyGoal(YearMonth.of(2026, 10), Money.of(10_000_000L), null,
+						Money.of(2_000_000L), Money.of(3_000_000L), Money.of(2_900_000L), Money.of(2_900_000L), Money.of(100_000L))),
+				1, Money.of(100_000L), Money.of(-100_000L), null, null, true,
+				GoalEvaluation.Status.TARGET_SHORTFALL, "MONTHLY", List.of(), OperatingPolicy.TARGET_METRIC_MONTH_END_CASH_BALANCE);
+		var result = new AutoPlacementSearch.Result(
+				OptimizationResultState.OPTIMAL, 1, 1, 0, List.of(), List.of(), true, List.of());
+		var persistable = List.of(new AutoPlacementSearch.PersistableCandidate(
+				"c1", "KEEP_RESERVE", 1, false, true, false, "1순위", List.of(assignment("card_a", 10)), goal));
+		repository.save(
+				simulationJobId, scenarioVersionId, 999L, "1.0.0", result,
+				Instant.parse("2026-09-28T00:00:00Z"), Instant.parse("2026-09-28T00:01:00Z"), 10, 0, goal,
+				persistable, YearMonth.of(2026, 9));
+
+		var suggestions = repository.findImprovementSuggestions(2L, 999L, "KEEP_RESERVE", 10);
+
+		assertThat(suggestions).hasSize(1);
+		assertThat(suggestions.get(0).searchScenarioVersionId()).as("후보를 만든 탐색 버전").isEqualTo(1L);
+		assertThat(suggestions.get(0).monthlyEndingBalances())
+				.as("후보 결과 profile_evaluation.monthly 의 저장값 그대로")
+				.containsExactly(Map.of("month", "2026-10", "endingBalance", 2_900_000L));
+		assertThat(repository.findImprovementSuggestions(2L, 1_000L, "KEEP_RESERVE", 10))
+				.as("Twin 버전이 다르면 이전 탐색도 쓰지 않는다").isEmpty();
+
+		jdbc.update("UPDATE simulation.optimization_run SET scenario_version_id = 2");
+		assertThat(repository.findImprovementSuggestions(1L, 999L, "KEEP_RESERVE", 10))
+				.as("결과(v1)보다 뒤 버전(v2)의 탐색은 쓰지 않는다").isEmpty();
+	}
+
 	@Test
 	void goalEvaluationIsNullWhenNoValidCandidate() {
 		var result = new AutoPlacementSearch.Result(
