@@ -14,7 +14,9 @@ import com.ssafy.apseogage.simulation.engine.domain.OperatingPolicy;
 import com.ssafy.apseogage.simulation.engine.domain.SimulationEngine;
 import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutor;
 import com.ssafy.apseogage.simulation.optimization.application.OptimizationJobExecutor.PlacementEvaluation;
+import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator;
 import com.ssafy.apseogage.simulation.optimization.domain.CandidateEvaluator.ResolvedCard;
+import com.ssafy.apseogage.simulation.optimization.domain.PlannedRevenueCalculator;
 import com.ssafy.apseogage.simulation.run.application.SimulationJobIntake;
 import com.ssafy.apseogage.simulation.scenario.infrastructure.JdbcScenarioVersionRepository;
 import java.time.Clock;
@@ -116,6 +118,9 @@ public class ScenarioPreviewService {
 
 		PlacementEvaluation baseline;
 		PlacementEvaluation plan;
+		Map<YearMonth, Money> baselineRevenueByMonth = CandidateEvaluator.toMonthMap(
+				projections.monthly().baseMonth(), projections.baselineRevenue());
+		PlannedRevenueCalculator.Result revenue;
 		try {
 			// 기준 미래 = 카드 0장. 계획과 같은 메서드·같은 Twin Snapshot 으로 만든다 —
 			// 두 축이 다른 Snapshot 을 보면 diffFromBaseline 이 의미를 잃는다 (CLAUDE.md §6).
@@ -130,6 +135,10 @@ public class ScenarioPreviewService {
 			plan = OptimizationJobExecutor.computePlacement(
 					resolve(stored), projections.monthly(), policy,
 					projections.baselineRevenue(), baselineNetCashflow, projections.baselineOperatingExpense());
+			// 매출 축 — 최고 매출형 순위(CandidateEvaluator)와 같은 계산기·같은 분모다. 현금 축과 섞지 않는다
+			// (BR-001, Spec 2026-09-27 placement-chart-tabs).
+			revenue = PlannedRevenueCalculator.compute(resolve(stored), projections.monthly().baseMonth(),
+					baselineRevenueByMonth, projections.baselineOperatingExpense());
 		} catch (RuntimeException engineFailure) {
 			// 12개월 배열이 이 응답의 본문이다 — 만들지 못했으면 돌려줄 것이 없다.
 			log.warn("미리보기 계산 실패 scenarioVersionId={} twinVersion={} class={} message={}",
@@ -142,7 +151,7 @@ public class ScenarioPreviewService {
 				|| expectedScenarioVersion == version.versionNo() ? "READY" : "STALE";
 
 		return assemble(plan, baseline, policy, previewStatus, inputVersion, version.versionNo(), twinVersion,
-				projections.monthly().minimumReserve());
+				projections.monthly().minimumReserve(), baselineRevenueByMonth, revenue);
 	}
 
 	/** 판에 올라간 카드 하나의 시작 월. 저장하지 않는다. */
@@ -253,13 +262,21 @@ public class ScenarioPreviewService {
 
 	private Preview assemble(PlacementEvaluation plan, PlacementEvaluation baseline, OperatingPolicy policy,
 			String previewStatus, long inputVersion, long scenarioVersion, long twinVersion,
-			Money minimumReserve) {
+			Money minimumReserve, Map<YearMonth, Money> baselineRevenueByMonth,
+			PlannedRevenueCalculator.Result revenue) {
 
 		MonthlyProjection projection = plan.projection();
+		Map<YearMonth, Money> plannedByMonth = new LinkedHashMap<>();
+		if (revenue.resolved()) {
+			revenue.monthly().forEach(row -> plannedByMonth.put(row.month(), row.revenue()));
+		}
 		List<Month> monthly = new ArrayList<>(projection.months().size());
 		for (MonthlyProjection.Month month : projection.months()) {
+			// 분모가 없으면 비운다 — 0원 매출로 그리지 않는다.
+			Money base = baselineRevenueByMonth == null ? null : baselineRevenueByMonth.get(month.month());
+			Money planned = plannedByMonth.get(month.month());
 			monthly.add(new Month(month.month().toString(), month.endingBalance().won(),
-					month.netCashFlow().won()));
+					month.netCashFlow().won(), base == null ? null : base.won(), planned == null ? null : planned.won()));
 		}
 
 		MonthlyRisk risk = projection.risk();
@@ -275,7 +292,7 @@ public class ScenarioPreviewService {
 		Diff diff = new Diff(lowest - baselineLowest, endingBalance - baselineEnding);
 
 		return new Preview("PREVIEW", previewStatus, inputVersion, monthly, scenarioVersion, twinVersion,
-				SimulationEngine.ENGINE_VERSION, policy, goalEvaluation(plan.goalEvaluation()), summary, diff,
+				SimulationEngine.ENGINE_VERSION, policy, goalEvaluation(plan.goalEvaluation(), revenue), summary, diff,
 				NOTICE, OffsetDateTime.ofInstant(clock.instant(), KST));
 	}
 
@@ -283,7 +300,7 @@ public class ScenarioPreviewService {
 	 * 계약 모양으로 평탄화한다 — 금액은 {@link Money} 객체가 아니라 원 단위 정수다 (FR-NORM-003).
 	 * {@code limitations} 에 "월말 기준으로만 판정했다"를 덧붙인다.
 	 */
-	private static Map<String, Object> goalEvaluation(GoalEvaluation goal) {
+	private static Map<String, Object> goalEvaluation(GoalEvaluation goal, PlannedRevenueCalculator.Result revenue) {
 		if (goal == null) {
 			return null;
 		}
@@ -309,8 +326,11 @@ public class ScenarioPreviewService {
 		json.put("shortfallMonthCount", goal.shortfallMonthCount());
 		json.put("totalShortfall", goal.totalShortfall().won());
 		json.put("minimumGoalMargin", goal.minimumGoalMargin() == null ? null : goal.minimumGoalMargin().won());
-		json.put("totalRevenue", goal.totalRevenue());
-		json.put("totalOperatingResult", goal.totalOperatingResult());
+		// 엔진 목표 평가는 매출을 만들지 않는다(OQ-036). 미리보기는 월별 매출과 같은 계산으로 채운다.
+		boolean fill = goal.totalRevenue() == null && revenue.resolved();
+		json.put("totalRevenue", fill ? Long.valueOf(revenue.totalRevenue().won()) : goal.totalRevenue());
+		json.put("totalOperatingResult",
+				fill ? Long.valueOf(revenue.totalOperatingResult().won()) : goal.totalOperatingResult());
 		json.put("hardConstraintsSatisfied", goal.hardConstraintsSatisfied());
 		json.put("status", goal.status().name());
 		json.put("riskResolution", goal.riskResolution());
@@ -343,8 +363,16 @@ public class ScenarioPreviewService {
 	/**
 	 * @param endingBalance 월말에 통장에 남는 돈. 편집기 그래프는 이 값으로 그린다
 	 * @param netCashFlow 그 달 유입 − 유출. <b>{@code endingBalance} 대신 표시하지 않는다</b>
+	 * @param baselineRevenue 그 달 기본 예상 매출(카드 0장). 분모가 없으면 {@code null} — 응답에서 빠진다
+	 * @param plannedRevenue 카드 매출 효과를 반영한 계획 매출. 최고 매출형 순위와 같은 계산이다.
+	 *     계산하지 못하면 {@code null}
 	 */
-	public record Month(String month, long endingBalance, long netCashFlow) {
+	public record Month(String month, long endingBalance, long netCashFlow, Long baselineRevenue,
+			Long plannedRevenue) {
+
+		public Month(String month, long endingBalance, long netCashFlow) {
+			this(month, endingBalance, netCashFlow, null, null);
+		}
 	}
 
 	/**

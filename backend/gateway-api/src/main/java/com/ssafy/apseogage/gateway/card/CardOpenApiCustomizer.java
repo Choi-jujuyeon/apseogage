@@ -242,7 +242,9 @@ public class CardOpenApiCustomizer implements OpenApiCustomizer {
         add(api, "CardPreviewRequest", required(object("inputVersion", integer().minimum(BigDecimal.ZERO),
                 "scenarioVersion", nullable("integer").minimum(BigDecimal.ONE),
                 "twinVersion", nullable("integer").minimum(BigDecimal.ONE)), "inputVersion"));
-        add(api, "CardPreviewMonth", required(object("month", month(), "endingBalance", integer(), "netCashFlow", integer()),
+        // 매출 축 두 칸은 분모가 없으면 응답에서 빠진다 — 필수가 아니다 (Spec 2026-09-27 placement-chart-tabs).
+        add(api, "CardPreviewMonth", required(object("month", month(), "endingBalance", integer(), "netCashFlow", integer(),
+                "baselineRevenue", nullable("integer").format("int64"), "plannedRevenue", nullable("integer").format("int64")),
                 "month", "endingBalance", "netCashFlow"));
         add(api, "CardPreviewSummary", required(object("minimumBalance", integer(), "safetyMargin", integer(), "endingBalance", integer(),
                 "firstCashGapAt", nullable("string"), "firstReserveBreachAt", nullable("string"), "recoveryAt", nullable("string")),

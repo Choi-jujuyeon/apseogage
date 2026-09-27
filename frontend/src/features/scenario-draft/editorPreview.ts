@@ -27,6 +27,9 @@ const previewSchema = z.object({
         month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
         endingBalance: z.number().int().safe(),
         netCashFlow: z.number().int().safe(),
+        // 매출 축. 분모가 없으면 서버가 빼서 보낸다 — 0으로 채우지 않는다 (Spec 2026-09-27 placement-chart-tabs).
+        baselineRevenue: z.number().int().safe().nullish(),
+        plannedRevenue: z.number().int().safe().nullish(),
       }),
     )
     .length(12),

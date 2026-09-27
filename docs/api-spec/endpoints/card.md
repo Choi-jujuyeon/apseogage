@@ -1327,11 +1327,13 @@ POST /api/v1/businesses/{businessId}/stores/{storeId}/scenarios/{scenarioId}/pre
 | monthly[].month | `YYYY-MM` | String | O | `2026-11` |
 | monthly[].endingBalance | **월말에 통장에 남는 돈(원).** 그래프는 이 값으로 그린다 | number | O | 4120000 |
 | monthly[].netCashFlow | 그 달 유입 − 유출(원). **`endingBalance`와 다른 값이며 잔액 대신 표시하지 않는다** | number | O | -320000 |
+| monthly[].baselineRevenue | 그 달 기본 예상 매출(원, 카드 0장). **매출 축이며 현금 유입이 아니다**(BR-001). 분모가 없으면 응답에서 빠진다 — 0원으로 채우지 않는다 (2026-09-27) | number | X | 24000000 |
+| monthly[].plannedRevenue | 카드 매출 효과를 반영한 그 달 계획 매출(원). **최고 매출형 순위(`CARD-06`)와 같은 계산**이다. 계산하지 못하면 응답에서 빠진다 (2026-09-27) | number | X | 25200000 |
 | scenarioVersion | 계산한 시나리오 버전 | number | O | 6 |
 | twinVersion | 기준 Twin 버전 | number | O | 18 |
 | engineVersion | 엔진 버전 | String | O | `sim-1.2.0` |
 | operatingPolicy | 계산한 v6 운영 목표 Snapshot | object | O | 공통 계약 참조 |
-| goalEvaluation | 월별 목표·미달·성과·해상도 | object | O | 공통 계약 참조 |
+| goalEvaluation | 월별 목표·미달·성과·해상도. `totalRevenue`·`totalOperatingResult`는 `monthly[].plannedRevenue`와 같은 계산으로 채운다 — 분모가 없으면 `null` (2026-09-27) | object | O | 공통 계약 참조 |
 | summary.firstCashGapAt | 잔액 0원 미만 최초일. **미리보기는 일별 축을 계산하지 않아 항상 없다** (아래 해상도 주석) | String | X | `2027-02-25` |
 | summary.firstReserveBreachAt | 최소 유지 잔액 미달 최초일. **미리보기에서는 항상 없다** | String | X | `2027-01-18` |
 | summary.minimumBalance | 최저 예상 잔액(원). **월말 기준**(`SIM-02` `monthlyRisk.minimumMonthEndBalance`와 같은 해상도) | number | O | -840000 |
