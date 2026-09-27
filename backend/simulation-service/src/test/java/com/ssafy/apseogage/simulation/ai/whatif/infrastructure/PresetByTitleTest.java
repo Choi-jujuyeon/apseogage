@@ -14,6 +14,12 @@ class PresetByTitleTest {
 	}
 
 	@Test
+	void 커피머신_구매는_장비_구매로_이름이_바뀌었다() {
+		assertThat(WhatIfSimulateTool.presetByTitle("장비 구매")).isEqualTo("buy-coffee-machine");
+		assertThat(WhatIfSimulateTool.presetByTitle("장비 렌탈")).isEqualTo("rent-equipment");
+	}
+
+	@Test
 	void 비슷한_이름은_짐작하지_않는다() {
 		assertThat(WhatIfSimulateTool.presetByTitle("주방 장비 렌탈료")).isNull();
 		assertThat(WhatIfSimulateTool.presetByTitle(null)).isNull();

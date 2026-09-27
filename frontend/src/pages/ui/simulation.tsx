@@ -555,7 +555,7 @@ const LFASSET = A;
   prototypeWindow.SimWhen = function SimWhen({ onNext, onBack, picked, spans, plans, autos, onDraftChange, liveMonths, cardLabels = {}, saving = false }) {
     const WHEN_MONTHS = liveMonths || prototypeWindow.SIM_MONTHS;
     const label = n => cardLabels[n] || n;
-    const CARDS = picked && picked.length ? picked : liveMonths ? [] : ['직원 채용', '광고비 집행', '커피머신 구매'];
+    const CARDS = picked && picked.length ? picked : liveMonths ? [] : ['직원 채용', '광고비 집행', '장비 구매'];
     /* 카드는 한 번 실행합니다. 시작 달을 여러 개 고르면 그중 하나를 고를 후보가 됩니다 (BR-047) */
     const [plan, setPlan] = React.useState(() =>
       Object.fromEntries(CARDS.map((n, k) => {
@@ -855,7 +855,7 @@ const LFASSET = A;
       if (!ym(ma) || !ym(mb)) return ma + '–' + mb;
       return ma.slice(0, 4) + '년 ' + Number(ma.slice(5)) + '월–' + (mb.slice(0, 4) === ma.slice(0, 4) ? '' : mb.slice(0, 4) + '년 ') + Number(mb.slice(5)) + '월';
     };
-    const CARDS = live ? picked ?? [] : picked && picked.length ? picked : ['직원 채용', '광고비 집행', '커피머신 구매'];
+    const CARDS = live ? picked ?? [] : picked && picked.length ? picked : ['직원 채용', '광고비 집행', '장비 구매'];
     const [mode, setMode] = React.useState(type === 'MAX_REVENUE' ? 'MAX_REVENUE' : 'KEEP_RESERVE');
     /* 지키기형은 달마다 매출의 pct%가 목표선 — 최고 매출형은 마이너스만 막습니다 */
     const SALES = live ? [] : prototypeWindow.SALES_M;

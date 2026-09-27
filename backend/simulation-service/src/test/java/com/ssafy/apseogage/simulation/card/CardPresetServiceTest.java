@@ -48,7 +48,7 @@ class CardPresetServiceTest {
 				tuple("raise-pay", "급여 인상 · 보너스", "people"),
 				tuple("change-work-hours", "근무시간 변경", "people"),
 				tuple("use-outsourcing", "외주 활용", "people"),
-				tuple("buy-coffee-machine", "커피머신 구매", "store"),
+				tuple("buy-coffee-machine", "장비 구매", "store"),
 				tuple("rent-equipment", "장비 렌탈", "store"),
 				tuple("interior-renovation", "인테리어 공사", "store"),
 				tuple("expand-store", "매장 확장 · 이전", "store"),

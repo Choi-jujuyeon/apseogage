@@ -12,7 +12,7 @@ prototypeWindow.SHOP = {
   id: '42', branch: '연남점', branchAddr: '서울 마포구 연남로 45 · 카페',
   industry: 'CAFE' /* biz.md 업종 Enum — 업종 카드 필터 (FE-012) */
 };
-prototypeWindow.ACTIVE_PLAN_CARDS = [['직원 채용', 2, 3], ['커피머신 구매', 3, 4], ['가격 인상', 5, 6], ['광고비 집행', 6, 7]];
+prototypeWindow.ACTIVE_PLAN_CARDS = [['직원 채용', 2, 3], ['장비 구매', 3, 4], ['가격 인상', 5, 6], ['광고비 집행', 6, 7]];
 prototypeWindow.LF_DATA = {
   cards: {
     hire:       { id: 'hire',       category: 'decision', label: '직원 채용',   timelineLabel: '직원 1명 채용', amount: '+103만원', icon: 'hire',       month: 1,  row: 0 },
@@ -27,7 +27,7 @@ prototypeWindow.LF_DATA = {
   cardLibrary: [
     { label: '직원 채용', amount: '월 -280만원', icon: 'hire', category: 'decision' },
     { label: '알바 채용', amount: '월 -120만원', icon: 'hire', category: 'decision' },
-    { label: '커피머신 구매', amount: '-500만원', icon: 'machine', category: 'cost' },
+    { label: '장비 구매', amount: '-500만원', icon: 'machine', category: 'cost' },
     { label: '인테리어 공사', amount: '-800만원', icon: 'machine', category: 'cost' },
     { label: '광고비 집행', amount: '월 -100만원', icon: 'ads', category: 'decision' },
     { label: '배달앱 입점', amount: '수수료 12%', icon: 'ads', category: 'decision' },
@@ -123,7 +123,7 @@ prototypeWindow.LF_DATA = {
   aiCards: [
     { id: 'hire', type: '직원 채용', title: '직원 1명 채용', icon: 'hire', category: 'decision',
       fields: [['인원', '1명', 'ok'], ['월 급여', '280만원', 'ok'], ['시작일', '9월 · 10월 · 11월', 'search']] },
-    { id: 'machine', type: '장비 구매', title: '커피머신 구매', icon: 'machine', category: 'cost',
+    { id: 'machine', type: '장비 구매', title: '장비 구매', icon: 'machine', category: 'cost',
       fields: [['가격', '500만원', 'ok'], ['구매일', '10월 ~ 12월', 'search'], ['결제 방식', '일시불 · 6개월', 'search']] }
   ],
   aiAsk: { card: '직원 1명 채용', field: '월 급여', question: '월 급여는 얼마 정도로 생각하고 계세요?', hint: '주변 카페 평균은 월 280만원이에요', options: ['250만원', '280만원', '310만원'] },

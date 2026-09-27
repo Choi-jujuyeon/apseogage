@@ -121,6 +121,15 @@ class WhatIfCarryOverTest {
 		}
 
 		@Test
+		@DisplayName("카드 이름 '장비 구매' 도 앞선 말에서 이어받는다 — '장비 렌탈' 과 섞이지 않는다")
+		void equipmentPurchaseWord() {
+			Map<String, String> out = screen(ToolCode.WHAT_IF_SIMULATE, params("amount", "5000000"),
+					"500만원이면?", "12월에 장비 구매하면 어때?");
+
+			assertThat(out).containsEntry("presetId", "buy-coffee-machine").containsEntry("startMonth", "2026-12");
+		}
+
+		@Test
 		@DisplayName("기간은 말했을 때만 — '1년 뒤 잔액' 의 1년은 기간이 아니다")
 		void duration() {
 			assertThat(screen(ToolCode.WHAT_IF_SIMULATE, params("presetId", "hire-part-timer", "amount", "1200000"),
