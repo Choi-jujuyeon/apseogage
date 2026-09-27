@@ -131,7 +131,7 @@ prototypeWindow.Shell = function Shell({ step, onStep, bubble, children, steps =
               ) : null}
             </button>
             {alertOpen ? (
-              <prototypeWindow.AlertPanel key={alerts.scopeId} onDetail={id => { alerts.selectAlert(id); alerts.markRead.mutate(id); onAlerts && onAlerts(id); }} onClose={() => setAlertOpen(false)} />
+              <prototypeWindow.AlertPanel key={alerts.scopeId} onDetail={id => { alerts.selectAlert(id); onAlerts && onAlerts(id); }} onClose={() => setAlertOpen(false)} />
             ) : null}
           </span>
           <button type="button" onClick={onMypage} style={{

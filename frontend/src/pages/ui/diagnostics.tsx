@@ -636,7 +636,8 @@ const ALERT_TYPE_OPTIONS = [
         {/* 이상 변화 미리보기 */}
         <Section title="평소보다 눈에 띄는 날이 있어요"
           right={<MoreLink label={(notifications.list.data?.page.totalElements ?? '—') + '건 모두 보기'} onClick={() => setTab('평소와 다른 점')} />}>
-          <AlertPreview onOpen={id => { notifications.markRead.mutate(id); setTab('평소와 다른 점'); }} />
+          {/* 미리보기 클릭은 탭 이동만 한다. 읽음 처리는 버튼으로만 — 이동 직후 "새로 확인할 알림이 없어요" 가 뜨지 않게. */}
+          <AlertPreview onOpen={id => { notifications.selectAlert(id); setTab('평소와 다른 점'); }} />
         </Section>
 </>) : null}
 
