@@ -118,6 +118,8 @@ const reportSchema = z.object({
         evidence: z.array(z.string()),
         limitations: z.array(z.string()),
         rank: money.positive(),
+        // 후보 결과에 저장된 월말 잔액 (2026-09-28). 없으면 그래프를 그리지 않는다.
+        monthlyEndingBalances: z.array(z.object({ month, endingBalance: money })).nullish(),
       }),
     )
     .max(10),

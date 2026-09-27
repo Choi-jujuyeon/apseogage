@@ -146,7 +146,7 @@ export function PublicResultReport({ resultId }: { resultId: string }) {
             ) : (
               <section className="rc-improvement-panel" aria-label="개선 방법">
                 <span className="rc-eyebrow">개선 방법</span>
-                <h3>이렇게 바꿔보면</h3>
+                <h3>다른 후보 배치</h3>
                 <p>
                   {verified && data?.whatIf
                     ? data.whatIf

@@ -70,6 +70,23 @@ class SimulationResultGatewayTest {
         assertThat(headers.get("X-internal-caller")).containsExactly("gateway-api");
         assertThat(headers.get("X-request-id")).containsExactly("result-read");
     }
+    @Test void suggestionMonthlyEndingBalancesKeepOnlyMonthAndBalance() throws Exception {
+        String suggestion="""
+            {"suggestionId":"cnd_1","change":"광고 실행을 2026-11로 이동","rank":2,"evidence":[],"limitations":[],"privatePk":5,
+             "monthlyEndingBalances":[{"month":"2026-10","endingBalance":3100000,"privatePk":6}]}""";
+        response=response.replace("\"improvementSuggestions\":[]",
+            "\"improvementSuggestions\":["+suggestion+",{\"suggestionId\":\"cnd_2\",\"monthlyEndingBalances\":null}]");
+        mvc.perform(get(BASE).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.improvementSuggestions[0].privatePk").doesNotExist())
+            .andExpect(jsonPath("$.improvementSuggestions[0].monthlyEndingBalances[0].month").value("2026-10"))
+            .andExpect(jsonPath("$.improvementSuggestions[0].monthlyEndingBalances[0].endingBalance").value(3100000))
+            .andExpect(jsonPath("$.improvementSuggestions[0].monthlyEndingBalances[0].privatePk").doesNotExist())
+            .andExpect(jsonPath("$.improvementSuggestions[1].monthlyEndingBalances").value(org.hamcrest.Matchers.nullValue()));
+        response=response.replace("\"endingBalance\":3100000,\"privatePk\":6","\"endingBalance\":{\"nested\":1}");
+        mvc.perform(get(BASE).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))
+            .andExpect(status().isServiceUnavailable());
+    }
     @Test void noAuthenticationOrForeignScopeNeverCallsSimulation() throws Exception {
         mvc.perform(get(BASE)).andExpect(status().isUnauthorized());
         mvc.perform(get(BASE.replace("str_own","str_foreign")).requestAttr(GatewayAuthenticationFilter.USER_ID_ATTRIBUTE,"usr_own"))

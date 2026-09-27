@@ -504,14 +504,64 @@ function ResultDaily({
   )
 }
 
+type MonthEnd = { month: string; endingBalance: number }
+/** 지금 배치(회색)와 후보(초록) 월말 잔액 막대. 두 값 모두 Engine 저장값이다 (2026-09-28 Spec). */
+function SuggestionBars({ current, candidate, reserve }: { current: MonthEnd[]; candidate: MonthEnd[]; reserve: number }) {
+  const values = [...current, ...candidate].map((m) => m.endingBalance).concat(reserve, 0)
+  const max = Math.max(...values),
+    min = Math.min(...values)
+  const y = (v: number) => 8 + ((max - v) / (max - min || 1)) * 124
+  const slot = 480 / current.length,
+    bar = slot * 0.36
+  const bars = (v: number, x: number, fill: string) => (
+    <rect x={x} y={Math.min(y(v), y(0))} width={bar} height={Math.abs(y(v) - y(0))} fill={fill} />
+  )
+  return (
+    <>
+      <p className="rc-unit">
+        <span style={{ color: '#c9c4bc' }}>■</span> 지금 배치 · <span style={{ color: '#0e7a50' }}>■</span> 이 후보
+      </p>
+      <svg viewBox="0 0 480 150" width="100%" role="img" aria-label="지금 배치와 이 후보의 월말 잔액 비교">
+        {[max, (max + min) / 2, min].map((v, i) => (
+          <text key={i} x="478" y={y(v) - 3} textAnchor="end" fontSize="9" fill="#aaa69f">
+            {manwon(v)}
+          </text>
+        ))}
+        {current.map((m, i) => {
+          const v = candidate[i]!.endingBalance
+          return (
+            <g key={m.month}>
+              {bars(m.endingBalance, i * slot + slot / 2 - bar, '#c9c4bc')}
+              {bars(v, i * slot + slot / 2, v < 0 ? '#e8442c' : v < reserve ? '#e0903a' : '#0e7a50')}
+              {Number(m.month.slice(5)) % 2 === 0 && (
+                <text x={i * slot + slot / 2} y="146" textAnchor="middle" fontSize="9" fill="#87817a">
+                  {Number(m.month.slice(5))}월
+                </text>
+              )}
+            </g>
+          )
+        })}
+        <line x1="0" x2="480" y1={y(0)} y2={y(0)} stroke="#87817a" />
+        <line x1="0" x2="480" y1={y(reserve)} y2={y(reserve)} stroke="#e0903a" strokeDasharray="3 4" />
+      </svg>
+    </>
+  )
+}
+
 export function ResultSuggestions({ report }: { report?: SimulationReport }) {
   const [index, setIndex] = useState(0)
   const suggestions = report?.improvementSuggestions ?? []
   const suggestion = suggestions[Math.min(index, suggestions.length - 1)]
+  const current = report?.scenarioMonthly ?? []
+  const candidate = suggestion?.monthlyEndingBalances ?? []
+  const comparable =
+    current.length === 12 &&
+    candidate.length === 12 &&
+    current.every((m, i) => m.month === candidate[i]!.month)
   return (
     <section className="rc-improvement-panel" aria-label="Engine 개선 방법">
       <span className="rc-eyebrow">계산된 개선 방법</span>
-      <h3>이렇게 바꿔보면</h3>
+      <h3>다른 후보 배치</h3>
       {suggestion ? (
         <>
           <p>{suggestion.change}</p>
@@ -519,6 +569,13 @@ export function ResultSuggestions({ report }: { report?: SimulationReport }) {
             후보 최저 잔액 {formatWon(suggestion.minimumBalance)} · 변화{' '}
             {formatWon(suggestion.minimumBalanceDelta)}
           </p>
+          {comparable && report && (
+            <SuggestionBars
+              current={current}
+              candidate={candidate}
+              reserve={report.dailyRisk.minimumReserveAmount}
+            />
+          )}
           {[
             ...(suggestion.tradeoffs ?? []),
             ...suggestion.evidence,
