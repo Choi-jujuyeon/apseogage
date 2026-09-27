@@ -191,6 +191,24 @@ class SimulationResultQueryImprovementSuggestionsTest {
 	}
 
 	@Test
+	@DisplayName("2026-09-28 — 탐색 뒤 카드를 꺼 두었으면 이전 탐색 후보를 쓰지 않는다")
+	void emptyWhenCardDisabledAfterEarlierSearch() {
+		when(results.find(BUSINESS_ID, STORE_ID, RESULT_ID))
+				.thenReturn(Optional.of(baseRow(KEEP_RESERVE_SNAPSHOT)));
+		when(optimizationRuns.findImprovementSuggestions(
+				eq(SCENARIO_VERSION_ID), eq(TWIN_VERSION_ID), eq("KEEP_RESERVE"), eq(10)))
+				.thenReturn(List.of(new SuggestionCandidate("cnd_2", 2, "2순위", Map.of("card_a", "2026-11"),
+						"res_c2", 2_400_000L, null, SEARCH_VERSION_ID, null)));
+		when(cardSnapshots.findAll(SEARCH_VERSION_ID)).thenReturn(List.of(card(10, 1_000_000L, false)));
+		when(cardSnapshots.findAll(SCENARIO_VERSION_ID))
+				.thenReturn(List.of(card(12, 1_000_000L, false).toBuilder().enabled(false).build()));
+
+		Map<String, Object> body = query.report(BUSINESS_ID, STORE_ID, RESULT_ID);
+
+		assertThat((List<?>) body.get("improvementSuggestions")).isEmpty();
+	}
+
+	@Test
 	@DisplayName("AI-005 — 설명이 없는 후보의 tradeoffs 는 null 이다. 빈 배열로 채우지 않는다")
 	void tradeoffsIsNullWhenNoNarrationWasStored() {
 		// 빈 배열이면 "고려할 점이 없다" 로 읽히는데, 사실은 "아직 만들지 않았다" 다 (BR-007).
