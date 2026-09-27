@@ -86,7 +86,8 @@ it('counts goal months from the engine shortfall, not month-end balance vs targe
     pct={30} live={{monthly,goals,labels:{card_live:'광고'},locks:{},onConfirm:vi.fn()}} onNext={vi.fn()} />)
   expect(screen.getByRole('button',{name:/순현금흐름의 30%를 최대한 남기게/})).toBeInTheDocument()
   expect(screen.queryByText(/매출의 30%/)).not.toBeInTheDocument()
-  expect(screen.getByText('점선은 목표를 지켰을 때의 잔액이에요. 빨강은 목표 미달 또는 마이너스예요.')).toBeVisible()
+  // 목표 비교는 현금 유보 탭이 맡는다 — 잔액 탭의 빨강은 마이너스만 뜻한다 (Spec 2026-09-27 balance-tab-without-goal-line).
+  expect(screen.getByText('마이너스가 되면 빨갛게 표시돼요.')).toBeVisible()
   await userEvent.click(screen.getByRole('button',{name:/결과 보기/}))
   const dialog = screen.getByRole('dialog',{name:'이 배치로 결과를 볼까요?'})
   expect(within(dialog).getByText('기준 순현금흐름의 30% 남기기')).toBeVisible()
@@ -96,19 +97,22 @@ it('counts goal months from the engine shortfall, not month-end balance vs targe
   expect(within(dialog).getByText('+123만원 · 2026년 9월')).toBeVisible()
   expect(within(dialog).queryByText(/2026-09/)).not.toBeInTheDocument()
 })
-it('restores prototype goal lines on the balance axis and explains each warning with actual amounts', () => {
-  const rows = monthly.map((row, i) => ({...row, endingBalance: i === 0 ? 1_000_000 : 2_000_000, netCashFlow: i === 0 ? -100_000 : 200_000}))
+it('keeps the live balance tab free of goal lines; only a negative balance is red and the shortfall lives in the reserve tab', () => {
+  // 목표선은 현금 유보 탭과 겹친다 — 잔액 탭에서는 그리지 않는다 (Spec 2026-09-27 balance-tab-without-goal-line).
+  const rows = monthly.map((row, i) => ({...row, endingBalance: i === 0 ? 1_000_000 : i === 1 ? -50_000 : 2_000_000, netCashFlow: i === 0 ? -100_000 : 200_000}))
   const goals = rows.map((row, i) => ({month:row.month,targetBalance:100_000,shortfall:i === 0 ? 200_000 : 0}))
   renderPrototype(<prototypeWindow.SimPlace picked={['card_live']} spans={{card_live:[0,0]}} plans={{card_live:{starts:[0],len:1}}}
     live={{monthly:rows,goals,labels:{card_live:'광고'},locks:{}}} />)
-  const goal = screen.getByTitle('2026년 9월 목표 잔액 1,200,000원')
-  expect(goal).toBeVisible()
-  const bar = screen.getByRole('img',{name:'2026년 9월 · 예상 잔액 1,000,000원 · 목표보다 200,000원 부족'})
-  expect(bar).toHaveStyle({background:'#D92D20'})
-  expect(screen.getByRole('img',{name:'10월 · 예상 잔액 2,000,000원 · 목표 달성'})).toHaveStyle({background:'#DFE2E7'})
-  // Both the projected target and its bar remain inside the plot.
-  expect(Number.parseFloat(goal.style.top)).toBeGreaterThanOrEqual(0)
-  expect(Number.parseFloat(goal.style.top)).toBeLessThan(152)
+  expect(screen.queryByTitle(/목표 잔액/)).not.toBeInTheDocument()
+  expect(screen.getByRole('img',{name:'2026년 9월 · 예상 잔액 1,000,000원 · 잔액 유지'})).not.toHaveStyle({background:'#D92D20'})
+  expect(screen.getByRole('img',{name:'10월 · 예상 잔액 -50,000원 · 마이너스 잔액'})).toHaveStyle({background:'#D92D20'})
+  fireEvent.click(screen.getByRole('tab',{name:'현금 유보'}))
+  expect(screen.getByText('목표 −20만')).toBeVisible()
+})
+it('the offline prototype board still draws its goal lines on the balance axis', () => {
+  renderPrototype(<prototypeWindow.SimPlace picked={['직원 채용']} />)
+  expect(screen.getByText('점선은 그 달에 남기려는 돈이에요.')).toBeVisible()
+  expect(screen.getAllByTitle(/목표 잔액/).length).toBe(12)
 })
 it('explains negative balances in max revenue mode without drawing reserve target lines', () => {
   const rows = monthly.map((row,i)=>({...row,endingBalance:i===0?-100_000:1_000_000}))

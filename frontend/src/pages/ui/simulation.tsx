@@ -868,6 +868,9 @@ const LFASSET = A;
       : 0) : SALES.map(v => (keepMode ? Math.round(v * (pct || 30) / 100) : 0));
     const GOAL_SHORT = live && keepMode ? live.monthly.map(row => (live.goals.find(goal => goal.month === row.month)?.shortfall ?? 0) > 0) : null;
     const below = (v, m) => (GOAL_SHORT ? GOAL_SHORT[m] : v < TGT[m]);
+    /* 잔액 막대 위에 목표선·목표 미달 빨강을 그릴지. 연결된 판은 현금 유보 탭이 목표를 제 단위(순현금)로
+       보여주므로 잔액 탭에서는 그리지 않는다 — 빨강은 마이너스만 뜻한다 (Spec 2026-09-27 balance-tab-without-goal-line). */
+    const goalOnBalance = keepMode && !live;
     /* live 목표는 기본 예상(기준) 순현금흐름 × 비율 (BR-046). 오프라인 샘플은 매출 기준 그림을 그대로 쓴다. */
     const GOAL_RULE = (live ? '기준 순현금흐름의 ' : '매출의 ') + (pct || 30) + '%';
     const FLOOR = Math.round(TGT.reduce((s2, v) => s2 + v, 0) / 12);
@@ -1107,8 +1110,8 @@ const LFASSET = A;
     const lowM = curve.indexOf(low);
     const breaks = curve.filter(below).length;
     /* 0을 기준으로 위아래로 그립니다 — 마이너스 달이 아래로 내려가게 */
-    const chTop = Math.max(...curve, ...TGT, FLOOR, 0) * 1.14;
-    const chBot = Math.min(...curve, ...TGT, 0) * 1.14;
+    const chTop = Math.max(...curve, ...(goalOnBalance ? TGT : []), goalOnBalance ? FLOOR : 0, 0) * 1.14;
+    const chBot = Math.min(...curve, ...(goalOnBalance ? TGT : []), 0) * 1.14;
     const chSpan = (chTop - chBot) || 1;
     const H_CH = 152;
     const zeroY = ((chTop - 0) / chSpan) * H_CH;
@@ -1521,7 +1524,7 @@ const LFASSET = A;
                   {!previewReady ? '계산을 마치면 예상 월말 잔액을 보여드려요.' : live?.previewPending ? '옮긴 배치로 다시 계산하는 중이에요.' : live?.previewFailed ? '옮긴 배치를 계산하지 못해 직전 그래프를 보여드려요.'
                     : live && chartTab === 'revenue' ? (revenueReady ? '1년 매출 ' + manText(revenueTotal) + '만원 · 기본 예상보다 ' + (revenueLift >= 0 ? '+' : '−') + manText(Math.abs(revenueLift)) + '만원' : '')
                     : live && chartTab === 'reserve' ? (liveGoalsReady ? '그 달 들어온 돈 − 나간 돈이에요 · 12달 중 ' + goalMetMonths + '달 목표 달성' : '그 달 들어온 돈 − 나간 돈이에요 · 유형을 고르면 목표선이 보여요')
-                    : keepMode ? (live ? '점선은 목표를 지켰을 때의 잔액이에요. 빨강은 목표 미달 또는 마이너스예요.' : '점선은 그 달에 남기려는 돈이에요.') : '마이너스가 되면 빨갛게 표시돼요.'}
+                    : goalOnBalance ? '점선은 그 달에 남기려는 돈이에요.' : '마이너스가 되면 빨갛게 표시돼요.'}
                 </span>
                 {live && previewReady ? (
                   <span role="tablist" aria-label="그래프 종류" className="preview-chart-tabs" style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 999, background: '#F4F5F7' }}>
@@ -1569,16 +1572,16 @@ const LFASSET = A;
                 }}>0</span>
                 <span style={{ position: 'absolute', inset: 0, display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)' }}>
                   {curve.map((v, k) => {
-                    const bad = below(v, k) || v < 0;
+                    const bad = (goalOnBalance && below(v, k)) || v < 0;
                     const neg = v < 0;
                     const h = Math.max(3, (Math.abs(v) / chSpan) * H_CH);
                     const tgtY = ((chTop - TGT[k]) / chSpan) * H_CH;
-                    const shortfall = keepMode ? (live ? live.goals.find(goal => goal.month === WHEN_MONTHS[k])?.shortfall : Math.max(0, Math.round((TGT[k] - v) * 10000))) : 0;
-                    const meaning = neg ? '마이너스 잔액' : shortfall > 0 ? '목표보다 ' + shortfall.toLocaleString('ko-KR') + '원 부족' : keepMode ? '목표 달성' : '잔액 유지';
+                    const shortfall = goalOnBalance ? Math.max(0, Math.round((TGT[k] - v) * 10000)) : 0;
+                    const meaning = neg ? '마이너스 잔액' : shortfall > 0 ? '목표보다 ' + shortfall.toLocaleString('ko-KR') + '원 부족' : goalOnBalance ? '목표 달성' : '잔액 유지';
                     const barLabel = monthText(WHEN_MONTHS[k], k) + ' · 예상 잔액 ' + Math.round(v * 10000).toLocaleString('ko-KR') + '원 · ' + meaning;
                     return (
                       <span key={k} style={{ position: 'relative', height: '100%', padding: '0 4px', boxSizing: 'border-box' }}>
-                        {keepMode ? (
+                        {goalOnBalance ? (
                           <span title={monthText(WHEN_MONTHS[k], k) + ' 목표 잔액 ' + Math.round(TGT[k] * 10000).toLocaleString('ko-KR') + '원'} style={{
                             position: 'absolute', left: 1, right: 1, top: tgtY, zIndex: 1,
                             borderTop: '1px dashed ' + (bad ? '#D92D20' : 'var(--line-strong)')
