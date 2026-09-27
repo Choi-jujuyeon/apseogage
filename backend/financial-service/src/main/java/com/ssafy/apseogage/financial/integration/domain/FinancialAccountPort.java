@@ -2,6 +2,7 @@ package com.ssafy.apseogage.financial.integration.domain;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 금융 제공자(계좌·거래·부채) 연동 포트.
@@ -62,4 +63,14 @@ public interface FinancialAccountPort {
 	 */
 	OwnershipVerificationResult confirmOwnershipVerification(Long businessId, ProviderCredential credential,
 			AccountRef account, String authText, String authCode);
+
+	/**
+	 * 거래내역을 읽지 않고도 이 구현이 이미 아는 소유 확인 코드.
+	 *
+	 * <p>시연용 목은 코드가 하나로 정해져 있고 거래내역(시드)에 1원 적요가 없다 — 그 값을 돌려준다.
+	 * 실제 제공자는 비어 있고, 호출자가 1원 입금의 적요에서 읽는다.
+	 */
+	default Optional<String> knownOwnershipCode() {
+		return Optional.empty();
+	}
 }
