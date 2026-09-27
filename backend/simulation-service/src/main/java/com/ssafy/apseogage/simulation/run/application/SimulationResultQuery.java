@@ -349,7 +349,8 @@ public class SimulationResultQuery {
 		for (CardSnapshot now : current) {
 			CardSnapshot then = byId.get(now.cardId());
 			if (then == null
-					|| then.enabled() != now.enabled()
+					// 켜짐/꺼짐은 도메인 판정으로 본다 (ArchitectureRulesTest — enabled 를 직접 읽지 않는다)
+					|| then.eligibleForOptimization() != now.eligibleForOptimization()
 					|| !Objects.equals(then.scheduleMode(), now.scheduleMode())
 					|| !Objects.equals(then.runDurationMonths(), now.runDurationMonths())
 					|| !allowedMonths(then).equals(allowedMonths(now))
