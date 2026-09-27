@@ -16,7 +16,6 @@ import com.ssafy.apseogage.financial.integration.infrastructure.seed.SeedDataset
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * 실제 API 접근이 불가한 환경에서 쓰는 금융 Adapter (FR-DATA-015, FR-DATA-021).
@@ -111,12 +110,6 @@ public class MockFinancialAccountAdapter implements FinancialAccountPort {
 		requireBusinessId(businessId);
 		return new OwnershipVerificationResult(FIXED_AUTH_CODE.equals(authCode), "mock-auth-" + businessId,
 				account.accountNumberMasked());
-	}
-
-	/** 시드 거래내역에는 1원 적요가 없다. 코드가 하나로 정해져 있으니 그 값을 그대로 알려 준다. */
-	@Override
-	public Optional<String> knownOwnershipCode() {
-		return Optional.of(FIXED_AUTH_CODE);
 	}
 
 	private static void requireBusinessId(Long businessId) {

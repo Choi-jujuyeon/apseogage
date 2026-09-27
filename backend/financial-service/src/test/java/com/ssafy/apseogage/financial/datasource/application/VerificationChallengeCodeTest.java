@@ -82,25 +82,6 @@ class VerificationChallengeCodeTest {
 		assertThat(view.verificationId()).isEqualTo("av_01JAV8Q3M7XKPZ9WY2RTBCDEF0");
 	}
 
-	@Test
-	void 구현이_아는_코드가_있으면_거래내역을_읽지_않고_그_값을_담는다() {
-		// 시연용 목 — 코드가 정해져 있고 시드 거래내역에 1원 적요가 없다.
-		givenStartSucceeds();
-		when(port.knownOwnershipCode()).thenReturn(Optional.of("1234"));
-
-		assertThat(start().challengeCode()).isEqualTo("1234");
-		org.mockito.Mockito.verify(port, org.mockito.Mockito.never())
-				.fetchTransactions(anyLong(), any(), any(), any(), any());
-	}
-
-	@Test
-	void 목_어댑터는_자기가_검증하는_고정_코드를_알려_준다() {
-		var mockAdapter = new com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinancialAccountAdapter(null);
-
-		assertThat(mockAdapter.knownOwnershipCode())
-				.contains(com.ssafy.apseogage.financial.integration.infrastructure.mock.MockFinancialAccountAdapter.FIXED_AUTH_CODE);
-	}
-
 	private VerificationStartView start() {
 		VerificationQuotaReader quota = mock(VerificationQuotaReader.class);
 		when(quota.read(anyLong(), any())).thenReturn(AttemptQuota.empty());
