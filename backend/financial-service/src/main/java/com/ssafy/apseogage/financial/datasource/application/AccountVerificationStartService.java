@@ -200,6 +200,11 @@ public class AccountVerificationStartService {
 	private String readChallengeCode(FinancialAccountPort port, StartCommand command,
 			ProviderCredential credential, ResolvedProviderAccount account) {
 
+		// 시연용 목은 코드가 정해져 있고 시드 거래내역에 1원 적요가 없다. 찾으며 기다리지 않는다.
+		Optional<String> known = port.knownOwnershipCode();
+		if (known.isPresent()) {
+			return known.get();
+		}
 		LocalDate today = LocalDate.ofInstant(clock.instant(), KST);
 		for (int attempt = 1; attempt <= CODE_LOOKUP_ATTEMPTS; attempt++) {
 			try {
