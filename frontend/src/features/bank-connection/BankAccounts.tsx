@@ -9,6 +9,8 @@ import styles from './bank-accounts.module.css'
 
 const accountSchema = z.object({ accountId: z.string().min(1), bankName: z.string(), accountNumberMasked: z.string().includes('*'), accountType: z.string().nullable().optional(), balance: z.number().int(), connected: z.boolean() })
 // challengeCode: 새로 보낸 1원의 적요에서 백엔드가 읽어 준 값. 복원이거나 아직 안 떴으면 없다.
+/** 시연(목) 연결의 고정 인증번호. 서버 MockFinancialAccountAdapter.FIXED_AUTH_CODE 와 같은 공개 고정값이다. */
+const MOCK_AUTH_CODE = '1234'
 const pendingSchema = z.object({ verificationId: z.string().regex(/^av_[A-Za-z0-9]{26}$/), status: z.literal('PENDING'), challengeHint: z.string(), challengeCode: z.string().regex(/^\d{4}$/).nullish(), attemptsRemaining: z.number().int().nonnegative(), expiresAt: z.string() })
 const verifiedSchema = z.object({ verificationId: z.string(), status: z.literal('VERIFIED'), usableUntil: z.string() })
 const connectedSchema = z.object({ dataSourceId: z.string().regex(/^ds_[A-Za-z0-9]{26}$/), status: z.literal('CONNECTED'), nextAction: z.literal('START_INITIAL_SYNC') })
@@ -207,6 +209,9 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
   const [verified, setVerified] = useState(initial?.verified ?? false)
   // 이번 흐름에서 사장님이 직접 확인을 통과한 인증번호. 있으면 그 뒤 계좌는 확인을 자동으로 잇는다.
   const vouchedCode = useRef<string | null>(null)
+  /* 칸을 누르면 채울 번호. 서버가 1원 적요에서 읽어 준 값이 먼저다. 시연 연결은 번호가 하나로 정해져 있어
+     (MOCK_AUTH_CODE) 그 값을 채운다 — 서버 응답에는 인증값을 싣지 않는다(DS-07 누출 검사). */
+  const fillCode = pending ? pending.challengeCode ?? (adapterMode === 'MOCK' ? MOCK_AUTH_CODE : null) : null
   const [code, setCode] = useState('')
   const [sourceId, setSourceId] = useState<string | null>(initial?.sourceId ?? null)
   const [jobId, setJobId] = useState<string | null>(initial?.jobId ?? null)
@@ -522,14 +527,14 @@ function ScopedBankAccounts({ businessId, onDone, reconnectSourceId, collectingC
         </p>
       ) : null}
       {/* 코드를 채워 뒀는데 "찾아서 입력하세요" 라고 하면 무엇을 하라는 건지 어긋난다. */}
-      <p className={styles.verifyHelp}>{pending.challengeCode ? '거래내역에서 1원 입금을 찾아 뒀어요. 아래 칸을 누르면 인증번호를 채워 드려요.' : pending.challengeHint}</p>
+      <p className={styles.verifyHelp}>{fillCode ? '거래내역에서 1원 입금을 찾아 뒀어요. 아래 칸을 누르면 인증번호를 채워 드려요.' : pending.challengeHint}</p>
       {/*
         서버가 1원 적요에서 코드를 읽어 줬으면 칸을 누를 때 곧바로 채운다. 한 글자씩 찍는
         효과를 놓쳤거나 지우고 다시 누른 경우를 위한 자리다. 코드가 없으면 채울 것이 없다 —
-        인증번호를 만들어 넣지 않는다.
+        인증번호를 만들어 넣지 않는다. 시연 연결만 예외다(아래 MOCK_AUTH_CODE).
       */}
       <label className={styles.code}>인증번호<input aria-label="인증번호" autoComplete="one-time-code" inputMode="numeric" maxLength={4} value={code}
-        onFocus={() => { if (pending.challengeCode && code !== pending.challengeCode) setCode(pending.challengeCode) }}
+        onFocus={() => { if (fillCode && code !== fillCode) setCode(fillCode) }}
         onChange={e => setCode(e.target.value)} disabled={busy || restartable} /></label>
       <span className={styles.caption}>확인 기한 {new Date(pending.expiresAt).toLocaleString('ko-KR')} · 남은 횟수 {pending.attemptsRemaining}회</span>
       <button className={styles.primary} disabled={busy || restartable || !code.trim()} onClick={verify}>{busy ? '연결하는 중…' : '확인하고 연결하기'}</button>

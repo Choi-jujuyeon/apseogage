@@ -310,6 +310,38 @@ it('fills the code on focus when the server read it from the deposit', async () 
   await waitFor(() => expect(input).toHaveValue('1234'))
 })
 
+it('fills the fixed demo code on focus for a mock connection even though the server sends no code', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account], provider: 'MOCK', adapterMode: 'MOCK', seedVersion: '2.2.20260928' })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    return ok({})
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  const input = await screen.findByLabelText('인증번호')
+  expect(screen.getByText('거래내역에서 1원 입금을 찾아 뒀어요. 아래 칸을 누르면 인증번호를 채워 드려요.')).toBeInTheDocument()
+  fireEvent.focus(input)
+  await waitFor(() => expect(input).toHaveValue('1234'))
+})
+
+it('does not invent a code for a real connection when the server could not read one', async () => {
+  fetcher.mockImplementation(async (url: string) => {
+    if (url.includes('/bank-accounts?')) return ok({ accounts: [account] })
+    if (url.endsWith('/data-sources')) return ok({ sources: [] })
+    if (url.endsWith('/bank-account-verifications')) return ok({ verificationId: av, status: 'PENDING', challengeHint: '입금자명 확인', attemptsRemaining: 5, expiresAt: '2099-09-18T09:00:00Z' }, 201)
+    return ok({})
+  })
+  render(<BankAccounts onDone={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('checkbox', { name: /사업장은행/ }))
+  fireEvent.click(screen.getByRole('button', { name: '계좌 확인 시작' }))
+  const input = await screen.findByLabelText('인증번호')
+  expect(screen.getByText('입금자명 확인')).toBeInTheDocument()
+  fireEvent.focus(input)
+  expect(input).toHaveValue('')
+})
+
 it('re-verifies a connected account every time, and never reconnects', async () => {
   fetcher.mockImplementation(async (url: string) => {
     if (url.includes('/bank-accounts?')) return ok({ accounts: [{ ...account, connected: true }] })
