@@ -1,12 +1,18 @@
 # 앞서가게
 
+<p align="center"><img src="docs/images/cover.png" alt="앞서가게 — 카드 단말기와 통장을 이어, 앞으로 1년의 현금을 미리 봅니다." width="520"></p>
+
 > 사장님의 통장·카드·POS·배달 정산을 하나의 **Financial Twin**으로 모으고,
 > 앞으로 하려는 일을 **카드**로 올려 12개월을 미리 계산해
 > **언제, 얼마가 부족한지와 그때의 대안**을 보여 주는 AI CFO 서비스.
 
-- **서비스** · <https://j15a308.p.ssafy.io/>
+- **프로젝트** · SSAFY 15기 특화 프로젝트(핀테크) · **우수상**
 - **기간** · 2026.08 ~ 2026.09
-- **팀** · SSAFY 15기 A308 · 6명
+- **팀** · A308 · 6명
+- **서비스** · `j15a308.p.ssafy.io` (SSAFY 제공 서버. 2026년 12월 현재 접속되지 않는다)
+
+> 이 저장소는 SSAFY GitLab에서 옮겨 온 사본이다. 문서와 커밋에 남은 GitLab·Jira 링크, 이슈 키(`S15P21A308-xxx`), MR 번호(`!288` 등)는 GitHub에서 열리지 않는다.
+> CI(`.gitlab-ci.yml`)와 배포(`Jenkinsfile`)도 GitLab과 SSAFY 서버를 기준으로 짜여 있어 여기서는 돌지 않는다.
 
 ---
 
@@ -15,7 +21,7 @@
 1. [한눈에 보기](#1-한눈에-보기)
 2. [주요 기능](#2-주요-기능)
 3. [설계 원칙 — 숫자는 Backend, 의미는 AI](#3-설계-원칙--숫자는-backend-의미는-ai)
-4. [시스템 구성](#4-시스템-구성)
+4. [아키텍처](#4-아키텍처)
 5. [기술적 도전](#5-기술적-도전)
 6. [품질과 검증](#6-품질과-검증)
 7. [기술 스택](#7-기술-스택)
@@ -60,15 +66,18 @@
 - 계좌는 **조회 권한만** 받고, **1원 입금 인증**으로 계좌 주인을 확인한다(SSAFY 금융망 API). 대출도 함께 연결하면 상환 일정이 현금흐름에 들어간다.
 
 > **내부** — 연결은 즉시 응답하고 수집은 비동기다. 최대 3년치를 가져오는 동안 HTTP 요청이 기다리면 안 되기 때문이다.
-> Financial API가 `FINANCIAL_SYNC_REQUESTED`를 발행하고 Financial Batch가 수집한다. 업로드한 원본 파일은 오브젝트 스토리지(MinIO)에 보존한다.
+> Financial API는 수집 Job을 저장하고 `202`와 `jobId`를 바로 돌려준다. 실제 수집은 Financial Batch의 스케줄러가 Job을 집어 실행한다.
+> Kafka가 멈춰 있어도 수집은 돈다. 업로드한 원본 파일은 오브젝트 스토리지(MinIO)에 보존한다.
 
 ### 2-2. 가게 분석 — Financial Twin 만들기
 
 분석은 6단계로 진행된다. 주문·결제 내역 → 계좌 거래 → 카드 결제·청구 → **겹치는 거래 맞추기** → 거래 분류 → 반복 흐름 찾기.
 
-- **겹치는 거래 맞추기** — 카드 승인과 한 달 뒤 카드대금 출금은 같은 돈이다. 이를 두 번 세지 않도록 짝을 맞춘다.
+- **겹치는 거래 맞추기** — 카드 매출과 며칠 뒤 통장에 들어오는 정산 입금은 같은 돈이다. 이를 두 번 세지 않도록 짝을 맞춘다.
 - **분류** — 규칙이 먼저, 규칙이 모르는 거래처만 AI가 분류한다. **사장님이 고친 분류가 AI 분류보다 우선**하고, 같은 거래처 N건을 한 번에 바꿀 수 있다.
 - **반복 흐름** — 월세·급여·구독 같은 반복 거래를 찾아 **12개월 기본 예상**을 자동으로 만든다.
+
+<p align="center"><img src="docs/images/transaction-classify.png" alt="거래처 분류 화면" width="560"></p>
 
 > **내부** — 결과는 **버전이 붙은 Twin Snapshot**으로 저장된다. 데이터가 바뀌면 새 버전이 생기고 이전 버전은 그대로 남는다(5-① 참고).
 
@@ -106,11 +115,13 @@
 
 **카드 고르기 → 기간 정하기 → 유형 정하기 → 카드 배치하기 → 결과 보기**
 
-1. **카드 고르기** — 인력·매장·설비·판매·마케팅 분류에서 계획 카드를 담는다. 카드를 직접 만들면 AI가 **연쇄 영향(나비효과)** 후보를 제안하고, 사장님이 골라 넣는다.
+1. **카드 고르기** — 인력 · 매장·설비 · 판매·마케팅 · 자금·고정비 · 공급·운영 · 외부 변화, 6개 분류에서 계획 카드를 담는다. 카드를 직접 만들면 AI가 **연쇄 영향(나비효과)** 후보를 제안하고, 사장님이 골라 넣는다.
 2. **기간 정하기** — 카드마다 몇 달 할지와 시작 달을 정한다(또는 "알아서 정해 주세요").
 3. **유형 정하기** — **지키기형**(남길 돈을 먼저 지키기) 또는 **최고 매출형**(1년 매출을 가장 많이). 두 유형 모두 남겨 둘 비율을 사장님이 정한다.
 4. **카드 배치하기** — 12개월 달력 위에서 카드를 끌어 옮기면 **통장 잔액 / 매출 / 현금 유보** 그래프가 바로 다시 그려진다. 엔진이 찾은 **유형별 추천 배치**를 한 번에 적용할 수도 있다.
 5. **결과 보기** — 안전 범위 / 주의 / 현금 부족 판정, **가장 빠듯한 달과 금액**, 원인이 된 카드, 다른 후보 배치.
+
+<p align="center"><img src="docs/images/simulation-type.png" alt="시뮬레이션 유형 정하기 화면" width="900"></p>
 
 > **내부** — "결과 보기"를 누르면 Gateway가 인증·소유권을 검증하고 Simulation에 Job 접수를 중계한다.
 > Simulation이 Job·요청 해시·Outbox를 **같은 트랜잭션으로 커밋한 뒤에야** `202 Accepted` + `jobId`가 나간다.
@@ -125,6 +136,7 @@
 > **내부** — 저장된 결과는 **소급 변경되지 않는다.** 최신 Twin보다 오래되면 `stale`로 표시할 뿐이다.
 > `scenarioId + scenarioVersion + twinVersion + engineVersion`이 같으면 기존 결과를 재사용한다.
 > 자동 재평가는 `ACTIVE` 계획만 대상으로 한다. 보지도 않는 계획까지 매번 계산하지 않기 위해서다.
+> 이 기능은 기본값이 꺼져 있고, 환경변수로 허용한 사업장에만 켠다.
 
 ---
 
@@ -150,7 +162,14 @@ LLM은 같은 질문에 다른 답을 내고, 산수를 그럴듯하게 틀린�
 
 ---
 
-## 4. 시스템 구성
+## 4. 아키텍처
+
+<p align="center"><img src="docs/images/architecture.png" alt="앞서가게 아키텍처" width="900"></p>
+
+- **요청 경로** · 브라우저 → Nginx(정적 화면과 TLS, `/api/` 프록시) → Gateway → 내부 서비스. 호스트에 열린 포트는 Nginx의 80/443뿐이다.
+  `/internal/**`, `/actuator/**`, Swagger 경로는 Nginx에서 404로 막는다.
+- **네트워크를 둘로 나눈다** · Nginx는 public, 내부 서비스와 데이터 저장소는 private 네트워크에만 붙는다. 두 네트워크에 함께 붙은 것은 Gateway 하나다.
+- **서버 한 대** · SSAFY가 제공한 EC2 한 대에서 Docker Compose로 모두 띄운다.
 
 ### 서비스 6개
 
@@ -163,9 +182,9 @@ LLM은 같은 질문에 다른 답을 내고, 산수를 그럴듯하게 틀린�
 | **AI** | 조건 구조화, 도구 선택, 설명·분류 문장, 나비효과 후보 | **금액을 계산하지 않는다.** DB에 붙지 않는다 |
 | **Notification** | 알림 생성·조회·읽음·설정, Dedup·Cooldown | 알림 외 데이터를 갖지 않는다 |
 
-- `financial`과 `simulation`은 같은 코드를 **Spring 프로파일로 나눠** API와 Batch/Worker 컨테이너로 띄운다.
+- 같은 이미지를 **Spring 프로파일로 나눠** 띄운다. Financial은 API와 Batch 두 컨테이너다. Simulation은 API와 Worker를 한 컨테이너에서 함께 돌리고, Worker 전용 컨테이너는 `scale` 프로파일로 늘린다.
   Flyway와 Outbox 스케줄러는 한쪽에서만 켠다. 양쪽에서 돌면 같은 마이그레이션을 동시에 잡고 같은 이벤트를 두 번 발행한다.
-- 운영 기본 기동은 nginx + 애플리케이션 7개 + PostgreSQL·Redis·Kafka·MinIO로 **12개 컨테이너**다. 워커는 `scale` 프로파일로 늘린다.
+- 운영 기본 기동은 Nginx + 애플리케이션 7개 + PostgreSQL·Redis·Kafka·MinIO로 **12개 컨테이너**다.
 
 ### 데이터 소유
 
@@ -179,7 +198,7 @@ Gateway의 소유권 판정은 JWT claim + Redis 권한 캐시로 하고, 캐시
 
 | Topic | 방향 |
 |---|---|
-| `FINANCIAL_SYNC_REQUESTED` | Financial API → Financial Batch (수집 작업) |
+| `FINANCIAL_SYNC_REQUESTED` | Financial API → Financial Batch (Twin 만들기·배달 정산 가져오기. 수집 접수도 알린다) |
 | `SIMULATION_JOB_REQUESTED` | Simulation → Simulation Worker (계산 작업) |
 | `FINANCIAL_TWIN_UPDATED` | Financial Batch → Simulation (재평가 계기) |
 | `ANOMALY_DETECTED` | Financial Batch → Notification |
@@ -188,6 +207,13 @@ Gateway의 소유권 판정은 JWT claim + Redis 권한 캐시로 하고, 캐시
 
 모든 토픽이 같은 Envelope(`eventId` · `eventType` · `schemaVersion` · `occurredAt` · `businessId` · `payload`)를 쓰고, **Kafka Key = `businessId`** 로 사업자 단위 순서를 보장한다.
 `auto.create.topics.enable=false` — 토픽 이름에 오타가 나면 Producer는 성공하고 Consumer는 영원히 기다리게 된다. 조용히 생긴 토픽은 찾기 어렵기 때문에 자동 생성을 껐다.
+
+### 배포
+
+- **검증은 GitLab CI, 배포는 Jenkins가 맡는다.** `Develop`에 머지되면 GitLab CI가 바뀐 영역(backend·frontend·ai·compose)의 테스트와 API 계약 검사를 돌린다.
+- **CI가 실패한 커밋은 배포하지 않는다.** Jenkins는 같은 EC2 안에서 `127.0.0.1`에만 열려 있어 Webhook을 받을 수 없다. 그래서 2분마다 저장소를 확인하고, 새 커밋의 GitLab 파이프라인 결과를 API로 기다린 뒤 배포한다.
+- **Registry를 쓰지 않는다.** 빌드와 실행이 같은 서버라 이미지 7개를 커밋 SHA 태그로 로컬에 쌓아 둔다. 태그가 남아 있으니 롤백은 이전 SHA로 다시 띄우는 것이다.
+- **떴는지가 아니라 정상인지 본다.** `infra/deploy.sh`가 Health를 확인하고, 실패하면 직전 버전으로 자동 롤백한다.
 
 ---
 
@@ -266,7 +292,7 @@ Gateway의 소유권 판정은 JWT claim + Redis 권한 캐시로 하고, 캐시
 
 ### 아키텍처 규칙은 테스트가 막는다
 
-서비스 5개 모두에 `ArchitectureRulesTest`(ArchUnit)가 있다. 문서로만 적힌 규칙은 지켜지지 않기 때문에 `./gradlew test`가 막게 했다.
+백엔드 서비스 5개 모두에 `ArchitectureRulesTest`(ArchUnit)가 있다. 문서로만 적힌 규칙은 지켜지지 않기 때문에 `./gradlew test`가 막게 했다.
 
 | 규칙 | 이유 |
 |---|---|
@@ -281,12 +307,12 @@ Gateway의 소유권 판정은 JWT claim + Redis 권한 캐시로 하고, 캐시
 | 항목 | 수량 |
 |---|---|
 | 백엔드 Java 파일 (프로덕션 / 테스트) | 1,146 / 548 |
-| Flyway 마이그레이션 (`core` 20 · `financial` 126 · `simulation` 90 · `notification` 8) | 244 |
-| 테스트 케이스 — 백엔드 JUnit / 프론트 Vitest / AI pytest | 5,057 / 1,557 / 245 |
+| Flyway 마이그레이션 (`core` 8 · `financial` 42 · `simulation` 30 · `notification` 3) | 83 |
+| 테스트 케이스 — 백엔드 JUnit / 프론트 Vitest / AI pytest | 5,057 / 1,555 / 247 |
 
 > 테스트 케이스 수는 `@Test`·`@ParameterizedTest`·`it()`·`test()`·`def test_`를 소스에서 센 값이다. 파라미터 전개는 포함하지 않았다.
 
-- **Testcontainers**로 실제 PostgreSQL·Redis·Kafka를 띄워 통합 테스트를 돌린다. MR마다 CI가 전체를 실행한다.
+- **Testcontainers**로 실제 PostgreSQL·Redis·Kafka를 띄워 통합 테스트를 돌린다. `Develop`에 머지될 때마다 CI가 바뀐 영역의 테스트를 실행한다.
 - **실제 HTTP E2E** — 빌드한 JAR를 띄워 로그인 → 연결 → Twin → 카드 → 계산 → 저장 → 재평가를 실제 요청으로 확인한다.
 - **검증 기록 101건**(`docs/verification/`) — 실행 결과와 함께 **검증하지 못한 범위**도 적는다.
   이 저장소에서는 "테스트를 안 돌렸지만 아마 될 것"을 완료로 인정하지 않는다.
@@ -299,17 +325,17 @@ Gateway의 소유권 판정은 JWT claim + Redis 권한 캐시로 하고, 캐시
 |---|---|---|
 | Backend | **Java 21 · Spring Boot 4.0.8** · Gradle 멀티모듈 | 5개 서비스를 한 저장소에서 관리하고, 프로파일로 API와 Batch/Worker를 나눈다 |
 | 계산 Engine | 순수 Java (프레임워크 의존 0) | 결정론, 컨테이너 없는 테스트 |
-| DB | **PostgreSQL · Flyway** | 논리 스키마 4개. 스키마는 Flyway만 바꾼다(`ddl-auto: none`) |
-| 메시징 | **Kafka** (Topic 6 + DLT) | 사업자 단위 순서 보장, DLT로 실패 격리 |
-| 캐시 | **Redis** | 권한 캐시, 세션, 멱등 키, 알림 Dedup·Cooldown |
+| DB | **PostgreSQL 17 · Flyway** | 논리 스키마 4개. 스키마는 Flyway만 바꾸고 Hibernate는 대조만 한다(`ddl-auto: validate`) |
+| 메시징 | **Kafka 4.1** (KRaft, Topic 6 + DLT) | 사업자 단위 순서 보장, DLT로 실패 격리 |
+| 캐시 | **Redis 7.4** | 권한 캐시, 로그인 실패 제한, 멱등 키, 알림 Cooldown. 알림 Dedup은 DB가 판정한다 |
 | 파일 | **MinIO** (S3 호환) | 정산·POS 원본 파일 보존. SSAFY EC2에서는 IAM Role을 붙일 수 없어 로컬과 운영 모두 MinIO를 쓴다 |
 | Frontend | **React 18 · TypeScript 5.9 · Vite 8** | |
 | FE 상태·차트 | **TanStack Query · Zustand · Recharts** | 서버 상태와 클라이언트 상태를 섞지 않는다 |
 | FE 타입 | **openapi-typescript** | Gateway OpenAPI에서 `schema.d.ts`를 생성한다. 계약이 바뀌면 빌드가 깨져서 드러난다 |
 | AI | **Python 3.12 · FastAPI · Pydantic · uv** | LLM 구조화 출력을 스키마로 강제한다 |
-| LLM | **SSAFY GMS** (OpenAI 호환) · `httpx` 직접 호출 | 쓰는 API가 `chat/completions` 하나라 SDK를 들이지 않았다. 모델은 환경변수로 바꾼다 |
+| LLM | **SSAFY GMS** (OpenAI 호환) · `httpx` 직접 호출 | 쓰는 API가 `chat/completions` 하나라 SDK를 들이지 않았다. 모델은 환경변수로 바꾼다(기본 `gpt-4o-mini`) |
 | 외부 연동 | 카카오 로그인 · PortOne V2 본인인증 · SSAFY 금융망 API · 서울 열린데이터광장(상권) · Gmail SMTP | |
-| 배포 | **Docker Compose · Nginx · Let's Encrypt · GitLab · Jenkins** | public / private 네트워크를 나누고 Gateway만 외부에 노출한다 |
+| 배포 | **Docker Compose · Nginx · Let's Encrypt · GitLab CI · Jenkins** | public / private 네트워크를 나누고, API 진입점은 Gateway 하나로 둔다 |
 
 > Swagger 명세에서 `/api/**`는 Gateway만, 나머지 서비스는 `/internal/**`만 담는다. 프론트 타입이 `/api/**` 명세에서 생성되므로 내부 경로가 섞이면 안 된다. 운영에서는 Swagger를 모두 끈다.
 
@@ -340,7 +366,7 @@ bash scripts/dev.sh      # macOS / Linux
 | ai-service | 8000 | 없음 | `/docs` |
 
 - 로컬 개발 가이드, 자주 막히는 지점: [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md)
-- 운영 빌드·배포, 외부 서비스, DB 덤프, 시연 순서: [`exec/`](exec/1_포팅_매뉴얼.md)
+- 운영 빌드·배포, 외부 서비스, DB 덤프 복원, 시연 순서: [`exec/`](exec/1_포팅_매뉴얼.md) (덤프 파일은 저장소에 없다)
 
 ---
 
@@ -356,10 +382,10 @@ bash scripts/dev.sh      # macOS / Linux
 │   └── notification-service/   # notification 스키마
 ├── ai/ai-service/              # FastAPI · LLM 관문
 ├── frontend/                   # React · Vite
-├── infra/                      # nginx · postgres 초기화(DB 계정 4개) · kafka
+├── infra/                      # nginx · postgres 초기화(DB 계정 4개) · kafka 토픽 · 배포 스크립트 · Seed · E2E
 ├── scripts/                    # 로컬 실행 스크립트
 ├── docs/                       # 요구사항 · API/Event 계약 · Spec · 검증 기록
-├── exec/                       # 포팅 매뉴얼 · 외부 서비스 · DB 덤프 · 시연 시나리오
+├── exec/                       # 포팅 매뉴얼 · 외부 서비스 · 시연 시나리오
 ├── docker-compose.local.yml
 ├── docker-compose.prod.yml
 └── Jenkinsfile
@@ -378,7 +404,7 @@ bash scripts/dev.sh      # macOS / Linux
 | 산출물 | 수량 | 역할 |
 |---|---|---|
 | 요구사항 ID (FR · NFR · BR) | 293 | 모든 Spec과 코드가 인용하는 정본 |
-| HTTP API 계약 | 130건 이상 (폐기 20건 포함) | 요청·응답과 승인 상태 |
+| 사용자용 HTTP API 계약 | 140 (폐기 20건 포함) | 요청·응답과 승인 상태 |
 | 작업 Spec (`docs/specs/`) | 219 | 구현 전에 쓰고, 구현 후 동결한다 |
 | 검증 기록 (`docs/verification/`) | 101 | 실행 결과와 검증 범위의 한계 |
 
@@ -408,7 +434,7 @@ bash scripts/dev.sh      # macOS / Linux
 
 | 문서 | 언제 보는가 |
 |---|---|
-| [`exec/`](exec/1_포팅_매뉴얼.md) | 빌드·배포, 외부 서비스, DB 덤프, 시연 시나리오 |
+| [`exec/`](exec/1_포팅_매뉴얼.md) | 빌드·배포, 외부 서비스, DB 덤프 복원 절차, 시연 시나리오 |
 | [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | 로컬 실행, 패키지 구조, 트러블슈팅 |
 | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) | 현재 구현 상태, 확정 결정, 제외 기능 |
 | [`docs/requirements/`](docs/requirements/README.md) | FR / NFR / BR 정본 |
@@ -427,7 +453,7 @@ bash scripts/dev.sh      # macOS / Linux
 | 이름 | 역할 |
 |---|---|
 | 박재명 | PM |
-| 최주연 | Frontend |
+| 최주연 | Frontend · AI (챗봇) |
 | 박상은 | Full-stack |
 | 최태선 | Backend · Infra |
 | 고대영 | Backend · AI |
@@ -435,4 +461,4 @@ bash scripts/dev.sh      # macOS / Linux
 
 ---
 
-**앞서가게** · SSAFY 15기 자율 프로젝트 · A308
+**앞서가게** · SSAFY 15기 특화 프로젝트(핀테크) 우수상 · A308
