@@ -453,7 +453,7 @@ bash scripts/dev.sh      # macOS / Linux
 | 이름 | 역할 |
 |---|---|
 | 박재명 | PM |
-| 최주연 | Frontend · AI (챗봇) |
+| 최주연 | UI/UX · Frontend · Backend (인증) |
 | 박상은 | Full-stack |
 | 최태선 | Backend · Infra |
 | 고대영 | Backend · AI |
